@@ -18,6 +18,7 @@ from settings import (
     MANUAL_MAX_ABS_VALUE,
     PROTOCOLS,
     PURPOSES,
+    TOKEN_LABEL_MAX_LEN,
     TYPE_COUNT,
 )
 
@@ -487,8 +488,8 @@ class TokenIn(_BaseIn):
         name: str = str(value).strip()
         if not name:
             raise ValueError("label 不能为空（列表里要靠它区分是哪个 Token）")
-        if len(name) > 64:
-            raise ValueError("label 最长 64 字符")
+        if len(name) > TOKEN_LABEL_MAX_LEN:
+            raise ValueError(f"label 最长 {TOKEN_LABEL_MAX_LEN} 字符")
         return name
 
     @field_validator("expires_at")
