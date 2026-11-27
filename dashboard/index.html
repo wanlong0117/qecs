@@ -271,6 +271,20 @@
     .card { padding: 15px; }
     .kpi-value { font-size: 22px; }
   }
+  /* ===== 手机档（≤560）：卡片单列 + 触控目标够得着 =====
+     必须排在 860 档之后：同优先级后写的赢，写在前面会被平板规则盖掉。
+     这个错在 375 和 800 上都不出现，只在同时命中两档的宽度上出现。 */
+  @media (max-width: 560px) {
+    .cards { grid-template-columns: 1fr; }
+    .kpi-value { font-size: 20px; }
+    .tablewrap, .tablewrap.tall { max-height: none; }
+    .toast { left: 12px; right: 12px; max-width: none; }
+    .sidebar nav button { min-height: 44px; padding: 12px 13px; }
+    button.primary, button.ghost { min-height: 44px; }
+    button.small { min-height: 44px; min-width: 44px; }
+    button.block { min-height: 48px; }
+    input, select { min-height: 44px; }
+  }
 </style>
 </head>
 <body>
