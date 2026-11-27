@@ -367,6 +367,16 @@ shasum -a 256 -c energy-ems-v0.1.10-win11-x64.zip.sha256
      保留 14 天、单文件 10MB 自动轮转。
 5. 卸载：以管理员身份运行 `uninstall-service.bat`。**数据与日志不会被删除。**
 
+> **要查「谁在调哪个接口」时**：HTTP access log **默认不落盘**。大屏/组态/看板是秒级轮询，
+> 一天约 8.6 万条 access 行，10MB × 14 份的轮转一天内就会被刷满，把真正的错误挤出去。
+> 排查 401/405 或某个接口的调用来源时，在 `energy-ems-service.xml` 的 `<env>` 区临时加一行
+> `<env name="EMS_LOG_ACCESS" value="1"/>`，重启服务复现，查完记得删掉再重启——
+> 长期开着等于把日志预算全给 access log。
+>
+> 启动行、Python 异常栈与「Application startup failed」的 traceback **始终**落盘，
+> 与这个开关无关；解释器级崩溃（段错误、DLL 缺失）不在应用手里，查 Windows 事件日志：
+> `Get-WinEvent -ProviderName energy-ems -MaxEvents 50`。
+
 开机自启用了 30 秒延迟（`delayedAutoStart`），避免与工控机上其它采集软件抢 COM 口。
 停止服务时应用会收到 Ctrl+C，正常取消后台任务并记 `SHUTDOWN` 事件；20 秒未退出才强杀。
 

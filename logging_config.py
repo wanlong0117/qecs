@@ -43,8 +43,11 @@ _UVICORN_TAKEOVER: bool = False
 _UVICORN_REQUIRED: tuple[str, ...] = ("uvicorn", "uvicorn.error")
 # 「按需接管」组：access log 默认不落盘（见 _take_over_uvicorn 的说明）。
 _UVICORN_OPTIONAL: tuple[str, ...] = ("uvicorn.access",)
-# 全部会被我们碰过的 uvicorn logger：用例还原现场用，别只还原必接管的那两条
-_UVICORN_LOGGERS: tuple[str, ...] = _UVICORN_REQUIRED + _UVICORN_OPTIONAL
+# ⚠️ 仅供用例「复原现场」使用（清 handler / 快照 level 与 propagate），
+# **实现禁止拿它做接管决策**——它含按需接管的 `uvicorn.access`，拿它遍历就会让 access
+# 无条件接管、`EMS_LOG_ACCESS` 形同虚设（0.2.0 就是这么踩的，而且单测全绿）。
+# 实现侧只读 `_UVICORN_REQUIRED` 与 `_UVICORN_OPTIONAL`。
+_UVICORN_LOGGERS_FOR_RESET: tuple[str, ...] = _UVICORN_REQUIRED + _UVICORN_OPTIONAL
 
 # 日志文件名：ems-YYYYMMDD.log（当天第 1 份）、ems-YYYYMMDD.N.log（同一天的第 N+1 份）
 _FILE_RE: re.Pattern[str] = re.compile(r"^ems-(\d{8})(?:\.(\d+))?\.log$")

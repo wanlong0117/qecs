@@ -76,6 +76,24 @@ def _run_main(
     return completed, log_dir
 
 
+def _assert_no_ansi_leak(log_dir: Path) -> None:
+    """断言落盘的**每一行**既没有 ANSI 转义，也没有 `color_message` 键。
+
+    为什么必须从 uvicorn 侧验：uvicorn 会给 record 附一份带颜色的 `color_message`
+    （`extra={"color_message": ...}`），而 `ColourizedFormatter.formatMessage()` 是在
+    `copy(record)` 之后才替换 `msg` —— 只改副本，原记录上那个键一直都在。
+    `_RESERVED` 里没有它（由全新 `LogRecord().__dict__` 生成），所以 `_DROP_KEYS` 是
+    **唯一**的拦截点：将来 uvicorn 把 key 改名（例如 `styled_message`），`_DROP_KEYS`
+    会静默失效、文件里出现 `\\u001b[`，而只测 `ems` logger 的用例仍然全绿。
+    """
+    for path in sorted(log_dir.glob("ems-*.log")):
+        for raw in path.read_text(encoding="utf-8").splitlines():
+            assert "\x1b" not in raw, f"日志里出现 ANSI 转义（_DROP_KEYS 失效？）：{raw[:200]!r}"
+            assert "color_message" not in json.loads(raw), (
+                f"color_message 漏进了 JSON：{raw[:200]!r}"
+            )
+
+
 def _log_lines(log_dir: Path) -> list[dict]:
     """把当天日志文件按行解析成 JSON（文件不存在时返回空）。"""
     files = sorted(log_dir.glob("ems-*.log"))
@@ -182,6 +200,8 @@ def test_access_log_is_off_by_default(tmp_path: Path) -> None:
     assert "uvicorn.access" not in loggers, (
         "EMS_LOG_ACCESS 未开启时 access log 不该落盘（秒级轮询会把日志刷满）"
     )
+    # 默认关闭时 uvicorn.error 的行照样进文件，同样不能带 ANSI
+    _assert_no_ansi_leak(log_dir)
 
 
 def test_access_log_written_when_env_enabled(tmp_path: Path) -> None:
@@ -234,3 +254,6 @@ def test_access_log_written_when_env_enabled(tmp_path: Path) -> None:
     access = [item for item in lines if item["logger"] == "uvicorn.access"]
     assert access, "EMS_LOG_ACCESS=1 时 access log 必须落盘"
     assert any("GET /healthz" in item["message"] for item in access), access
+
+    # ANSI 转义与 color_message 的行为级守卫（必须从 uvicorn 侧进来验，理由见 helper）。
+    _assert_no_ansi_leak(log_dir)

@@ -33,7 +33,7 @@ def clean_logging():
     saved_uvicorn = {
         name: (list(logging.getLogger(name).handlers), logging.getLogger(name).level,
                logging.getLogger(name).propagate)
-        for name in logging_config._UVICORN_LOGGERS
+        for name in logging_config._UVICORN_LOGGERS_FOR_RESET
     }
     logger.handlers = []
     logging_config._CONFIGURED = False

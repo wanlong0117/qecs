@@ -617,7 +617,7 @@ def clean_logging():
             logging.getLogger(name).level,
             logging.getLogger(name).propagate,
         )
-        for name in logging_config._UVICORN_LOGGERS
+        for name in logging_config._UVICORN_LOGGERS_FOR_RESET
     }
 
     for handler in list(logger.handlers):
@@ -680,7 +680,7 @@ def test_uvicorn_takeover_flag_follows_file_mode(clean_logging, tmp_path, monkey
         logging_config._FALLBACK_REASON = ""
         logging_config._UVICORN_TAKEOVER = False
         logging.getLogger("ems").handlers = []
-        for name in logging_config._UVICORN_LOGGERS:
+        for name in logging_config._UVICORN_LOGGERS_FOR_RESET:
             logging.getLogger(name).handlers = []
 
     mandatory = ("uvicorn", "uvicorn.error")
@@ -712,7 +712,7 @@ def test_uvicorn_takeover_flag_follows_file_mode(clean_logging, tmp_path, monkey
     monkeypatch.setattr(settings_module, "LOG_TO_FILE", False)
     logging_config.setup_logging(log_dir=tmp_path / "logs-stdout")
     assert logging_config.uvicorn_log_takeover() is False, "stdout 模式不得接管，否则控制台格式会变"
-    for name in logging_config._UVICORN_LOGGERS:
+    for name in logging_config._UVICORN_LOGGERS_FOR_RESET:
         third = logging.getLogger(name)
         assert third.handlers == [], f"{name} 仍残留上一次接管的 handler"
 
