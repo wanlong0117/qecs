@@ -94,7 +94,13 @@ globalThis.__obs = (async () => {
   const calls = [];
   let feed = { latest: [], hourly: [], daily: [], link: [] };
   const origLine = svgLine, origBars = svgBars, origNotice = chartNotice, origSub = showKpiSub;
-  svgLine = (el, points, label) => { calls.push({ fn: "svgLine", label, n: points.length }); return origLine(el, points, label); };
+  svgLine = (el, points, label) => {
+    /* 除了条数，还要**被画上去的值**：只断言 n 无法区分"过滤掉了 m³ 行"和
+       "过滤掉了那条 null 行"——两者都能让 n 从 2 变 1，而只有前者是对的。
+       有人把条件写成 row.unit !== ""（丢空串、留下 m³）时，n 照样是 1。 */
+    calls.push({ fn: "svgLine", label, n: points.length, values: points.map((p) => p.value) });
+    return origLine(el, points, label);
+  };
   svgBars = (el, items, label) => { calls.push({ fn: "svgBars", label, n: items.length }); return origBars(el, items, label); };
   chartNotice = (el, text) => { calls.push({ fn: "chartNotice", target: el.id, text }); return origNotice(el, text); };
   showKpiSub = (el, text) => { calls.push({ fn: "showKpiSub", target: el.id, text }); return origSub(el, text); };
@@ -167,6 +173,28 @@ globalThis.__obs = (async () => {
     latest: [],
     hourly: [hourRow(1767225600, 3000000, "m3"), hourRow(1767229200, 1500000, "m3")],
     daily: [m3Row(4500000, "m3", "水")],
+  });
+
+  /* ---- 取样行集缺口（批次 4 补）：daily 单单位 + hourly 混单位 ---- */
+  /* 上面 6 组**没有一组**构造出这个组合，所以在它们眼里「拿 daily 的结论去过滤
+     hourly」这个缺陷是不可见的。两张表不是同一批行：hourly 近 48 小时、daily 只有今天，
+     所以这个组合是**日常可能发生**的，不是脏数据。
+       daily 全是 kWh → 旧代码 mixedUnits=false → hourly 不过滤 → m³ 的 3.0 被画进
+       「kWh」轴。屏幕上是一个看起来很正常的数字，但它是错的。
+     期望：折线只有 1 个点、值是 1.0（kWh 那一行），图例含「仅 kWh」；
+           而 KPI 仍是单单位正常合计（daily 确实只有一种单位，不该变成「—」）。 */
+  obs.scenarios.daily_single_hourly_mixed = await scenario({
+    latest: [],
+    hourly: [hourRow(1767225600, 1000000, "kWh"), hourRow(1767229200, 3000000, "m3")],
+    daily: [kWhRow(10000000)],
+  });
+  /* 对照组：daily 也混单位。这一组在**修与不修**下折线都是 1 个点，
+     所以它证明不了那个缺陷——它的作用是证明上一条的「1」来自**过滤**，
+     而不是来自「图没画」或「只有一行」。两条必须成对读。 */
+  obs.scenarios.daily_mixed_hourly_mixed = await scenario({
+    latest: [],
+    hourly: [hourRow(1767225600, 1000000, "kWh"), hourRow(1767229200, 3000000, "m3")],
+    daily: [kWhRow(10000000), m3Row(4500000, "m3", "水")],
   });
 
   /* ---- 跨层契约取数 ---- */

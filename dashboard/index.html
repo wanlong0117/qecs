@@ -1017,11 +1017,23 @@ async function loadDashboard(opts = {}) {
     const energyRows = mixedUnits
       ? state.daily.filter((row) => row.unit === "kWh")
       : state.daily;
-    const hourlyRows = mixedUnits
-      ? state.hourly.filter((row) => row.unit === "kWh")
-      : state.hourly;
-    if (mixedUnits && !energyRows.length) {
+    /* 折线图取 **hourly**、KPI 与用途图取 daily。两张表不是同一批行
+       （hourly 近 48 小时、daily 只有今天），所以「要不要过滤」必须各自判。
+       拿 daily 的 `mixedUnits` 去过滤 hourly 会出现这样一种**日常**情形：
+       daily 全是 kWh、hourly 窗口里有一行 m³ → mixedUnits=false → hourly 不过滤 →
+       m³ 的 energy_wh 被加进 hourlyMap 再 /1000000 画到写着「kWh」的纵轴上。
+       屏幕上是一个看起来很正常的数字，但它是错的——比空图危险得多。
+       判据写成「整列都是 kWh 才整列画」，而不是「混了才过滤」：纵轴写死是 kWh，
+       所以**一行非 kWh 都不许画**，哪怕 hourly 只有那一种单位。
+       `every` 对空数组返回 true → 空 hourly 走整列（仍是空），与改造前一致。 */
+    const hourlyOnlyKwh = unitsOf(state.hourly).every((unit) => unit === "kWh");
+    const hourlyRows = hourlyOnlyKwh
+      ? state.hourly
+      : state.hourly.filter((row) => row.unit === "kWh");
+    if (!hourlyOnlyKwh && !hourlyRows.length) {
       chartNotice($("lineChart"), t("unit_only_kwh_empty"));
+    }
+    if (mixedUnits && !energyRows.length) {
       chartNotice($("barChart"), t("unit_only_kwh_empty"));
     }
     const hourlyMap = new Map();
@@ -1035,8 +1047,8 @@ async function loadDashboard(opts = {}) {
       label: fmtHourLabel(ts),
       value: wh / 1000000,
     }));
-    if (!(mixedUnits && !energyRows.length)) {
-      svgLine($("lineChart"), series, mixedUnits ? "kWh · " + t("unit_kwh_only") : "kWh");
+    if (hourlyOnlyKwh || hourlyRows.length) {
+      svgLine($("lineChart"), series, hourlyOnlyKwh ? "kWh" : "kWh · " + t("unit_kwh_only"));
     }
     const byPurpose = {};
     energyRows.forEach((row) => {

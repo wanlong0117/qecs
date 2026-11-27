@@ -307,6 +307,47 @@ def test_dashboard_kpi_has_single_and_mixed_branches():
     assert "sum + (Number(row.energy_wh) || 0), 0))" not in mixed_branch.replace("entry.energy += Number(row.energy_wh) || 0", "")
 
 
+def test_hourly_filter_uses_hourly_units_not_daily() -> None:
+    """折线过滤必须按 **hourly 自己的**单位集判，不能拿 daily 的结论去管 hourly 的行。
+
+    这是批次 3 遗留下来的口径错位：`mixedUnits` 由 `state.daily` 算出，却同时决定了
+    `state.hourly` 过不过滤。而两张表**不是同一批行**——`hourly` 是近 48 小时窗口，
+    `daily` 只有今天。所以只要出现
+
+    > daily 全是 kWh（或空） **且** hourly 窗口里有一行非 kWh
+
+    就会 `mixedUnits=false` → hourly 不过滤 → 非 kWh 那行的 `energy_wh` 被直接加进
+    `hourlyMap` 再 `/1000000` 画到写着「kWh」的纵轴上。**屏幕上是一个看起来很正常的
+    数字，但它是错的**——这类错比空图危险得多，因为没人会去怀疑一个正常的数。
+
+    期望值刻意用**具体数值**（`[1.0]` 而不是"长度是 1"）：只断言条数的话，
+    把条件写成 `row.unit !== ""`（丢掉空串、留下 m³）也能让条数从 2 变 1，而那是错的。
+    """
+    scenarios: dict[str, dict[str, object]] = jsunits.run_units()["scenarios"]  # type: ignore[assignment]
+    line: dict[str, object] | None = scenarios["daily_single_hourly_mixed"]["line"]  # type: ignore[assignment]
+    assert line is not None, "daily 是单单位，折线不该消失"
+    assert line["values"] == [1.0], (
+        f"折线画上了非 kWh 的行（hourly 里那条 m³ 的 3.0）：values={line['values']}。"
+        "mixedUnits 是 daily 的结论，不能拿来过滤 hourly"
+    )
+    assert "仅 kWh" in str(line["label"]), (
+        f"混画的图例必须标注「仅 kWh」，实际 {line['label']!r}"
+    )
+    # 对照组：daily 也混单位时，同一份 hourly 仍是 1 个点。
+    # 它证明不了缺陷（修与不修都是 1），作用是把上面那个「1」锚定成「过滤的结果」，
+    # 而不是「图没画」「只有一行」这类巧合。
+    control: dict[str, object] = scenarios["daily_mixed_hourly_mixed"]["line"]  # type: ignore[assignment]
+    assert control["n"] == 1 and control["values"] == [1.0], control
+    # KPI 走 daily，daily 确实只有一种单位 → 必须仍是正常合计，不许被这轮过滤带成「—」
+    assert scenarios["daily_single_hourly_mixed"]["kpiEnergy"] == "10.00"
+    assert scenarios["daily_single_hourly_mixed"]["subShown"] is False
+    # 反向：hourly 里**一行 kWh 都没有**时，折线不许画（纵轴写着 kWh，画 m³ 是撒谎）。
+    # 这条同时保护 `mixed_no_kwh` 那个既有断言不被这轮改动顺手放宽。
+    no_kwh: dict[str, object] = scenarios["mixed_no_kwh"]  # type: ignore[assignment]
+    assert no_kwh["line"] is None, "hourly 只有 m³ 时不得画在 kWh 轴上"
+    assert no_kwh["notices"], "折线不画时必须给出文字说明，不能留一条空轴"
+
+
 def test_dashboard_charts_only_plot_kwh_when_units_are_mixed():
     """趋势与用途图在多单位时只取 `unit === "kWh"` 的行，并标注「仅 kWh」。"""
     body: str = _dashboard_body()
