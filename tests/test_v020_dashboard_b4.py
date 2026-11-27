@@ -352,3 +352,63 @@ def test_dashboard_has_no_external_resources() -> None:
     text: str = DASHBOARD.read_text(encoding="utf-8")
     external: list[str] = re.findall(r"https?://[^\s\"'<>]+", text)
     assert not external, f"看板不允许引用外部资源: {external[:5]}"
+
+
+# ---------------------------------------------------------------------------
+# 5 · 事件处理器必须是箭头/函数表达式，禁止裸函数引用
+# ---------------------------------------------------------------------------
+# 右侧是标识符才算命中；`= () =>` / `= (event) =>` / `= async () =>` 天然不命中。
+_BARE_HANDLER = re.compile(r"\.on[a-z]+\s*=\s*[A-Za-z_$][\w$]*\s*;")
+
+
+def test_comment_stripper_ignores_fake_code_in_comments() -> None:
+    """先校准仪器：`_strip_js_comments()` 自己的自测。
+
+    上面那条事件处理器的守卫是按文本扫源码的，而**注释里写反面例子是长期存在的做法**
+    （解释缺陷成因必须写）。一个会误报的守卫，寿命到它第一次误报为止；而一个剥错了的
+    剥注释函数更糟——它的输出会被后面所有断言当成事实。
+
+    这里喂三种"看起来像代码但其实不是"的样本，只有第 4 行是真代码：
+      · `//` 行注释里的假赋值
+      · `/* */` 块注释里的假赋值
+      · 字符串里的 `//`（不能被当成注释吃掉）
+      · 正则字面量 `/[&<>"']/g` 里的那个 `'`（它曾让朴素状态机把整份文件拖进字符串态）
+    """
+    sample: str = "\n".join(
+        [
+            '// $("fake1").onclick = handler1;',
+            '/* $("fake2").onclick = handler2; */',
+            'const url = "// not a comment";',
+            'const escaped = /[&<>"\']/g;',
+            '$("real").onclick = handler3;',
+        ]
+    )
+    stripped: str = _strip_js_comments(sample)
+    found: list[str] = _BARE_HANDLER.findall(stripped)
+    assert len(found) == 1, f"应只命中真代码那一行，实际命中 {found}"
+    assert "handler3" in found[0]
+    # 字符串与正则字面量必须原样保留（它们是代码，不是注释）
+    assert '"// not a comment"' in stripped
+    assert '/[&<>"\']/g' in stripped
+
+
+def test_no_bare_event_handler_references() -> None:
+    """`on* = 裸函数名` 一条都不许有：浏览器会把 `MouseEvent` 当第一个实参传进去。
+
+    为什么这是缺陷而不是风格问题：现在安全，**只因为那 11 个处理器恰好零参数或零参默认值**。
+    一旦 `function loadDashboard(silent = false)` 出现，`onclick = loadDashboard` 会让
+    `silent` 收到一个 `MouseEvent`（真值）→ 手动点「刷新」直接走静默分支：
+    **不报错、不抛异常，表现是"点刷新没反应"**。
+
+    而且这类回归**测试抓不住**：`element.click()` 派发的合成事件同样是 Event 对象，
+    任何"模拟点击"的测试也会中招。**写法是唯一的防线。**
+
+    做成"类"而不是"改这 11 行"：文件里另外 10 处 `on*` 本来就是箭头函数，
+    所以这 11 处是**偏离了文件自己的约定**。一条类级守卫能钉住约定，11 次手工替换不能。
+    """
+    source: str = _js_text()
+    bare: list[str] = _BARE_HANDLER.findall(source)
+    assert not bare, (
+        f"发现 {len(bare)} 处裸事件处理器引用（应包成 () => fn()）: "
+        + " | ".join(item.strip() for item in bare)
+    )

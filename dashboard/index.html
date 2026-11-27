@@ -1342,6 +1342,14 @@ async function loadEvents() {
 }
 
 /* ===== 事件绑定与启动 ===== */
+/* 事件绑定一律写成 `() => fn()`，**不要**写成 `element.onclick = fn`。
+   直接赋引用时浏览器会调用 `fn(mouseEvent)`，把 MouseEvent 当第一个实参传进去：
+   只要将来给 `fn` 加了参数（哪怕带默认值），那参数就会收到一个真值 Event。
+   最阴的形态是 `function loadDashboard(silent = false)` —— 手动点「刷新」直接走静默分支，
+   **不报错、不抛异常，表现只是"点刷新没反应"**，而大家的默认判断是"刷新这块刚改过"。
+   这类回归测试也抓不住：`element.click()` 派发的合成事件同样是 Event 对象。
+   **写法是唯一的防线**，所以看到这串 `() => fn()` 不要"简化"回去。
+   对应守卫：`tests/test_v020_dashboard_b4.py::test_no_bare_event_handler_references`。 */
 function bind() {
   $("langBtn").onclick = () => {
     state.lang = state.lang === "zh" ? "en" : "zh";
@@ -1355,7 +1363,7 @@ function bind() {
       switchTab(button.dataset.tab);
     };
   });
-  $("loginBtn").onclick = doLogin;
+  $("loginBtn").onclick = () => doLogin();
   $("password").onkeydown = (event) => { if (event.key === "Enter") doLogin(); };
   $("logoutBtn").onclick = async () => {
     try { await api("/api/logout", { method: "POST" }); } catch (e) {}
@@ -1365,10 +1373,10 @@ function bind() {
     $("logoutBtn").style.display = "none";
     switchTab("login");
   };
-  $("dashRefresh").onclick = loadDashboard;
-  $("cfgRefresh").onclick = loadConfig;
+  $("dashRefresh").onclick = () => loadDashboard();
+  $("cfgRefresh").onclick = () => loadConfig();
   $("cfgResource").onchange = () => { state.editing = {}; loadConfig(); };
-  $("cfgSave").onclick = saveConfig;
+  $("cfgSave").onclick = () => saveConfig();
   // 「重置」= 放弃当前编辑态转新增。必须同时清掉 editing，否则随后保存会走
   // PUT /api/config/{res}/{旧ID}，把刚才点开的那条记录静默覆盖掉。
   $("cfgNew").onclick = () => {
@@ -1376,15 +1384,15 @@ function bind() {
     state.editing[res] = null;
     buildForm(res, null);
   };
-  $("trialBtn").onclick = trialRead;
-  $("modeSwitchBtn").onclick = doSwitchMode;
-  $("repLoad").onclick = loadReport;
+  $("trialBtn").onclick = () => trialRead();
+  $("modeSwitchBtn").onclick = () => doSwitchMode();
+  $("repLoad").onclick = () => loadReport();
   $("repXlsx").onclick = () => exportReport("xlsx");
   $("repPdf").onclick = () => exportReport("pdf");
-  $("pwSubmit").onclick = submitPasswordChange;
-  $("cpSubmit").onclick = submitConfigPassword;
-  $("manSubmit").onclick = submitManual;
-  $("evRefresh").onclick = loadEvents;
+  $("pwSubmit").onclick = () => submitPasswordChange();
+  $("cpSubmit").onclick = () => submitConfigPassword();
+  $("manSubmit").onclick = () => submitManual();
+  $("evRefresh").onclick = () => loadEvents();
 }
 async function init() {
   // 侧栏版本号取自后端 /healthz，避免每次发版都改前端静态文案（改漏就是文档漂移）
