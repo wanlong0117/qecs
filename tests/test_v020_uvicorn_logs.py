@@ -33,6 +33,33 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
+def _child_preamble(tmp_path: Path) -> str:
+    """子进程代码前缀：把仓库根塞进 `sys.path`，并把可写数据钉到 `tmp_path`。
+
+    三件事，缺一件就漏：
+
+    1. `sys.path.insert(0, ROOT)`：我们把子进程的 `cwd` 设成 tmp_path 了（防止任何
+       相对路径写到仓库根），此时 `python -c` 的 `sys.path[0]` 也跟着变成 tmp_path，
+       `import db` 会失败——所以必须显式补回仓库根。
+    2. `auth.CONFIG_PATH`：**这一条是真正的修复，不是防御**。`settings.app_dir()` 是
+       `Path(settings.__file__).parent`，**只认 `__file__`，与 cwd 和环境变量都无关**。
+       所以父进程里 `isolated_db` monkeypatch 的 `auth.CONFIG_PATH` 对子进程完全无效，
+       子进程首次 `load_config()` 会在仓库根写一个 `config.json`。只改 cwd 拦不住它
+       （`app_dir()` 根本不看 cwd），设环境变量也拦不住（没有这个变量）。
+    3. `db.DB_PATH` 由各调用点自己改写（原有逻辑），这里不动。
+
+    这个泄漏之所以长期没被发现，是因为 `config.json` 在 `.gitignore` 里：
+    `git status --short` 干净，只有 `git status --short --ignored` 才露出 `!! config.json`。
+    守卫见 `tests/artifact_guard.py`（`EMS_TEST_ARTIFACT_GUARD=1` 启用）。
+    """
+    return (
+        "import pathlib, sys\n"
+        f"sys.path.insert(0, r'{ROOT}')\n"
+        "import auth\n"
+        f"auth.CONFIG_PATH = pathlib.Path(r'{tmp_path / 'config.json'}')\n"
+    )
+
+
 def _run_main(
     tmp_path: Path,
     *,
@@ -48,7 +75,7 @@ def _run_main(
     换成自写的 uvicorn.run 调用就测不到它了）。
     """
     log_dir: Path = tmp_path / "logs"
-    code = (
+    code = _child_preamble(tmp_path) + (
         "import pathlib, runpy\n"
         "import db\n"
         f"db.DB_PATH = pathlib.Path(r'{db_path}')\n"
@@ -67,7 +94,7 @@ def _run_main(
         env["EMS_LOG_ACCESS"] = extra_env["EMS_LOG_ACCESS"]
     completed = subprocess.run(
         [sys.executable, "-c", code],
-        cwd=str(ROOT),
+        cwd=str(tmp_path),
         env=env,
         capture_output=True,
         text=True,
@@ -149,7 +176,7 @@ def test_startup_failure_traceback_lands_in_our_log_file(tmp_path: Path) -> None
 def test_access_log_is_off_by_default(tmp_path: Path) -> None:
     """EMS_LOG_ACCESS 未设：真发一个请求，文件里**不能**出现 access 行。"""
     port: int = _free_port()
-    code = (
+    code = _child_preamble(tmp_path) + (
         "import pathlib, runpy\n"
         "import db\n"
         f"db.DB_PATH = pathlib.Path(r'{tmp_path / 'energy.db'}')\n"
@@ -207,7 +234,7 @@ def test_access_log_is_off_by_default(tmp_path: Path) -> None:
 def test_access_log_written_when_env_enabled(tmp_path: Path) -> None:
     """EMS_LOG_ACCESS=1：同一个请求必须能在文件里查到。"""
     port: int = _free_port()
-    code = (
+    code = _child_preamble(tmp_path) + (
         "import pathlib, runpy\n"
         "import db\n"
         f"db.DB_PATH = pathlib.Path(r'{tmp_path / 'energy.db'}')\n"
