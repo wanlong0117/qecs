@@ -402,13 +402,20 @@ def test_a7_three_lifespan_cycles_do_not_hang_or_reuse_loop_objects(ready_db):
 
     踩过的坑：await 一个属于已关闭 loop 的 task 会**永远卡住**（不抛错），
     表现是关停时服务不退、整个测试进程被 SIGKILL。uvicorn --reload 同理。
+
+    为什么下面存的是**对象本身**而不是 `id()`：`id()` 只在对象存活期间唯一。
+    原先这里存 `id(alert_engine._tasks)`，而列表在下一轮 `start()` 里被换成新的、
+    旧对象随即回收，CPython 会把同一块内存再分配给新列表，于是两轮的 id 相同
+    （实测一组的 3 轮里出现 id 重复的概率约 1%~3%，取决于当时的分配历史）——断言的「对象不是新的」
+    根本没发生，是**假失败**。抓住引用后地址不可能被复用，断言才真正在测身份。
     """
     from fastapi.testclient import TestClient
 
     import main
 
     queues: list[Any] = []
-    tasks_ids: list[int] = []
+    task_lists: list[list[asyncio.Task[None]]] = []
+    loops: list[asyncio.AbstractEventLoop] = []
     for round_index in range(3):
         with TestClient(main.app) as client:
             assert client.get("/healthz").status_code == 200
@@ -418,12 +425,16 @@ def test_a7_three_lifespan_cycles_do_not_hang_or_reuse_loop_objects(ready_db):
             }, f"第 {round_index + 1} 轮任务没起来"
             assert not alert_engine._tasks[0].done()
             queues.append(alert_engine.queue)
-            tasks_ids.append(id(alert_engine._tasks))
+            task_lists.append(alert_engine._tasks)
+            loops.append(alert_engine._tasks[0].get_loop())
         # 退出上下文 = 关停；走到这里就说明没有卡在 gather 里
         assert alert_engine._tasks == [], f"第 {round_index + 1} 轮关停后没清空任务"
 
     assert len({id(queue) for queue in queues}) == 3, "换 loop 必须重建队列，否则会跨 loop 用 Queue"
-    assert len(set(tasks_ids)) == 3, "每轮都应是新的任务列表对象"
+    assert len({id(tasks) for tasks in task_lists}) == 3, "每轮都应是新的任务列表对象"
+    # 前提校验：上面「必须重建」只有在每次真的是新 loop 时才成立。
+    # 若哪天 TestClient 复用 loop，这条会先红，不必再去猜队列为什么没重建。
+    assert len({id(loop) for loop in loops}) == 3, "每轮必须跑在不同的事件循环上"
     assert all(queue.maxsize == alert_engine._queue_max for queue in queues)
 
 
