@@ -27,6 +27,9 @@ import pytest
 
 import db
 from alert import (
+    RESULT_FAILED,
+    RESULT_SENT,
+    RESULT_SKIPPED,
     AlertEngine,
     AlertMessage,
     DingtalkTemplate,
@@ -34,7 +37,15 @@ from alert import (
     WecomTemplate,
     alert_engine,
 )
-from helpers import create_device, create_meter, create_node, run
+from helpers import (
+    add_reading,
+    create_device,
+    create_meter,
+    create_node,
+    create_point,
+    link_point,
+    run,
+)
 from settings import SECONDS_PER_DAY
 
 ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parent.parent
@@ -430,11 +441,17 @@ def test_a7_three_lifespan_cycles_do_not_hang_or_reuse_loop_objects(ready_db):
         # 退出上下文 = 关停；走到这里就说明没有卡在 gather 里
         assert alert_engine._tasks == [], f"第 {round_index + 1} 轮关停后没清空任务"
 
-    assert len({id(queue) for queue in queues}) == 3, "换 loop 必须重建队列，否则会跨 loop 用 Queue"
-    assert len({id(tasks) for tasks in task_lists}) == 3, "每轮都应是新的任务列表对象"
-    # 前提校验：上面「必须重建」只有在每次真的是新 loop 时才成立。
-    # 若哪天 TestClient 复用 loop，这条会先红，不必再去猜队列为什么没重建。
+    # 前提校验必须放在最前：`start()` 只在 `self._loop is not loop` 时才重建队列，
+    # 所以「3 个不同的 queue」**依赖**于「3 个不同的 loop」。反过来先断言 queue，
+    # 真出现 loop 被复用时会在 queue 那条上红，报「换 loop 必须重建队列」，
+    # 而真因是 loop 被复用 —— 正是前提断言要避免的那类误诊。
     assert len({id(loop) for loop in loops}) == 3, "每轮必须跑在不同的事件循环上"
+    assert len({id(queue) for queue in queues}) == 3, "换 loop 必须重建队列，否则会跨 loop 用 Queue"
+    # 注意这条不变量由 `start()` 和 `shutdown()` **两处**共同维持：`shutdown()` 也会把
+    # `self._tasks` 换成新列表。变异测试实测过：只把 `start()` 的 `= []` 改成原地
+    # `.clear()`，本用例**仍然是绿的**（shutdown 兜住了）；必须两处都改成原地复用才会红，
+    # 且红在这一行（`assert 1 == 3`）。所以下一个人别以为「只改 start() 更省分配」是安全的。
+    assert len({id(tasks) for tasks in task_lists}) == 3, "每轮都应是新的任务列表对象"
     assert all(queue.maxsize == alert_engine._queue_max for queue in queues)
 
 
@@ -786,3 +803,168 @@ def test_x2_threshold_override_must_not_alarm_manual_devices(isolated_db):
     assert messages == [], (
         "人工录入设备被报断线：" + ", ".join(m.target_key for m in messages)
     )
+
+
+# `threshold_sec` 比内建窗口**小**时，`online` 设备也要报——这条正向要求必须先钉住，
+# 否则当前**没有任何用例**保护它：见下面「为什么这条不能省」。
+def test_x3_threshold_can_tighten_below_builtin_window_on_online_device(isolated_db):
+    """阈值小于内建 ×3 窗口时，`online` 设备提前报警是**设计如此**，不是 bug。
+
+    现象：`poll_interval=60` → 内建窗口 `stale_after_sec(60)=180s`。一台 `stale=100s`
+    的设备 `link.classify` 判 **online**（100 < 180，不会报）；但规则配
+    `threshold_sec=60` 时，`100 > 60` → 命中。等于**关掉了内建的 ×3 去抖**，
+    换来「想更早报」这个合法用法。
+
+    为什么这条不能省 —— 修缺陷① 时把条件写成
+    `state in (STATE_ONLINE, STATE_OFFLINE)`，其中 `ONLINE` 是**唯一**让这条成立的项。
+    但现有 4 条守卫（Engine 的 `..._narrows_window_for_linkable_devices`、
+    `..._never_alarms_devices_without_a_link`，本文件的 `test_x1`/`test_x2`）
+    **全部**用 `stale=400s`，而内建窗口是 180s —— 400 > 180 时 classify 已经判
+    `offline`，所以它们只压到 `OFFLINE` 分支，`ONLINE` 分支一次都没被走到。
+    也就是说：谁把条件收窄成 `state == STATE_OFFLINE`，**这 4 条会全绿**，
+    而「想更早报」这个用法被静默禁掉。这条就是补这个洞。
+    """
+    now: int = 1_767_225_600
+    # 同一台设备状态：stale=100s，poll_interval=60 → 内建窗口 180s → classify 判 online
+    tight: int = create_device(name="阈值 60", poll_interval=60)
+    control: int = create_device(name="同状态但不配阈值", poll_interval=60)
+    _silence(tight, now, 100)
+    _silence(control, now, 100)
+
+    _rule(device_id=tight, name="阈值 60", threshold_sec=60, suppress_sec=1800)
+    _rule(device_id=control, name="不配阈值", suppress_sec=1800)
+
+    hit = {message.target_key for message in AlertEngine(notifier=_notifier()).evaluate_once(now)}
+    # 对照设备证明「命中只能来自阈值」：同样 stale=100s，不配阈值就不报。
+    assert f"device:{control}" not in hit, (
+        f"未配阈值的 online 设备不该命中（内建窗口 180s > 100s）：{hit}"
+    )
+    assert f"device:{tight}" in hit, (
+        "阈值 60s 应让 online 设备（stale=100s）提前命中；若这里变红，"
+        f"说明 ONLINE 分支被从 alert.py:_eval_device_offline 的条件里摘掉了。实际命中：{hit}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# notify_fail_count：必须由**真实 `_send_loop`** 写出（不能只算 `_record_notify_result`）
+# ---------------------------------------------------------------------------
+class _StubNotifier:
+    """只回答 `deliver()` 的桩：由用例逐次指定这一条消息的结局。
+
+    为什么不用真 `Notifier` + 假 opener：那要把「可重试/不可重试/熔断」全摆对才能
+    造出指定结局，而这里要验的是**发送循环有没有把结局写回库**，结局本身由
+    `last_result` 表达，直接给最省事、也最不容易误判。
+    """
+
+    def __init__(self) -> None:
+        self.last_result: str = RESULT_SKIPPED
+        self.last_error: str = ""
+        self.calls: int = 0
+        self.next_result: str = RESULT_FAILED
+        self.next_ok: bool = False
+
+    async def deliver(self, message: Any) -> bool:
+        self.calls += 1
+        self.last_result = self.next_result
+        return self.next_ok
+
+
+def test_b2b_notify_fail_count_is_written_by_the_real_send_loop(isolated_db):
+    """`alert_state.notify_fail_count` 三态：failed +1 / skipped 不动 / sent 归零。
+
+    这一列曾经是**死列**（只 INSERT 写 0、此后无人更新），恒 0 等于一个假绿灯。
+    所以必须真跑 `_send_loop`：直接把 `_record_notify_result` 调一遍只能证明
+    「这个函数能写」，证明不了「循环里到底有没有调它」——而那正是当初漏掉的地方。
+    """
+    now: int = 1_767_225_600
+    device_id: int = create_device(name="网关")
+    _silence(device_id, now, 7200)
+    rule_id = _rule(device_id=device_id, suppress_sec=1800)
+    target: str = f"device:{device_id}"
+    stub = _StubNotifier()
+
+    async def scenario() -> tuple[int, int, int, int]:
+        engine = AlertEngine(notifier=stub)
+        messages = engine.evaluate_once(now)
+        assert len(messages) == 1, messages
+        message = messages[0]
+        assert _state(rule_id, target)["notify_fail_count"] == 0, "新建状态行应为 0"
+
+        async def push(result: str, ok: bool) -> int:
+            """把消息塞进队列，让**真的 `_send_loop`** 跑完一遍再读库。"""
+            stub.next_result, stub.next_ok = result, ok
+            task = asyncio.create_task(engine._send_loop())
+            engine._enqueue(message)
+            await asyncio.wait_for(engine.queue.join(), timeout=5)
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+            return int(_state(rule_id, target)["notify_fail_count"])
+
+        failed1 = await push(RESULT_FAILED, False)
+        failed2 = await push(RESULT_FAILED, False)
+        skipped = await push(RESULT_SKIPPED, False)
+        sent = await push(RESULT_SENT, True)
+        return failed1, failed2, skipped, sent
+
+    assert run(scenario()) == (1, 2, 2, 0), (
+        "期望 (失败+1, 失败再+1, 跳过不动, 成功归零)；"
+        "若全是 0，说明 `_send_loop` 没有调 `_record_notify_result`"
+    )
+    assert stub.calls == 4
+
+
+def test_b2c_power_anomaly_warning_agrees_with_the_evaluator(ready_db):
+    """提示与实际判定必须同口径：**说不会命中就必须真的不命中**，反之亦然。
+
+    三向 + 一致性：
+      ① 无 `role=power` 点位 → 保存返回 `warning`，且评估器确实一条都不出；
+      ② 此时建 `settle_missing` → **不带** warning（防「所有类型都贴警告」）；
+      ③ 补上 power 点位与越界读数 → PUT 后 warning 消失，且评估器真的命中。
+
+    第 ③ 步是关键：只验「warning 消失」不够——若提示的 SQL 与评估器的 SQL 口径
+    不一致（例如一边带 `p.is_enabled=1` 另一边不带），就会出现「不提示了但仍然
+    永远不命中」，现场下次就不信这个提示了。
+    """
+    now: int = int(time.time())
+
+    async def scenario() -> None:
+        async with _client() as client:
+            await _login(client)
+
+            created = await client.post(
+                "/api/alert/rules", json={"rule_type": "power_anomaly", "name": "功率越界"}
+            )
+            assert created.status_code == 200, created.text
+            rule = created.json()["data"]
+            assert "warning" in rule, "库里没有 role=power 点位时必须给出提示"
+            assert "role=power" in rule["warning"]
+            # ① 一致性正向：提示说「不会命中」→ 评估器确实不出消息
+            assert not [m for m in AlertEngine(notifier=_notifier()).evaluate_once(now)
+                        if m.target_key.startswith("point:")], "提示说不会命中，但评估器命中了"
+
+            # ② 别的规则类型不得被贴警告（此时仍无 power 点位，条件对口径敏感）
+            other = await client.post(
+                "/api/alert/rules", json={"rule_type": "settle_missing", "name": "日结缺失"}
+            )
+            assert other.status_code == 200, other.text
+            assert "warning" not in other.json()["data"], "非 power_anomaly 规则不该带功率提示"
+
+            # ③ 补 power 点位 + 越界读数 → warning 消失且真的命中
+            device_id: int = create_device()
+            point_id: int = create_point(device_id)
+            meter_id: int = create_meter(create_node())
+            link_point(meter_id, point_id, role="power")
+            add_reading(point_id, now - 60, 123.0, quality=2)
+
+            # PUT 是「整体覆盖 + 必填校验」，不是 PATCH：`rule_type` / `name` 必须带上，
+            # 只发 `{}` 会 422（Field required），跟 warning 无关。
+            updated = await client.put(
+                f"/api/alert/rules/{rule['id']}",
+                json={"rule_type": "power_anomaly", "name": "功率越界"},
+            )
+            assert updated.status_code == 200, updated.text
+            assert "warning" not in updated.json()["data"], "有点位之后提示必须消失"
+            hit = {m.target_key for m in AlertEngine(notifier=_notifier()).evaluate_once(now)}
+            assert f"point:{point_id}" in hit, f"提示已消失但评估器不命中，口径不一致：{hit}"
+
+    run(scenario())
