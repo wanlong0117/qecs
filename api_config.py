@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 
 import db
+from aggregation import load_retention, save_retention
 from auth import require_auth
 from collector import collector
 from modbus import ModbusError
@@ -23,12 +24,23 @@ from schemas import (
     MeterPointIn,
     NodeIn,
     PointIn,
+    RetentionIn,
     TariffIn,
     fail,
     ok,
     validate_point,
 )
-from settings import DEFAULT_TIMEOUT_MS, PROBE_TIMEOUT_MS, RESOURCES
+from settings import (
+    DEFAULT_TIMEOUT_MS,
+    EVENT_LOG_MAX_ROWS,
+    PROBE_TIMEOUT_MS,
+    RESOURCES,
+    RETENTION_DAYS,
+    RETENTION_DAYS_MAX,
+    RETENTION_DAYS_MIN,
+    RETENTION_EVENT_ROWS_MAX,
+    RETENTION_EVENT_ROWS_MIN,
+)
 
 router = APIRouter(prefix="/api", tags=["config"], dependencies=[Depends(require_auth)])
 
@@ -428,6 +440,51 @@ async def _arun(action: Callable[[], Coroutine[Any, Any, Any]]) -> Any:
         return fail(str(exc), 502)
     except Exception as exc:
         return _fail_internal("CONFIG_OP_FAIL", exc)
+
+
+@router.get("/config/retention")
+def get_retention() -> Any:
+    """GET /api/config/retention：当前生效的保留策略（表为空时回落到默认值）。
+
+    注意注册顺序：本路由与下面的 `PUT /config/retention` 必须写在
+    `GET /config/{resource}` **之前**，否则会被它当成 resource="retention" 吃掉。
+    """
+
+    def action() -> dict[str, Any]:
+        reading_days, event_log_max_rows = load_retention()
+        return {
+            "reading_days": reading_days,
+            "event_log_max_rows": event_log_max_rows,
+            "defaults": {
+                "reading_days": RETENTION_DAYS,
+                "event_log_max_rows": EVENT_LOG_MAX_ROWS,
+            },
+            "bounds": {
+                "reading_days_min": RETENTION_DAYS_MIN,
+                "reading_days_max": RETENTION_DAYS_MAX,
+                "event_log_max_rows_min": RETENTION_EVENT_ROWS_MIN,
+                "event_log_max_rows_max": RETENTION_EVENT_ROWS_MAX,
+            },
+        }
+
+    return _run(action)
+
+
+@router.put("/config/retention")
+def update_retention(body: RetentionIn) -> Any:
+    """PUT /api/config/retention：修改保留策略（越界值夹到合法区间，不报 400）。
+
+    不走 `ConfigService` 通用 CRUD：单行表用通用 CRUD 会暴露「新增第二条」这种
+    无意义操作，`RESOURCES` 与 `SENSITIVE_FIELDS` 也会被污染。
+    """
+
+    def action() -> dict[str, Any]:
+        reading_days, event_log_max_rows = save_retention(
+            body.reading_days, body.event_log_max_rows
+        )
+        return {"reading_days": reading_days, "event_log_max_rows": event_log_max_rows}
+
+    return _run(action)
 
 
 @router.get("/config/{resource}")

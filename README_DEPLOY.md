@@ -260,7 +260,7 @@ python scripts\recompute.py --db energy.db --strict-coverage  :: 按当前口径
   ```
 
 - 旧版本库升级：直接替换程序，启动会自动执行 `schema.sql` 与 `migrations.py` 的版本化迁移
-  （补齐新增列/索引、实体主键改自增），13 张业务表数据全部保留；迁移记录见 `schema_version` 表。
+  （补齐新增列/索引、实体主键改自增），既有业务表数据全部保留；迁移记录见 `schema_version` 表。
 
 - **v0.1.3 升级后必须重算历史**（重要）：本版修正了小时电量的取窗方式，旧库里
   `hourly` / `daily` 的数字是在「整点读数丢一个采样间隔」的旧口径下算出来的，

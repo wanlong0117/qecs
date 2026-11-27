@@ -2,6 +2,71 @@
 
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0/lang/zh-CN/)。
 
+## [0.2.0] - 未发布（批次 1/5 已完成）
+
+**主题：从「能看」到「能托管」。批次 1 打地基——日志落盘、schema v11、只读 API Token、
+保留策略可配。告警通道、看板自动刷新、单位解耦、Windows 服务化收口在后续批次。**
+
+这一批全部是「出事时能不能查、能不能接、能不能调」的问题，不涉及任何业务口径变化：
+升级后日报、看板、报表的数字与 v0.1.10 逐位一致（保留策略表为空时回落原常量）。
+
+### 新增
+
+- **只读 API Token**（`api_token` 表 + `POST/GET/DELETE /api/token`）：给组态、大屏、
+  客户自有平台一个只读入口，不必再爬页面。
+  - 明文是 `ems_` + 32 字节随机串（47 字符），**只在创建响应里出现一次**；库里只存
+    SHA-256 与 `prefix`（前 8 位，仅供列表识别）。`energy.db` 会进备份、也会被现场整个
+    拷走，存明文等于「备份即泄漏」。
+  - **服务端硬限制 GET**：带 `Bearer` 的非 GET（含 PUT/DELETE/OPTIONS）一律 405，
+    由中间件在路由匹配前拦截——放依赖层会漏掉 `/healthz`、`/docs`、静态资源和未来忘了
+    挂依赖的新路由。
+  - **默认密码状态下 Token 一律 403**：否则「默认密码 → 签发永久只读凭据」就绕开了强制
+    改密（而改密不吊销 Token 是刻意设计：设备侧凭据不该因管理员改密而集体掉线，泄露靠
+    显式吊销处理）。
+  - **Bearer 优先于 Cookie**：Cookie 已登录时用错 Token 必须明确 401，不能静默成功。
+  - `last_used_at` 写库按 Token 60 秒节流，写失败只吞掉：大屏每秒轮询不该把 SQLite
+    写锁打满、拖慢采集；「记录使用时间失败」也绝不能把鉴权搞挂。
+  - 审计：`TOKEN_CREATED` / `TOKEN_REVOKED` / `TOKEN_FIRST_USE` / `TOKEN_AUTH_FAIL`
+    （最后一条 60 秒折叠），**日志里绝不出现明文**。
+- **数据保留策略可配**（`retention_policy` 单行表 + `GET/PUT /api/config/retention`）：
+  原始读数默认 90 天（可改 7~3650 天），事件日志默认 2 万条（可改 1000~100 万）。
+  为什么进库而不是进环境变量：WinSW 服务模式下改 ENV 要改 XML 再重启服务，现场改不了。
+  为什么进库而不是进 `config.json`：那个文件解析失败是「失败关闭」（服务从此登不进去），
+  把一个运维参数塞进去等于放大故障面。越界值一律夹到区间，写入与读取共用同一套 clamp——
+  只在写入时校验挡不住「运维用 sqlite3 手改一个 0 上去、第二天把原始读数删空」。
+- **日志落盘**（`logs/ems-YYYYMMDD.log`）：按天 + 单文件 10MB 上限 + 保留 14 份，同日
+  超限转 `ems-YYYYMMDD.1.log`。`EMS_LOG_TO_FILE=1` 时**只挂文件 handler、不挂 stdout**
+  （单一真源，避免与 WinSW 双写），默认 `0` 保留控制台输出。目录不可写回落 stdout 并记
+  `LOG_FILE_FALLBACK` 事件——日志绝不能把服务搞挂。
+- **schema v11**：新增 `alert_rule` / `alert_state` / `api_token` / `retention_policy`
+  四张表（告警两张本批只建表，引擎在批次 2）。一次进全，避免 0.2.0 之后再加表就是 v12、
+  现场升级要连跳两版。
+
+### 变更
+
+- **WinSW 配置改为 `<log mode="none"/>`** + `<env EMS_LOG_TO_FILE="1"/>`：应用自己落盘，
+  WinSW 不再重定向 stdout。取舍明确——牺牲「WinSW 文件里的解释器级崩溃栈」，换来单一
+  真源；解释器级崩溃改用 `Get-WinEvent -ProviderName energy-ems` 查 Windows 事件日志。
+- `schema.sql` 与文档里的电量口径注释从「毫度」改为 **mWh**（1 单位 = 1e-6 kWh）。
+  列名 `energy_wh` 与常量名 `MILLI_PER_KWH` 一律不动（178 处引用，改名风险远大于收益）。
+
+### 修复（顺手堵掉的坑）
+
+- **迁移失败不再留半张表**：`sqlite3.executescript()` 执行前会隐式 COMMIT 掉
+  `apply_migrations` 的 `BEGIN IMMEDIATE`，失败时 `rollback()` 抛
+  `cannot rollback - no transaction is active`，已建的表留在库里。迁移 11 改为逐条
+  `conn.execute`，DDL 是事务性的，中途失败才真的整体回滚、版本号不落库。
+- `alert_rule` 的唯一性用**表达式唯一索引**而非 `UNIQUE` 约束：SQLite 视 NULL 互不相等，
+  全局规则（三列全 NULL）会因此可以重复插入，现场就会出现两条一样的「日结缺失」规则
+  各发一遍告警。
+
+### 待办（后续批次）
+
+- 批次 5：`README_DEPLOY.md` 与 `install-service.bat` 里 `logs\service-*.log` 的文案
+  统一收口到 `logs\ems-*.log`（本批只在代码里留了 TODO，避免同批既改脚本又改文档）。
+- 批次 2：告警引擎 + 告警配置 API；`alert_rule` 外键会让「删设备」返回 409，届时必须把
+  `_conflict_text` 改成能区分「被告警规则引用」。
+
 ## [0.1.10] - 2026-11-27
 
 **四条现场口径落地：断电=断线、负功率=异常、日结查询合并、报表预览补覆盖/停机小时。**

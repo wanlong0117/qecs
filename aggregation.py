@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import math
+import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -27,6 +28,10 @@ from settings import (
     MILLI_PER_KWH,
     RETENTION_BATCH,
     RETENTION_DAYS,
+    RETENTION_DAYS_MAX,
+    RETENTION_DAYS_MIN,
+    RETENTION_EVENT_ROWS_MAX,
+    RETENTION_EVENT_ROWS_MIN,
     SECONDS_PER_DAY,
     SECONDS_PER_HOUR,
     SECONDS_PER_MINUTE,
@@ -41,6 +46,70 @@ from settings import (
 # 预加载哨兵：区分「调用方没预加载」与「预加载后确认这天没有日报」。
 # 两者都用 None 会让「还没有日报」的表每块补查一次库（见 _warn_if_reprice）。
 _UNLOADED: Any = object()
+
+
+# ---------------------------------------------------------------------------
+# 数据保留策略（v0.2.0 约定：可配但仍单行，读不到行时回落 settings 常量）
+# ---------------------------------------------------------------------------
+def clamp_retention(reading_days: int, event_log_max_rows: int) -> tuple[int, int]:
+    """把保留策略夹到合法区间（原始读数 7~3650 天、事件日志 1000~1000000 条）。
+
+    写入与读取**共用同一套 clamp**：只在写入时校验挡不住「运维用 sqlite3 手改一个 0
+    上去」——那样第二天启动就会把全部原始读数一次删空，而报表与看板看不出原因。
+    类型非法时回落到 settings 的默认值，而不是抛异常（读配置不能让结算循环崩）。
+    """
+    try:
+        days: int = int(reading_days)
+    except (TypeError, ValueError):
+        days = RETENTION_DAYS
+    try:
+        rows: int = int(event_log_max_rows)
+    except (TypeError, ValueError):
+        rows = EVENT_LOG_MAX_ROWS
+    return (
+        min(max(days, RETENTION_DAYS_MIN), RETENTION_DAYS_MAX),
+        min(max(rows, RETENTION_EVENT_ROWS_MIN), RETENTION_EVENT_ROWS_MAX),
+    )
+
+
+def load_retention() -> tuple[int, int]:
+    """读当前生效的保留策略，返回 (原始读数保留天数, 事件日志保留条数)。
+
+    表为空（老库刚升级到 v11）时回落到 settings 常量（90 天 / 20000 条）——因此
+    升级后行为与 v0.1.10 完全一致，不需要回填迁移，也不需要用户重配。
+    表不存在时同理：只读库（`scripts/backup.py --dry-run` 之类）不该因此报错。
+    """
+    fallback: tuple[int, int] = clamp_retention(RETENTION_DAYS, EVENT_LOG_MAX_ROWS)
+    try:
+        row = db.query_one(
+            "SELECT reading_days, event_log_max_rows FROM retention_policy WHERE id=1"
+        )
+    except sqlite3.Error:
+        return fallback
+    if row is None:
+        return fallback
+    return clamp_retention(row["reading_days"], row["event_log_max_rows"])
+
+
+def save_retention(reading_days: int, event_log_max_rows: int) -> tuple[int, int]:
+    """写保留策略（单行表 id 恒为 1），返回实际生效值（已 clamp）。
+
+    不走 `ConfigService` 通用 CRUD：单行表用通用 CRUD 会暴露「新增第二条」这种
+    无意义操作，`RESOURCES`/`SENSITIVE_FIELDS` 也会被污染。
+    """
+    days, rows = clamp_retention(reading_days, event_log_max_rows)
+    db.execute(
+        "INSERT INTO retention_policy (id, reading_days, event_log_max_rows, updated_at) "
+        "VALUES (1, ?, ?, ?) "
+        "ON CONFLICT(id) DO UPDATE SET reading_days=excluded.reading_days, "
+        "event_log_max_rows=excluded.event_log_max_rows, updated_at=excluded.updated_at",
+        (days, rows, int(time.time())),
+    )
+    db.log_event(
+        "warn", "user", "CONFIG_CHANGE",
+        f"修改数据保留策略：原始读数 {days} 天、事件日志 {rows} 条",
+    )
+    return days, rows
 
 
 def _rollover_max(per_meter: Any) -> float:
@@ -925,11 +994,16 @@ class Aggregator:
     def purge_old_readings(self, now: int | None = None) -> int:
         """删除超期原始读数并裁剪事件日志，返回删除的读数行数。
 
-        原始读数按 RETENTION_DAYS 保留、按 RETENTION_BATCH 分批删除（每批独立提交），
-        避免一次性大事务长时间锁库；事件日志按 EVENT_LOG_MAX_ROWS 保留最新若干条。
+        原始读数按 `load_retention()` 得到的天数保留、按 RETENTION_BATCH 分批删除
+        （每批独立提交），避免一次性大事务长时间锁库；事件日志按同一策略里的条数
+        上限保留最新若干条。表为空时 load_retention() 回落 settings 常量，
+        因此升级后行为与 v0.1.10 一致。
+
+        注意：分批删除与事务结构不要动——批次 2 的告警历史清理会追加到本函数末尾。
         """
         base: int = int(now if now is not None else time.time())
-        cutoff: int = day_floor(base) - RETENTION_DAYS * SECONDS_PER_DAY
+        retention_days, event_log_max_rows = load_retention()
+        cutoff: int = day_floor(base) - retention_days * SECONDS_PER_DAY
         removed: int = 0
         while True:
             with db.transaction() as conn:
@@ -946,12 +1020,12 @@ class Aggregator:
             conn.execute(
                 "DELETE FROM event_log WHERE id IN "
                 "(SELECT id FROM event_log ORDER BY id DESC LIMIT -1 OFFSET ?)",
-                (EVENT_LOG_MAX_ROWS,),
+                (event_log_max_rows,),
             )
         if removed:
             db.log_event(
                 "info", "collector", "RETENTION_PURGE",
-                f"清理 {RETENTION_DAYS} 天前原始读数 {removed} 行",
+                f"清理 {retention_days} 天前原始读数 {removed} 行",
             )
         return removed
 
