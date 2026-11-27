@@ -64,6 +64,17 @@ KIND_TITLES: dict[str, str] = {
     "monthly": "月能耗报表 / Monthly Energy Report",
 }
 
+# 合计行不可累加时写在单元格里的占位符。**不是 0**：0 表示「这段时间没用量」，
+# 而这里要表达的是「我们拒绝给一个会撒谎的数」。
+TOTAL_PLACEHOLDER: str = "—"
+
+# 必须让人在报表上看见「为什么是个横杠」：一个孤零零的 — 没人知道是什么意思，
+# 等于把一个问题换成了另一个问题。文案里「合计行不可累加」这几个字是验收口径，别改。
+MIXED_UNIT_NOTE: str = (
+    "本报表含多种计量单位（如 kWh 与 m³），合计行不可累加，已置为“—”；"
+    "请按「计量表」的单位分别核对。"
+)
+
 
 class ReportService:
     """报表服务：build() 组装真实数据，to_xlsx()/to_pdf() 生成文件字节。"""
@@ -133,6 +144,9 @@ class ReportService:
                     "meter_name": str(item.get("meter_name") or ""),
                     "purpose": str(item.get("purpose") or ""),
                     "node_name": str(item.get("node_name") or ""),
+                    # 单位随行带出（不是一列：HEADERS/KEYS 是本批不许动的常量）。
+                    # `_totals()` 靠它判断「这些行能不能加在一起」。
+                    "unit": str(item.get("unit") or ""),
                     "energy_wh": energy_wh,
                     "cost_cent": cost_cent,
                     "energy_kwh": round(energy_wh / MILLI_PER_KWH, 2),
@@ -157,14 +171,44 @@ class ReportService:
         return rows
 
     @staticmethod
-    def _totals(rows: list[dict[str, Any]]) -> tuple[float, float]:
-        """合计按原始毫度/分累加后一次性折算，保证与明细求和一致。"""
+    def _units(rows: list[dict[str, Any]]) -> set[str]:
+        """报表里出现的计量单位集合（空串也算一个独立的「未知单位」）。
+
+        为什么把空串算进去而不是丢掉：`LEFT JOIN` 找不到分类时 unit 就是空，
+        这种行的量纲未知，**不能**当作与 kWh 相同去累加。丢掉空串会让
+        「脏数据 + 三相表」被当成单单位，合计行给出一个假总数。
+        """
+        return {str(row.get("unit") or "") for row in rows}
+
+    @classmethod
+    def _is_mixed_units(cls, rows: list[dict[str, Any]]) -> bool:
+        """超过一种单位 → 合计不可累加。"""
+        return len(cls._units(rows)) > 1
+
+    @staticmethod
+    def _totals(rows: list[dict[str, Any]]) -> tuple[float | None, float | None]:
+        """合计按原始毫度/分累加后一次性折算，保证与明细求和一致。
+
+        **多单位时返回 `(None, None)`**，不是 0、也不是各自累加后相加：
+        kWh 与 m³ 相加得到的数没有任何物理意义，而报表上一个看起来很正常的数字
+        比一个空白危险得多——拿它对账的人不会怀疑。
+
+        单单位（含空区间、少单位的历史数据）走的是与改造前**逐字节一致**的表达式。
+        """
+        if ReportService._is_mixed_units(rows):
+            return None, None
         energy_wh: int = sum(int(row.get("energy_wh") or 0) for row in rows)
         cost_cent: int = sum(int(row.get("cost_cent") or 0) for row in rows)
         return (
             round(energy_wh / MILLI_PER_KWH, 2),
             round(cost_cent / 100.0, 2),
         )
+
+    @classmethod
+    def _note(cls, rows: list[dict[str, Any]]) -> str:
+        """脚注：单单位时与原来完全一致，多单位时在前面加一句「不可累加」。"""
+        base: str = footnote()
+        return f"{MIXED_UNIT_NOTE}{base}" if cls._is_mixed_units(rows) else base
 
     def to_xlsx(self, rows: list[dict[str, Any]], meta: dict[str, Any] | None = None) -> bytes:
         """openpyxl 生成 .xlsx：中文表头 + 合计行；空区间生成仅表头的空报表。"""
@@ -192,7 +236,12 @@ class ReportService:
             sheet.append([row.get(key, "") for key in KEYS])
 
         energy_total, cost_total = self._totals(rows)
-        total_row: list[Any] = ["合计", "", "", "", energy_total, cost_total, "", "", "", ""]
+        total_row: list[Any] = [
+            "合计", "", "", "",
+            TOTAL_PLACEHOLDER if energy_total is None else energy_total,
+            TOTAL_PLACEHOLDER if cost_total is None else cost_total,
+            "", "", "", "",
+        ]
         # 必须先固定行号：sheet.max_row 会随循环内写入单元格递增，
         # 逐格取 max_row+1 会把 8 个字段散落到 8 行，导致合计值与标签分离。
         total_idx: int = sheet.max_row + 1
@@ -205,7 +254,7 @@ class ReportService:
         sheet.merge_cells(
             start_row=note_idx, start_column=1, end_row=note_idx, end_column=len(HEADERS)
         )
-        note_cell = sheet.cell(row=note_idx, column=1, value=footnote())
+        note_cell = sheet.cell(row=note_idx, column=1, value=self._note(rows))
         note_cell.font = Font(size=9, color="666666")
         note_cell.alignment = Alignment(wrap_text=True, vertical="top")
         sheet.row_dimensions[note_idx].height = 32
@@ -290,7 +339,12 @@ class ReportService:
             data.append(empty)
         energy_total, cost_total = self._totals(rows)
         data.append(
-            [cell(value) for value in ("合计", "", "", "", energy_total, cost_total, "", "", "", "")]
+            [cell(value) for value in (
+                "合计", "", "", "",
+                TOTAL_PLACEHOLDER if energy_total is None else energy_total,
+                TOTAL_PLACEHOLDER if cost_total is None else cost_total,
+                "", "", "", "",
+            )]
         )
 
         table = Table(data, colWidths=[width * mm for width in COLUMN_WIDTHS_MM], repeatRows=1)
@@ -313,7 +367,7 @@ class ReportService:
         )
         document_items: list[Any] = [
             Paragraph(title, title_style), Spacer(1, 4 * mm), table,
-            Spacer(1, 3 * mm), Paragraph(footnote(), note_style),
+            Spacer(1, 3 * mm), Paragraph(self._note(rows), note_style),
         ]
         page.build(document_items, onFirstPage=draw_page, onLaterPages=draw_page)
         return buffer.getvalue()

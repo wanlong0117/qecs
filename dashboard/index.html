@@ -119,6 +119,11 @@
                overflow-wrap: anywhere; }
   .kpi-value.small { font-size: 17px; letter-spacing: -.2px; padding-top: 10px; }
   .kpi-foot { margin-top: 6px; font-size: 9.5px; letter-spacing: .14em; color: var(--muted); }
+  /* 多单位时卡片内的逐单位小计。默认 display:none —— 单单位时必须是"不存在"，
+     否则空 div 的 margin 会让单单位布局和以前不一样（这一批的硬指标是逐像素不变）。 */
+  .kpi-sub { display: none; margin-top: 7px; font-size: 11px; line-height: 1.5;
+             color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .kpi-sub.show { display: block; }
 
   /* ===== 图表 ===== */
   .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
@@ -342,12 +347,14 @@
           <div class="kpi-head"><span class="kpi-label" data-i18n="kpi_energy">今日电量(kWh)</span>
             <span class="kpi-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5Z"/></svg></span></div>
           <div class="kpi-value" id="kpiEnergy">0.00</div><div class="kpi-foot">ENERGY · kWh</div>
+          <div class="kpi-sub" id="kpiEnergySub"></div>
         </div>
         <div class="kpi">
           <div class="kpi-head"><span class="kpi-label" data-i18n="kpi_cost">今日电费(元)</span>
             <span class="kpi-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 19V5M4 19h16"/><path d="M8 15v-4M12 15V8M16 15v-6"/></svg></span>
           </div>
           <div class="kpi-value" id="kpiCost">0.00</div><div class="kpi-foot">COST · CNY</div>
+          <div class="kpi-sub" id="kpiCostSub"></div>
         </div>
         <div class="kpi">
           <div class="kpi-head"><span class="kpi-label" data-i18n="kpi_update">最新时间</span>
@@ -505,6 +512,8 @@ const I18N = {
     need_login: "请先登录", session_expired: "登录已过期，请重新登录", welcome: "当前数据模式",
     select_point: "请先选择点位", value_required: "请填写数值",
     accumulating: "数据积累中，至少需要 3 个小时点",
+    unit_kwh_only: "仅 kWh",
+    unit_only_kwh_empty: "含多种计量单位，且今日没有 kWh 数据，图表留空",
     pw_change_title: "修改密码", pw_old: "原密码", pw_new: "新密码", pw_confirm: "确认新密码",
     pw_submit: "设置新密码", pw_rule: "默认密码仅用于首次登录，请设置至少 8 位新密码。",
     pw_mismatch: "两次输入的新密码不一致", pw_changed: "密码已修改，请重新登录",
@@ -539,6 +548,8 @@ const I18N = {
     select_point: "Select a point first", value_required: "value is required",
     session_expired: "Session expired. Please sign in again.", welcome: "Current data mode",
     accumulating: "Accumulating — at least 3 hourly points needed",
+    unit_kwh_only: "kWh only",
+    unit_only_kwh_empty: "Mixed units and no kWh data today — charts left empty",
     pw_change_title: "Change Password", pw_old: "Current password", pw_new: "New password",
     pw_confirm: "Confirm new password", pw_submit: "Set new password",
     pw_rule: "The default password is for first sign-in only. Use at least 8 characters.",
@@ -710,7 +721,7 @@ function svgLine(target, points, label) {
   svg += '<text x="' + (width - pad) + '" y="20" text-anchor="end" fill="var(--muted)" font-size="11">' + esc(label) + "</text>";
   target.innerHTML = svg;
 }
-function svgBars(target, items) {
+function svgBars(target, items, label) {
   const width = 620, height = 260, pad = 42;
   if (!items.length) { target.innerHTML = '<text x="310" y="130" text-anchor="middle" fill="var(--muted)">' + esc(t("no_data")) + "</text>"; return; }
   const max = Math.max.apply(null, items.map((item) => item.value)) || 1;
@@ -727,7 +738,24 @@ function svgBars(target, items) {
     }
     svg += '<text x="' + (x + slot * 0.3).toFixed(1) + '" y="' + (height - pad + 16) + '" text-anchor="middle" fill="var(--muted)" font-size="10">' + esc(item.label) + "</text>";
   });
+  // 可选标注（多单位时写「仅 kWh 表」）：不传就一个字节都不多画，单单位图表输出不变
+  if (label) {
+    svg += '<text x="' + (width - pad) + '" y="20" text-anchor="end" fill="var(--muted)" font-size="11">' + esc(label) + "</text>";
+  }
   target.innerHTML = svg;
+}
+/* 多单位时的卡片内小计：只在有内容时显示，单单位走同一个函数传空串（= 隐藏且清空），
+   这样单单位布局与改造前完全一致，不会因为多了一个空 div 多出 7px 间距。 */
+function showKpiSub(target, text) {
+  target.textContent = text || "";
+  target.classList.toggle("show", Boolean(text));
+}
+/* 图表留白的文字说明：用于「多单位且没有 kWh 行」——此时画空轴会让人以为没数据，
+   实际是「这个轴上不该画 m³」。 */
+function chartNotice(target, text) {
+  target.innerHTML = '<rect width="100%" height="100%" fill="var(--surface)"/>' +
+    '<text x="310" y="130" text-anchor="middle" fill="var(--muted)" font-size="12">' +
+    esc(text) + "</text>";
 }
 function svgTable(target, rows, columns) {
   const width = 900, rowH = 26, colW = width / columns.length;
@@ -863,12 +891,49 @@ async function loadDashboard() {
     ]);
     state.latest = latest || []; state.hourly = hourly || []; state.daily = daily || [];
     const fmt = (value) => Number(value || 0).toLocaleString("en-US");
+    // ---- 单位解耦（批次 3）----
+    // daily 每行现在带 unit（来自 energy_category）。把 kWh 与 m³ 直接求和得到的是
+    // 一个没有物理意义的数，而卡上那个数字看起来和正常值一模一样——比空着危险得多。
+    const dailyUnits = Array.from(new Set(state.daily.map((row) => row.unit).filter(Boolean)));
+    const mixedUnits = dailyUnits.length > 1;
     $("kpiPoints").textContent = fmt(state.latest.length);
-    $("kpiEnergy").textContent = fmtKwh(state.daily.reduce((sum, row) => sum + (Number(row.energy_wh) || 0), 0));
-    $("kpiCost").textContent = fmtYuan(state.daily.reduce((sum, row) => sum + (Number(row.cost_cent) || 0), 0));
+    if (!mixedUnits) {
+      // 单单位（含无数据）：表达式与改造前**逐字节相同**，这是这一批的硬指标
+      $("kpiEnergy").textContent = fmtKwh(state.daily.reduce((sum, row) => sum + (Number(row.energy_wh) || 0), 0));
+      $("kpiCost").textContent = fmtYuan(state.daily.reduce((sum, row) => sum + (Number(row.cost_cent) || 0), 0));
+      showKpiSub($("kpiEnergySub"), "");
+      showKpiSub($("kpiCostSub"), "");
+    } else {
+      $("kpiEnergy").textContent = "—";
+      $("kpiCost").textContent = "—";
+      const byUnit = {};
+      state.daily.forEach((row) => {
+        const key = row.unit || "?";
+        const entry = byUnit[key] || (byUnit[key] = { name: row.category_name || key, energy: 0, cost: 0 });
+        entry.energy += Number(row.energy_wh) || 0;
+        entry.cost += Number(row.cost_cent) || 0;
+      });
+      const unitKeys = Object.keys(byUnit);
+      showKpiSub($("kpiEnergySub"), unitKeys.map((key) =>
+        byUnit[key].name + " " + fmtKwh(byUnit[key].energy) + " " + key).join(" · "));
+      showKpiSub($("kpiCostSub"), unitKeys.map((key) =>
+        byUnit[key].name + " " + fmtYuan(byUnit[key].cost) + " 元").join(" · "));
+    }
     $("kpiUpdate").textContent = fmtTime(state.latest.length ? state.latest[0].ts : 0);
+    // 趋势与用途图只画一种量纲：多单位时只取 kWh 行并在图上标注「仅 kWh」，
+    // 一行 kWh 都没有就清空图表并给文字说明（不要在一条 kWh 轴上混画 m³）。
+    const energyRows = mixedUnits
+      ? state.daily.filter((row) => row.unit === "kWh")
+      : state.daily;
+    const hourlyRows = mixedUnits
+      ? state.hourly.filter((row) => row.unit === "kWh")
+      : state.hourly;
+    if (mixedUnits && !energyRows.length) {
+      chartNotice($("lineChart"), t("unit_only_kwh_empty"));
+      chartNotice($("barChart"), t("unit_only_kwh_empty"));
+    }
     const hourlyMap = new Map();
-    state.hourly.forEach((row) => {
+    hourlyRows.forEach((row) => {
       const key = Number(row.hour_start);
       hourlyMap.set(key, (hourlyMap.get(key) || 0) + (Number(row.energy_wh) || 0));
     });
@@ -878,12 +943,17 @@ async function loadDashboard() {
       label: fmtHourLabel(ts),
       value: wh / 1000000,
     }));
-    svgLine($("lineChart"), series, "kWh");
+    if (!(mixedUnits && !energyRows.length)) {
+      svgLine($("lineChart"), series, mixedUnits ? "kWh · " + t("unit_kwh_only") : "kWh");
+    }
     const byPurpose = {};
-    state.daily.forEach((row) => {
+    energyRows.forEach((row) => {
       byPurpose[row.purpose || "other"] = (byPurpose[row.purpose || "other"] || 0) + (Number(row.energy_wh) || 0) / 1000000;
     });
-    svgBars($("barChart"), Object.keys(byPurpose).map((key) => ({ label: key, value: byPurpose[key] })));
+    if (!(mixedUnits && !energyRows.length)) {
+      svgBars($("barChart"), Object.keys(byPurpose).map((key) => ({ label: key, value: byPurpose[key] })),
+        mixedUnits ? t("unit_kwh_only") : "");
+    }
     const table = $("latestTable");
     table.innerHTML = "<thead><tr><th>ID</th><th>Name</th><th>Value</th><th>Unit</th><th>Quality</th><th>TS</th></tr></thead><tbody>" +
       (state.latest.length ? state.latest.slice(0, 100).map((row) =>

@@ -823,7 +823,13 @@ class Aggregator:
         sql: str = (
             "SELECT d.day_start, d.meter_id, d.energy_wh, d.cost_cent, d.peak_power, "
             "d.avg_power, d.is_final, m.name AS meter_name, m.purpose, m.node_id, "
+            "c.unit AS unit, "
             "n.name AS node_name FROM daily d JOIN meter m ON m.id=d.meter_id "
+            # 单位必须跟着周/月汇总一起出来：报表合计（reports._totals）按 unit 分组才能
+            # 判断「能不能累加」。缺了它，周/月报表仍会把 kWh 与 m3 加成一个假总数，
+            # 而日报已经修好了——这种「只有一种报表错」最难发现。LEFT JOIN 同理：
+            # INNER 会在分类被删时静默丢掉整条汇总行。
+            "LEFT JOIN energy_category c ON c.id=m.category_id "
             "LEFT JOIN node n ON n.id=m.node_id"
         )
         if conditions:
@@ -845,6 +851,8 @@ class Aggregator:
                     "purpose": row["purpose"],
                     "node_id": row["node_id"],
                     "node_name": row["node_name"],
+                    # 分组键含 meter_id，所以一个组内的 unit 恒定；取首行的即可
+                    "unit": row["unit"],
                     "energy_wh": 0,
                     "cost_cent": 0,
                     "peak_power": None,
@@ -876,6 +884,7 @@ class Aggregator:
                     "purpose": item["purpose"],
                     "node_id": item["node_id"],
                     "node_name": item["node_name"],
+                    "unit": item["unit"],
                     "energy_wh": int(item["energy_wh"]),
                     "cost_cent": int(item["cost_cent"]),
                     "peak_power": item["peak_power"],

@@ -1,0 +1,308 @@
+"""v0.2.0 批次 3 · 单位解耦：跨单位求和不得静默出错。
+
+这一批**不改**列名（`energy_wh` 留着历史命名）、不改 `MILLI_PER_KWH`、不改
+`reports.HEADERS`、不动 `energy_category` 结构。只干一件事：凡是「把不同单位的数
+加在一起」的地方，都要停下来把问题说清楚，而不是给出一个看起来正常的假总数。
+
+三处源头，逐条钉住：
+
+  1. `api_data.daily/hourly` 每行必须带 `unit`（LEFT JOIN `energy_category`）——
+     没有它，下游想正确也没数据可用。
+  2. `reports._totals()` 按单位分组：单单位给出与改造前**逐字节相同**的原值，
+     多单位给 `(None, None)`，单元格落 `"—"`。
+  3. 看板 KPI / 趋势 / 用途图：单单位走原表达式，多单位不再相加、图上只画 kWh。
+
+最狠的一条在第 3 节：`LEFT JOIN` 守卫。`INNER JOIN` 会让「分类被删」的表
+从报表里**整行消失**——「一行数据不见了」比「单位标错了」难查十倍，而且没人会
+想到去怀疑 join。
+"""
+from __future__ import annotations
+
+import io
+import pathlib
+from datetime import datetime, timezone
+
+import main
+import db
+from openpyxl import load_workbook
+
+from api_data import data_service
+from helpers import create_meter, create_node
+from reports import HEADERS, TOTAL_PLACEHOLDER, ReportService, report_service
+
+ROOT: pathlib.Path = pathlib.Path(main.__file__).resolve().parent
+
+DAY_START: int = int(datetime(2026, 1, 5, tzinfo=timezone.utc).timestamp())
+DAY: int = 86400
+HOUR: int = 3600
+
+
+# ---------------------------------------------------------------------------
+# 数据工厂
+# ---------------------------------------------------------------------------
+def _add_daily(meter_id: int, offset: int, energy_wh: int, cost_cent: int) -> None:
+    """写一条日汇总（energy_wh 是「1 单位 = 1e-6」的原始整数，列名不代表 Wh）。"""
+    db.execute(
+        "INSERT OR REPLACE INTO daily "
+        "(meter_id, day_start, energy_wh, peak_power, avg_power, cost_cent, is_final) "
+        "VALUES (?,?,?,?,?,?,1)",
+        (meter_id, DAY_START + offset, energy_wh, 320.0, 150.0, cost_cent),
+    )
+
+
+def _add_hourly(meter_id: int, offset: int, energy_wh: int) -> None:
+    db.execute(
+        "INSERT OR REPLACE INTO hourly "
+        "(meter_id, hour_start, energy_wh, avg_power, max_power, sample_cnt) "
+        "VALUES (?,?,?,?,?,?)",
+        (meter_id, DAY_START + offset, energy_wh, 150.0, 320.0, 60),
+    )
+
+
+def _meter(category_id: int = 1, name: str = "1#表", purpose: str = "total") -> int:
+    node: int = create_node(name=f"{name}节点")
+    return create_meter(node, name=name, category_id=category_id, purpose=purpose)
+
+
+def _daily_window() -> dict[str, int]:
+    """显式时间窗（不依赖用例运行当天的日期，也不吃 366 天默认窗）。"""
+    return {"from_ts": DAY_START - DAY, "to_ts": DAY_START + 10 * DAY}
+
+
+# ---------------------------------------------------------------------------
+# 1 · 查询层带出单位
+# ---------------------------------------------------------------------------
+def test_daily_rows_carry_unit_without_changing_any_number(isolated_db):
+    """单单位：每行 `unit == "kWh"`，且 `energy_wh` / `cost_cent` 与写入值完全一致。
+
+    「只加字段、不动数值」是这一批的底线：报表和看板上的数字必须和 v0.1.10 逐位一致。
+    """
+    meter: int = _meter(category_id=1)
+    _add_daily(meter, 0, 1_000_000, 80)
+    _add_daily(meter, DAY, 2_000_000, 160)
+
+    rows = data_service.daily(default_days=None, **_daily_window())
+    assert len(rows) == 2, rows
+    for row in rows:
+        assert row["unit"] == "kWh", row
+        assert row["category_name"] == "电", row
+    assert sorted(row["energy_wh"] for row in rows) == [1_000_000, 2_000_000]
+    assert sorted(row["cost_cent"] for row in rows) == [80, 160]
+
+
+def test_hourly_rows_carry_unit(isolated_db):
+    """小时查询同样带单位（趋势折线要靠它决定画不画这一行）。"""
+    meter: int = _meter(category_id=2, name="2#水表")
+    _add_hourly(meter, 0, 3_000_000)
+
+    rows = data_service.hourly(default_days=None, **_daily_window())
+    assert len(rows) == 1
+    assert rows[0]["unit"] == "m3"
+    assert rows[0]["category_name"] == "水"
+
+
+def test_rows_from_different_categories_report_their_own_unit(isolated_db):
+    """双单位（kWh + m3 各两行）：每行的 unit 必须对得上自己的表。"""
+    kwh_meter: int = _meter(category_id=1, name="1#电表")
+    water_meter: int = _meter(category_id=2, name="2#水表")
+    _add_daily(kwh_meter, 0, 1_000_000, 80)
+    _add_daily(kwh_meter, DAY, 2_000_000, 160)
+    _add_daily(water_meter, 2 * DAY, 3_000_000, 0)
+    _add_daily(water_meter, 3 * DAY, 4_000_000, 0)
+
+    rows = data_service.daily(default_days=None, **_daily_window())
+    by_meter: dict[str, set[str]] = {}
+    for row in rows:
+        by_meter.setdefault(row["meter_name"], set()).add(str(row["unit"]))
+    assert by_meter == {"1#电表": {"kWh"}, "2#水表": {"m3"}}, by_meter
+
+
+# ---------------------------------------------------------------------------
+# 2 · LEFT JOIN 守卫（INNER JOIN 会静默丢行）
+# ---------------------------------------------------------------------------
+def test_rows_survive_when_their_category_no_longer_exists(isolated_db):
+    """`category_id` 指向不存在的分类时，这一行**必须仍然返回**（unit 为 None）。
+
+    这就是约束「必须 LEFT JOIN」的可执行版本：`meter.category_id` 是 NOT NULL，
+    所以正常路径永远撞不到 INNER 与 LEFT 的差别——只有分类被删/导入脏数据时才暴露，
+    而那时候的表现是「某块表从报表里整行消失」，没人会想到是 join 的问题。
+    """
+    good: int = _meter(category_id=1, name="1#电表")
+    _add_daily(good, 0, 1_000_000, 80)
+    orphan: int = _meter(category_id=1, name="9#孤儿表")
+    _add_daily(orphan, DAY, 5_000_000, 400)
+
+    # 只有这一步需要关外键：造一条「分类已被删掉」的历史数据
+    db.execute("PRAGMA foreign_keys=OFF")
+    try:
+        db.execute("UPDATE meter SET category_id=999 WHERE id=?", (orphan,))
+    finally:
+        db.execute("PRAGMA foreign_keys=ON")
+
+    rows = data_service.daily(default_days=None, **_daily_window())
+    names: list[str] = [str(row["meter_name"]) for row in rows]
+    assert names == ["9#孤儿表", "1#电表"] or names == ["1#电表", "9#孤儿表"], names
+    assert len(rows) == 2, f"分类缺失的表被 join 吃掉了：{names}"
+    orphan_row = next(row for row in rows if row["meter_name"] == "9#孤儿表")
+    assert orphan_row["unit"] is None, "查不到分类时单位必须是 None，不能瞎猜成 kWh"
+    assert orphan_row["energy_wh"] == 5_000_000, "数值不能因为 join 失败而变"
+
+
+# ---------------------------------------------------------------------------
+# 3 · _totals：单单位原值 / 多单位 None
+# ---------------------------------------------------------------------------
+def test_totals_single_unit_keeps_original_expression(isolated_db):
+    """单单位：`(float, float)`，算法与改造前一致（原始整数累加后一次性折算）。"""
+    rows = [
+        {"unit": "kWh", "energy_wh": 1_000_000, "cost_cent": 80},
+        {"unit": "kWh", "energy_wh": 2_000_000, "cost_cent": 160},
+    ]
+    energy, cost = ReportService._totals(rows)
+    assert (energy, cost) == (3.0, 2.4)
+    assert isinstance(energy, float) and isinstance(cost, float)
+
+
+def test_totals_empty_rows_still_zero(isolated_db):
+    """空区间仍是 `(0.0, 0.0)`：这是空报表的原行为，不能因为这次改动变成 `None`。"""
+    assert ReportService._totals([]) == (0.0, 0.0)
+
+
+def test_totals_mixed_units_returns_none(isolated_db):
+    """多单位：`(None, None)` —— 不是 0，也不是各自累加后相加。"""
+    rows = [
+        {"unit": "kWh", "energy_wh": 1_000_000, "cost_cent": 80},
+        {"unit": "m3", "energy_wh": 3_000_000, "cost_cent": 0},
+    ]
+    energy, cost = ReportService._totals(rows)
+    assert energy is None and cost is None, (energy, cost)
+
+
+def test_totals_treats_unknown_unit_as_its_own_group(isolated_db):
+    """单位为空的行按「未知单位」独立成组：脏数据 + kWh 也不许被当成单单位累加。"""
+    rows = [
+        {"unit": "kWh", "energy_wh": 1_000_000, "cost_cent": 80},
+        {"unit": "", "energy_wh": 5_000_000, "cost_cent": 400},
+    ]
+    assert ReportService._totals(rows) == (None, None)
+
+
+# ---------------------------------------------------------------------------
+# 4 · 导出：合计格落 "—" + 脚注说明「不可累加」
+# ---------------------------------------------------------------------------
+def _xlsx_grid(data: bytes) -> list[list[object]]:
+    sheet = load_workbook(io.BytesIO(data)).active
+    return [list(row) for row in sheet.iter_rows(values_only=True)]
+
+
+def _seed_mixed_report() -> list[dict[str, object]]:
+    kwh_meter: int = _meter(category_id=1, name="1#电表")
+    water_meter: int = _meter(category_id=2, name="2#水表")
+    _add_daily(kwh_meter, 0, 1_000_000, 80)
+    _add_daily(water_meter, DAY, 3_000_000, 0)
+    return report_service.build("daily", _daily_window())
+
+
+def test_xlsx_mixed_units_writes_placeholder_and_note(isolated_db):
+    """多单位导出：合计行的电量/电费格是 `"—"`，且报表上有一句「不可累加」。"""
+    rows = _seed_mixed_report()
+    assert {row["unit"] for row in rows} == {"kWh", "m3"}, rows
+
+    grid = _xlsx_grid(report_service.to_xlsx(rows))
+    total_idx = next(i for i, row in enumerate(grid) if row and row[0] == "合计")
+    assert grid[total_idx][4] == TOTAL_PLACEHOLDER == "—", grid[total_idx]
+    assert grid[total_idx][5] == TOTAL_PLACEHOLDER, grid[total_idx]
+
+    note_text: str = " ".join(
+        str(cell) for row in grid[total_idx + 1:] for cell in row if cell is not None
+    )
+    assert "合计行不可累加" in note_text, f"报表上必须有一句解释，实际脚注：{note_text!r}"
+
+
+def test_xlsx_single_unit_total_is_still_a_number(isolated_db):
+    """单单位导出：合计仍是数字（不能因为加了单位判断就全部退化成横杠）。"""
+    meter: int = _meter(category_id=1)
+    _add_daily(meter, 0, 1_000_000, 80)
+    _add_daily(meter, DAY, 2_000_000, 160)
+    rows = report_service.build("daily", _daily_window())
+
+    grid = _xlsx_grid(report_service.to_xlsx(rows))
+    total_idx = next(i for i, row in enumerate(grid) if row and row[0] == "合计")
+    assert grid[total_idx][4] == 3.0, grid[total_idx]
+    assert grid[total_idx][5] == 2.4, grid[total_idx]
+
+
+def test_pdf_mixed_units_export_succeeds(isolated_db):
+    """多单位 PDF 也要能导出（占位符是文本，不能把 Paragraph 搞崩）。"""
+    rows = _seed_mixed_report()
+    data = report_service.to_pdf(rows)
+    assert data[:4] == b"%PDF"
+    assert len(data) > 500
+
+
+def test_report_headers_are_untouched(isolated_db):
+    """`HEADERS` 必须原地不动：本批不改表头，改表头是另一件事（已记进 CHANGELOG 已知限制）。"""
+    assert HEADERS[4] == "电量(kWh)"
+    assert len(HEADERS) == 10
+
+
+def test_weekly_and_monthly_rows_also_carry_unit(isolated_db):
+    """周/月汇总也要带单位——否则只会「日报正确、周报仍然相加」。
+
+    这一条是防漏的一半：`reports._totals()` 对三种 kind 是同一段代码，如果周/月的行
+    没有 `unit`，`{None}` 会被当成「单单位」，合计行照样给出一个假总数。
+    而现场对账用的是月报。
+    """
+    from aggregation import Aggregator
+
+    kwh_meter: int = _meter(category_id=1, name="1#电表")
+    water_meter: int = _meter(category_id=2, name="2#水表")
+    _add_daily(kwh_meter, 0, 1_000_000, 80)
+    _add_daily(water_meter, DAY, 3_000_000, 0)
+    window = _daily_window()
+
+    for rows in (
+        Aggregator().weekly(**window),
+        Aggregator().monthly(**window),
+    ):
+        units = {row["unit"] for row in rows}
+        assert units == {"kWh", "m3"}, f"周/月汇总没带单位：{rows}"
+        assert ReportService._totals(rows) == (None, None)
+
+
+# ---------------------------------------------------------------------------
+# 5 · 看板：单单位走原表达式，多单位不相加
+# ---------------------------------------------------------------------------
+def _dashboard_body() -> str:
+    """截出 `loadDashboard()` 的函数体（到下一个顶层注释块为止）。"""
+    text: str = (ROOT / "dashboard" / "index.html").read_text(encoding="utf-8")
+    assert "async function loadDashboard()" in text
+    return text.split("async function loadDashboard()", 1)[1].split("/* 质量码翻译成人话", 1)[0]
+
+
+def test_dashboard_kpi_has_single_and_mixed_branches():
+    """`kpiEnergy` 的赋值被单位分支包住：单单位保留原表达式，多单位写 `"—"`。"""
+    body: str = _dashboard_body()
+    assert "dailyUnits.length > 1" in body, "必须先算出单位集合再决定走哪条分支"
+
+    guard: int = body.index("if (!mixedUnits) {")
+    fork: int = body.index("} else {", guard)
+    single_branch: str = body[guard:fork]
+    mixed_branch: str = body[fork:]
+
+    # 单单位：与改造前完全相同的 reduce 表达式（不是"差不多"）
+    assert 'fmtKwh(state.daily.reduce((sum, row) => sum + (Number(row.energy_wh) || 0), 0))' in single_branch
+    assert 'fmtYuan(state.daily.reduce((sum, row) => sum + (Number(row.cost_cent) || 0), 0))' in single_branch
+    # 多单位：主数字是横杠，不是求和结果
+    assert '$("kpiEnergy").textContent = "—"' in mixed_branch
+    assert '$("kpiCost").textContent = "—"' in mixed_branch
+    assert "sum + (Number(row.energy_wh) || 0), 0))" not in mixed_branch.replace("entry.energy += Number(row.energy_wh) || 0", "")
+
+
+def test_dashboard_charts_only_plot_kwh_when_units_are_mixed():
+    """趋势与用途图在多单位时只取 `unit === "kWh"` 的行，并标注「仅 kWh」。"""
+    body: str = _dashboard_body()
+    assert 'row.unit === "kWh"' in body
+    assert 't("unit_kwh_only")' in body
+    # 一行 kWh 都没有时要给文字说明，而不是画一条空轴
+    assert 't("unit_only_kwh_empty")' in body
+    assert "chartNotice(" in body

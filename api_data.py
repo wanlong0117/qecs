@@ -112,9 +112,13 @@ class DataService:
         if guard:
             conditions.append(guard.removeprefix(" AND "))
         sql: str = (
-            "SELECT h.*, m.name AS meter_name, m.purpose, m.node_id, n.name AS node_name "
+            "SELECT h.*, m.name AS meter_name, m.purpose, m.node_id, n.name AS node_name, "
+            "c.unit AS unit, c.name AS category_name "
             "FROM hourly h JOIN meter m ON m.id=h.meter_id "
-            "LEFT JOIN node n ON n.id=m.node_id"
+            "LEFT JOIN node n ON n.id=m.node_id "
+            # 必须 LEFT JOIN：`meter.category_id` 虽是 NOT NULL，但分类被删/导入脏数据时
+            # INNER JOIN 会让整行数据静默消失——「一行数据不见了」比「单位缺了」难查十倍。
+            "LEFT JOIN energy_category c ON c.id=m.category_id"
         )
         if conditions:
             sql += " WHERE " + " AND ".join(conditions)
@@ -165,9 +169,12 @@ class DataService:
         if guard:
             conditions.append(guard.removeprefix(" AND "))
         sql: str = (
-            "SELECT d.*, m.name AS meter_name, m.purpose, m.node_id, n.name AS node_name "
+            "SELECT d.*, m.name AS meter_name, m.purpose, m.node_id, n.name AS node_name, "
+            "c.unit AS unit, c.name AS category_name "
             "FROM daily d JOIN meter m ON m.id=d.meter_id "
-            "LEFT JOIN node n ON n.id=m.node_id"
+            "LEFT JOIN node n ON n.id=m.node_id "
+            # 见 hourly() 里的说明：这里也只能 LEFT JOIN（INNER 会静默丢行）
+            "LEFT JOIN energy_category c ON c.id=m.category_id"
         )
         if conditions:
             sql += " WHERE " + " AND ".join(conditions)
