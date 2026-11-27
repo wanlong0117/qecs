@@ -11,6 +11,12 @@ v3：安全加固（对应 2026-11-26 审计报告）
     - 密码改为 PBKDF2-SHA256 加盐哈希存储，旧明文配置在首次成功登录时自动升级；
     - 登录失败锁定：同来源连续 5 次失败锁定 60 秒，并记事件日志；
     - 配置文件原子写入 + 0600 权限；配置解析结果做 mtime 缓存，避免每请求读盘。
+v0.2.0（约定 B：只读 API Token）
+    - Bearer Token 与 Cookie 会话并存，**Bearer 优先**；Token 只存 SHA-256 + prefix，
+      明文只在创建响应里出现一次；
+    - 「仅 GET」由中间件 token_guard 在路由匹配前拦截（不是依赖层）；
+    - Token 分支与 Cookie 分支复用**同一行** must_change_password() 判断，堵住
+      「默认密码状态下 POST /api/token 签发永久只读凭据，绕过强制改密」这条路。
 """
 from __future__ import annotations
 
@@ -18,6 +24,7 @@ import hashlib
 import json
 import os
 import secrets
+import sqlite3
 import tempfile
 import threading
 import time
@@ -26,7 +33,8 @@ from typing import Any
 from fastapi import HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 
-from db import log_event
+import db
+from db import log_event, log_event_throttled, query, query_one
 from settings import (
     DATA_MODE_DEFAULT,
     DATA_MODES,
@@ -34,6 +42,12 @@ from settings import (
     SESSION_COOKIE_SECURE,
     SESSION_TTL_SEC,
     SIMULATE_INTERVAL_SEC,
+    TOKEN_LABEL_MAX_LEN,
+    TOKEN_MAX_LEN,
+    TOKEN_MIN_LEN,
+    TOKEN_PREFIX,
+    TOKEN_PREFIX_LEN,
+    TOKEN_TOUCH_THROTTLE_SEC,
     TRUST_PROXY_HEADERS,
     SIMULATE_ROLLUP_SEC,
     app_dir,
@@ -471,13 +485,227 @@ def current_user(request: Request) -> bool:
     return True
 
 
+# ==================================================================
+# 只读 API Token（约定 B）
+# ==================================================================
+# token_id(str) -> 上次写 last_used_at 的单调时钟。节流用：只读 API 可能被组态/大屏
+# 每秒轮询，每请求一次 UPDATE 会把 SQLite 写锁打满，直接拖慢采集写读数。
+_TOKEN_TOUCH: dict[str, float] = {}
+# 只允许 token_urlsafe 的字符集：预检把它挡在查库之前，避免拿一条 10KB 的垃圾
+# Authorization 头做 SHA-256 再查库。
+_TOKEN_CHARSET: frozenset[str] = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
+)
+
+
+def token_hash(plain: str) -> str:
+    """SHA-256 十六进制。不做加盐/HMAC：明文本身是 32 字节随机数，彩虹表无从下手，
+    加盐只会让「按哈希查行」这个唯一的查询路径失效（要全表逐行比）。"""
+    return hashlib.sha256(str(plain).encode("utf-8")).hexdigest()
+
+
+def bearer_token(request: Request) -> str:
+    """取 `Authorization: Bearer xxx` 的凭据部分；没有则返回空串。"""
+    header: str = request.headers.get("authorization", "") or ""
+    if not header:
+        return ""
+    parts: list[str] = header.split(None, 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        return ""
+    return parts[1].strip()
+
+
+def _plausible_token(plain: str) -> bool:
+    """长度与字符集预检：`ems_` + base64url，实际长度 47。预检失败直接 401，不查库。"""
+    if not plain.startswith(TOKEN_PREFIX):
+        return False
+    if not TOKEN_MIN_LEN <= len(plain) <= TOKEN_MAX_LEN:
+        return False
+    return all(char in _TOKEN_CHARSET for char in plain)
+
+
+def create_token(
+    label: str,
+    expires_at: int | None = None,
+    ip: str = "",
+    remark: str | None = None,
+) -> dict[str, Any]:
+    """创建只读 API Token，返回体含**唯一一次**出现的明文。
+
+    明文 `ems_` + `secrets.token_urlsafe(32)`（43 字符，共 47）：库里只落 SHA-256 与
+    prefix，服务端没有任何复原路径——`energy.db` 会进备份、也会被现场整个拷走，
+    存明文等于「备份即泄漏」。
+    """
+    name: str = str(label or "").strip()
+    if not name:
+        raise ValueError("label 不能为空")
+    if len(name) > TOKEN_LABEL_MAX_LEN:
+        raise ValueError(f"label 最长 {TOKEN_LABEL_MAX_LEN} 字符")
+    plain: str = TOKEN_PREFIX + secrets.token_urlsafe(32)
+    prefix: str = plain[:TOKEN_PREFIX_LEN]
+    now: int = int(time.time())
+    token_id: int = int(
+        db.execute(
+            "INSERT INTO api_token (label, token_hash, prefix, created_at, created_ip, "
+            "expires_at, remark) VALUES (?,?,?,?,?,?,?)",
+            (name, token_hash(plain), prefix, now, ip or None, expires_at, remark),
+        )
+    )
+    log_event(
+        "warn", "user", "TOKEN_CREATED",
+        f"创建只读 API Token id={token_id} label={name} prefix={prefix} "
+        f"有效期={'永久' if not expires_at else int(expires_at)}",
+        token_id,
+    )
+    return {
+        "id": token_id,
+        "label": name,
+        "prefix": prefix,
+        "token": plain,  # 只在这里出现一次，之后无法再取回
+        "created_at": now,
+        "expires_at": expires_at,
+    }
+
+
+def list_tokens() -> list[dict[str, Any]]:
+    """列出 Token 摘要。**不含明文、不含哈希**：列表只用来区分「是哪一个」。"""
+    rows = query(
+        "SELECT id, label, prefix, created_at, created_ip, last_used_at, last_used_ip, "
+        "revoked_at, expires_at, remark FROM api_token ORDER BY id"
+    )
+    return [dict(row) for row in rows]
+
+
+def revoke_token(token_id: int) -> dict[str, Any]:
+    """吊销 Token（软删除，保留审计行）。已吊销的再吊销一次视为成功。"""
+    row = query_one("SELECT id, label, prefix, revoked_at, last_used_at FROM api_token WHERE id=?", (int(token_id),))
+    if row is None:
+        raise LookupError(f"Token {token_id} 不存在")
+    if row["revoked_at"] is not None:
+        return {"id": int(token_id), "already_revoked": True, "revoked_at": int(row["revoked_at"])}
+    now: int = int(time.time())
+    db.execute("UPDATE api_token SET revoked_at=? WHERE id=?", (now, int(token_id)))
+    log_event(
+        "warn", "user", "TOKEN_REVOKED",
+        f"吊销只读 API Token id={token_id} label={row['label']} prefix={row['prefix']} "
+        f"最后使用={row['last_used_at'] if row['last_used_at'] is not None else '从未使用'}",
+        int(token_id),
+    )
+    return {"id": int(token_id), "already_revoked": False, "revoked_at": now}
+
+
+def verify_token(plain: str) -> dict[str, Any] | None:
+    """按哈希查有效 Token；无效 / 已吊销 / 已过期一律返回 None。
+
+    **不区分原因**：区分了就等于给攻击者一个「这个 prefix 存在，只是过期了」的
+    枚举信号。
+    """
+    if not _plausible_token(plain):
+        return None
+    row = query_one("SELECT * FROM api_token WHERE token_hash=?", (token_hash(plain),))
+    if row is None:
+        return None
+    record: dict[str, Any] = dict(row)
+    if record.get("revoked_at") is not None:
+        return None
+    expires_at = record.get("expires_at")
+    if expires_at is not None and int(expires_at) <= int(time.time()):
+        return None
+    return record
+
+
+def touch_token(record: dict[str, Any], ip: str = "") -> None:
+    """节流写 last_used_at / last_used_ip（同一 Token 60 秒最多一次）。
+
+    写失败只吞掉：只读 API 常被大屏每秒轮询，「记录使用时间」失败绝不能把鉴权搞挂，
+    否则一次 SQLite 抖动就会让整块大屏 401。
+    """
+    token_id: int = int(record["id"])
+    key: str = str(token_id)
+    now_mono: float = time.monotonic()
+    last: float | None = _TOKEN_TOUCH.get(key)
+    if last is not None and now_mono - last < TOKEN_TOUCH_THROTTLE_SEC:
+        return
+    _TOKEN_TOUCH[key] = now_mono
+    first_use: bool = record.get("last_used_at") is None
+    try:
+        db.execute(
+            "UPDATE api_token SET last_used_at=?, last_used_ip=? WHERE id=?",
+            (int(time.time()), ip or None, token_id),
+        )
+        if first_use:
+            log_event(
+                "info", "api", "TOKEN_FIRST_USE",
+                f"只读 API Token 首次使用：prefix={record.get('prefix')} 来源={ip or '未知'}",
+                token_id,
+            )
+    except sqlite3.Error:
+        pass  # 见 docstring：记录失败不影响鉴权
+
+
+def _password_gate(request: Request) -> None:
+    """默认密码拦截：**Bearer 与 Cookie 两条分支共用这一处判断**。
+
+    这不是「顺手复用」，而是堵一个真实后门：Token 分支若跳过它，`POST /api/token`
+    就能在默认密码状态下签发一个永久只读凭据，把「强制改密」这条安全底线整条绕开
+    （改密后旧 Token 依然有效）。复制成两份必然分叉，而分叉方向一定是「某分支忘了拦」。
+    """
+    if request.url.path in PASSWORD_CHANGE_ALLOWLIST:
+        return
+    if must_change_password():
+        raise HTTPException(status_code=403, detail="请先修改默认密码")
+
+
+def _require_token(request: Request, plain: str) -> bool:
+    """Bearer 分支：先验有效性（401），再走强制改密闸门（403），最后节流记录使用时间。"""
+    record: dict[str, Any] | None = verify_token(plain)
+    if record is None:
+        prefix: str = plain[:TOKEN_PREFIX_LEN] if _plausible_token(plain) else "（无法解析）"
+        log_event_throttled(
+            "warn", "api", "TOKEN_AUTH_FAIL",
+            f"只读 API Token 鉴权失败：prefix={prefix} 来源={client_from_request(request) or '未知'}",
+        )
+        raise HTTPException(status_code=401, detail="API Token 无效、已吊销或已过期")
+    _password_gate(request)
+    touch_token(record, client_from_request(request))
+    return True
+
+
 def require_auth(request: Request) -> bool:
-    """FastAPI 依赖守卫：未登录 401；仍用默认密码时除改密相关路径外一律 403。
+    """FastAPI 依赖守卫：Bearer Token 优先，其次 Cookie 会话；仍用默认密码时 403。
+
+    **为什么 Bearer 优先于 Cookie**：`Authorization` 是调用方显式声明的凭据，
+    浏览器不会自动附加（无 CSRF 面）；Cookie 则是环境自动带的。若 Cookie 优先，
+    浏览器里已登录的人用**错误的** Token 调接口会静默成功，问题被永久隐藏。
+    反过来最坏结果只是「Token 失效时明确报 401」，可诊断。
 
     「强制改密」必须由服务端把关——仅靠看板引导，用脚本直接调接口就能绕过。
     """
+    plain: str = bearer_token(request)
+    if plain:
+        return _require_token(request, plain)
     if not current_user(request):
         raise HTTPException(status_code=401, detail="未登录或会话已过期")
-    if request.url.path not in PASSWORD_CHANGE_ALLOWLIST and must_change_password():
-        raise HTTPException(status_code=403, detail="请先修改默认密码")
+    _password_gate(request)
     return True
+
+
+async def token_guard(request: Request, call_next: Any) -> Any:
+    """只读 Token 的方法闸门（约定 B-2）：带 Bearer 的非 GET 一律 405。
+
+    为什么放在中间件层而不是 require_auth 依赖里：依赖只覆盖**挂了该依赖**的路由，
+    `/healthz`、`/docs`、`/openapi.json`、静态资源、以及未来新增而忘了挂依赖的路由
+    全都会漏。中间件在路由匹配前执行，覆盖全部 HTTP 入口。
+
+    两条实现要点：
+    1. **必须 `return JSONResponse`，不能 `raise HTTPException`**：BaseHTTPMiddleware
+       里抛出的异常不走 main.py 的全局异常处理器，客户端会收到一个语义不明的裸 500。
+    2. 只做方法闸门、**不校验 Token 有效性**：否则匿名探活 `/healthz` 会被要求带 Token。
+       HEAD 视同 GET（FastAPI 静态挂载会自动处理 HEAD）。
+    """
+    if request.method.upper() not in ("GET", "HEAD") and bearer_token(request):
+        return JSONResponse(
+            status_code=405,
+            content={"ok": False, "error": "只读 API Token 仅允许 GET"},
+        )
+    return await call_next(request)

@@ -31,6 +31,7 @@ from api_config import router as config_router
 from api_data import router as data_router
 from api_health import router as health_router
 from api_report import router as report_router
+from api_token import router as token_router
 from auth import ConfigError, require_auth
 from collector import collector
 from logging_config import (
@@ -152,9 +153,15 @@ app: FastAPI = FastAPI(
     openapi_url=None,
 )
 
+# 只读 API Token 的方法闸门（约定 B-2）：带 Bearer 的非 GET 一律 405。
+# 必须放在中间件层而不是 require_auth 依赖里——依赖只覆盖挂了该依赖的路由，
+# /healthz、/docs、静态资源以及未来忘了挂依赖的新路由全会漏。
+app.middleware("http")(auth.token_guard)
+
 # 路由注册：认证与探活在前，其余均挂 require_auth
 app.include_router(auth_router)
 app.include_router(health_router)
+app.include_router(token_router)
 app.include_router(config_router)
 app.include_router(data_router)
 app.include_router(report_router)

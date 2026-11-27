@@ -472,3 +472,42 @@ class ModeIn(_BaseIn):
         if mode not in DATA_MODES:
             raise ValueError(f"data_mode 仅支持 {', '.join(DATA_MODES)}")
         return mode
+
+
+class TokenIn(_BaseIn):
+    """POST /api/token 请求模型：label 必填，expires_at 缺省表示永久有效。"""
+
+    label: str
+    expires_at: int | None = None
+    remark: str | None = None
+
+    @field_validator("label")
+    @classmethod
+    def _label(cls, value: str) -> str:
+        name: str = str(value).strip()
+        if not name:
+            raise ValueError("label 不能为空（列表里要靠它区分是哪个 Token）")
+        if len(name) > 64:
+            raise ValueError("label 最长 64 字符")
+        return name
+
+    @field_validator("expires_at")
+    @classmethod
+    def _expires_at(cls, value: int | None) -> int | None:
+        if value is None:
+            return None
+        moment: int = int(value)
+        if moment <= 0:
+            raise ValueError("expires_at 必须是正的 Unix 秒时间戳；永久有效请省略该字段")
+        return moment
+
+
+class RetentionIn(_BaseIn):
+    """PUT /api/config/retention 请求模型。
+
+    越界值由 aggregation.clamp_retention 夹到合法区间（天数 7~3650、条数 1000~1000000），
+    不在这里抛 400：现场本来就不清楚上限，夹紧比拒绝更好用；但类型错误必须拦。
+    """
+
+    reading_days: int
+    event_log_max_rows: int
