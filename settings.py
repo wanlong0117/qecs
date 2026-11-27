@@ -167,7 +167,11 @@ RETENTION_EVENT_ROWS_MAX: int = 1_000_000
 # LOG_TO_FILE=1（Windows 服务由 WinSW 的 <env> 注入）时只挂文件 handler、不挂 stdout，
 # 否则同一份日志会落两遍（应用一份 + WinSW 一份）。默认 0：源码/桌面裸跑走控制台。
 LOG_TO_FILE: bool = os.environ.get("EMS_LOG_TO_FILE", "") not in ("", "0", "false")
-LOG_DIR: Path = app_dir() / "logs"   # frozen = exe 同级/logs；源码 = 项目根/logs
+# HTTP access log 默认**不落盘**：大屏/组态秒级轮询会把 10MB × 14 份刷满，把真正的
+# 错误日志挤掉。排查「谁在调接口」时显式设 EMS_LOG_ACCESS=1 再复现即可。
+LOG_ACCESS: bool = os.environ.get("EMS_LOG_ACCESS", "") not in ("", "0", "false")
+# 目录可覆盖：EMS_LOG_DIR 主要给测试与「数据目录另放 ProgramData」的部署用。
+LOG_DIR: Path = Path(os.environ.get("EMS_LOG_DIR") or (app_dir() / "logs"))
 LOG_MAX_MB: int = max(1, _env_int("EMS_LOG_MAX_MB", 10))
 LOG_MAX_BYTES: int = LOG_MAX_MB * 1024 * 1024   # 单文件上限，默认 10 MiB
 LOG_BACKUP_COUNT: int = max(1, _env_int("EMS_LOG_KEEP", 14))  # 保留份数（跨日期与序号）

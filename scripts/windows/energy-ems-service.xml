@@ -33,8 +33,11 @@
     WinSW **不再重定向 stdout**——否则同一份日志会落两遍，排障时无法判断哪份完整。
     落盘模式下应用会一并接管 uvicorn 的 logger，所以**这些文字都在 ems-*.log 里**：
       · 业务事件（单行 JSON，含 event_log 同款 code）
-      · HTTP access log（谁在几点调了哪个接口、返回 401/405）
-      · Python 层异常栈与「Application startup failed」的 traceback
+      · 启动/关闭行、Python 层异常栈与「Application startup failed」的 traceback
+    **HTTP access log 默认不在里面**：大屏/组态是秒级轮询，一天约 8.6 万条 access 行，
+    10MB × 14 份的轮转会在一天内被刷满，把真正的错误挤出去。要排查「谁在几点调了哪个
+    接口、返回 401/405」时，临时加一行 <env name="EMS_LOG_ACCESS" value="1"/> 再复现，
+    查完记得删掉——长期开着等于把日志预算全给 access。
     只有解释器级崩溃（段错误、DLL 缺失）与退出码不在应用手里，由 WinSW 写 Windows
     事件日志：
         Get-WinEvent -ProviderName energy-ems -MaxEvents 50
@@ -43,6 +46,9 @@
     service-*.log，统一改成 ems-*.log 由批次 5 收口（避免同批既改脚本又改文档）。
   -->
   <env name="EMS_LOG_TO_FILE" value="1"/>
+  <!-- 排查接口调用时临时打开（默认关闭，理由见上）：
+  <env name="EMS_LOG_ACCESS" value="1"/>
+  -->
   <logpath>%BASE%\logs</logpath>
   <log mode="none"/>
 </service>

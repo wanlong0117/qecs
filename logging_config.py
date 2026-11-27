@@ -5,6 +5,10 @@ v0.2.0（约定 D：日志单一真源）
 · `LOG_TO_FILE=1`：只挂一个「按天 + 按大小」轮转的文件 handler
   （`logs/ems-YYYYMMDD.log`），**不再挂 stdout**。否则同一份日志会落两遍
   （应用一份 + WinSW 一份），排障时无法判断哪份是完整的。
+· 落盘模式会一并接管 `uvicorn` / `uvicorn.error`：否则服务模式下（WinSW 已
+  `<log mode="none"/>`）`Application startup failed` 的 traceback 谁都接不到，
+  现场「服务起不来、日志零线索」。`uvicorn.access` **默认不接管**（秒级轮询会把
+  10MB × 14 份刷满、掩埋真正的错误），排查接口调用时设 `EMS_LOG_ACCESS=1`。
 · `LOG_TO_FILE=0`（默认）：只挂 stdout，与 v0.1.10 行为完全一致（源码/桌面裸跑）。
 · 目录不可写 / 磁盘满 / Program Files 权限不足：**回落 stdout**，绝不让日志把服务搞挂。
   回落原因存模块级 `_FALLBACK_REASON`，由 `main.lifespan` 在 `db.init_db()` 之后补一条
@@ -35,8 +39,12 @@ _CONFIGURED: bool = False
 _FALLBACK_REASON: str = ""
 # 是否已接管 uvicorn 的 logger（决定 main.py 要不要给 uvicorn.run 传 log_config=None）
 _UVICORN_TAKEOVER: bool = False
-# uvicorn 的三个 logger：error 不挂 handler、靠 propagate 到 uvicorn，所以三个都要设
-_UVICORN_LOGGERS: tuple[str, ...] = ("uvicorn", "uvicorn.error", "uvicorn.access")
+# 「必接管」组：启动行、`Application startup failed` 与请求异常栈都走这两条，缺一条现场就没线索。
+_UVICORN_REQUIRED: tuple[str, ...] = ("uvicorn", "uvicorn.error")
+# 「按需接管」组：access log 默认不落盘（见 _take_over_uvicorn 的说明）。
+_UVICORN_OPTIONAL: tuple[str, ...] = ("uvicorn.access",)
+# 全部会被我们碰过的 uvicorn logger：用例还原现场用，别只还原必接管的那两条
+_UVICORN_LOGGERS: tuple[str, ...] = _UVICORN_REQUIRED + _UVICORN_OPTIONAL
 
 # 日志文件名：ems-YYYYMMDD.log（当天第 1 份）、ems-YYYYMMDD.N.log（同一天的第 N+1 份）
 _FILE_RE: re.Pattern[str] = re.compile(r"^ems-(\d{8})(?:\.(\d+))?\.log$")
@@ -260,31 +268,63 @@ def _build_handler(
     return handler, ""
 
 
-def _take_over_uvicorn(handler: logging.Handler, level: int) -> None:
-    """把 uvicorn 自己的三个 logger 接到同一个 handler 上。
+def _take_over_uvicorn(
+    handler: logging.Handler,
+    level: int,
+    access: bool | None = None,
+) -> None:
+    """把 uvicorn 自己的 logger 接到同一个 handler 上（access log 需显式开启）。
 
-    为什么必须接管：`setup_logging()` 只管 `ems` logger，`uvicorn` / `uvicorn.error` /
-    `uvicorn.access` 仍走 uvicorn 自带的 stdout/stderr handler。而服务模式下 XML 已经
-    `<log mode="none"/>`（不再重定向 stdout），那些输出**没有任何人落盘**：
-    · HTTP access log 全丢——「谁在几点用错 Token 调了哪个接口」事后查不到；
-    · 更要命的是 `Application startup failed` 的 traceback 文本也丢。WinSW 的 Windows
-      事件日志只兜住退出码与解释器级崩溃，Python 层的异常文本它拿不到。
-    这三点叠起来会让「服务起不来、日志里什么都没有」成为最难排查的一类现场问题。
+    为什么必须接管：`setup_logging()` 只管 `ems` logger，`uvicorn` / `uvicorn.error` 仍走
+    uvicorn 自带的 stdout/stderr handler。而服务模式下 XML 已经 `<log mode="none"/>`
+    （不再重定向 stdout），那些输出**没有任何人落盘**，最要命的是
+    `Application startup failed` 的 traceback 走 `uvicorn.error`——服务装成 Windows 服务后
+    如果起不来，现场零线索，只剩 Windows 事件日志里一个退出码（WinSW 只兜住退出码与
+    解释器级崩溃，Python 层异常文本它拿不到）。
 
-    两个必须一起做的动作（少一个就等于没接管）：
-    1. `handlers = [handler]` + `propagate = False`；
-    2. `setLevel(level)`——uvicorn 跳过 dictConfig 后没人给这些 logger 设级别，
-       有效级别会从 root 继承到 WARNING，INFO 的启动行与 access log 会被静默丢掉
-       （实测：只换 handler 不设级别，日志文件里一条 uvicorn 行都不会有）。
+    Args:
+        handler: `ems` 正在用的 handler，直接复用同一个对象。
+        level: 要显式设到这些 logger 上的级别。
+        access: 是否接管 `uvicorn.access`；缺省读 `settings.LOG_ACCESS`。
 
-    同一个 handler 对象挂到多个 logger 上是安全的（Handler 自带锁）；这几条 logger
-    互不嵌套，不会出现同一 record 被写两遍。
+    分组策略：
+      · `uvicorn` / `uvicorn.error`：**无条件**接管（启动行、启动失败 traceback、
+        未捕获异常栈全在这里，丢一行现场就瞎）。
+      · `uvicorn.access`：默认**不接管**。大屏/组态/看板是秒级轮询，一天约 8.6 万条
+        access 行，10MB × 14 份的轮转会在一天内被刷满，把真正的错误挤出去——那时文件里
+        全是 `GET /api/daily 200`，找一条 traceback 要翻十几个文件。需要排查「谁在调接口」
+        时显式设 `EMS_LOG_ACCESS=1` 再复现。
+
+    `propagate=False` 是**三条都必须设**的，不是保险措施：
+    `logging.getLogger("uvicorn.error").parent` 就是 `uvicorn`（按名字层级嵌套），
+    `uvicorn.access` 同理。只要留一条 `propagate=True`，它就会经父 logger 再走一遍
+    **同一个** handler，同一 record 落盘两次（实测：只给 `uvicorn` 设 False、
+    `uvicorn.error` 留 True，一句 `uvicorn.error.info(...)` 就写两行）。双写不报错、
+    只是每行出现两次——排障时极易误判成「请求打了两遍」。默认不接管 access 时更隐蔽：
+    access 自己没 handler、`propagate=True`，于是 record 直接上浮到已接管的 `uvicorn`
+    父 logger 落进文件——开关形同虚设（这个坑是被子进程用例抓出来的）。
+
+    另一个必须做的动作是 `setLevel(level)`：uvicorn 跳过 dictConfig 后没人给这些 logger
+    设级别，有效级别会从 root 继承到 WARNING，INFO 的启动行会被静默丢弃
+    （实测：只换 handler 不设级别，日志文件里一条 uvicorn 行都不会有）。
+
+    同一个 handler 对象挂到多个 logger 上是安全的（Handler 自带锁），也是必须的：
+    两套 handler 各自轮转会在同一秒里抢同一个文件名、互相踩。用例断言 `id()` 相同。
     """
-    for name in _UVICORN_LOGGERS:
+    want_access: bool = bool(_settings.LOG_ACCESS) if access is None else bool(access)
+    for name in _UVICORN_REQUIRED:
         third = logging.getLogger(name)
         third.handlers = [handler]
         third.setLevel(level)
         third.propagate = False
+    access_logger = logging.getLogger("uvicorn.access")
+    if want_access:
+        access_logger.handlers = [handler]
+    # 不接管时**不动** access 自己的 handler（留 uvicorn 原配，它写 stdout，
+    # 服务模式下没人重定向 stdout，等于不落盘——这是有意的取舍），但 propagate 必须关，
+    # 否则 record 会经父 logger `uvicorn` 绕回同一个 handler，开关白设。
+    access_logger.setLevel(level)
+    access_logger.propagate = False
 
 
 def setup_logging(
@@ -315,9 +355,18 @@ def setup_logging(
     logger.setLevel(level)
     logger.propagate = False
     # 只在「要落文件」时接管 uvicorn：默认（未落盘）仍留给 uvicorn 自己的配置，
-    # 开发者在控制台看到的格式与 v0.1.10 完全一致。
+    # 开发者在控制台看到的格式与 v0.1.10 完全一致（access log 也照常打在控制台）。
     # 注意：一旦接管，main.py 必须给 uvicorn.run 传 log_config=None——uvicorn 启动时
     # 会执行 dictConfig，用它自己的 handler 覆盖这里的接管（实测确认），接管等于白做。
+    #
+    # 这里跟的是 `want_file`（配置意图），**不是** `log_file_active()`（实际结果）。
+    # 也就是说「日志目录不可写 → 回落 stdout」时接管照样发生，只是 handler 换成了指向
+    # stdout 的 StreamHandler。这样降级后四条 logger 仍共用一个 handler，单一真源仍成立，
+    # 也不会出现「文件写不了，uvicorn 的行却各写各的」两套输出。
+    # 代价要说清：**这条回落路径下，服务模式里 uvicorn 的行照样看不见**——
+    # 接管只是把它们统一到一个 handler，stdout 在 WinSW mode=none 之后没人重定向，
+    # 统一到 stdout 等于统一到虚空。别把「接管」误读成「看得见」，真正的兜底是
+    # `_FALLBACK_REASON` 落库的 LOG_FILE_FALLBACK 事件。
     _UVICORN_TAKEOVER = want_file
     if want_file:
         _take_over_uvicorn(handler, level)

@@ -4,8 +4,10 @@
   1. `LOG_TO_FILE=1` 只挂文件 handler，stdout **一个字都不写**（否则 WinSW 那份是重复的）；
   2. 目录不可写必须回落 stdout，且不能抛异常（日志不能把服务搞挂）；
   3. 文件名按天 `ems-YYYYMMDD.log`，同日超限转 `.1.log`，保留份数按 (日期, 序号) 从旧到新删；
-  4. 落盘模式必须**同时接管 uvicorn 自己的 logger**（access log 与启动失败 traceback
-     也只在那一份文件里），否则服务模式下这些文字谁都接不到。
+  4. 落盘模式必须**同时接管 `uvicorn` / `uvicorn.error`**（启动行与启动失败 traceback 只在
+     那一份文件里），但 `uvicorn.access` 默认**不接管**（秒级轮询会刷满轮转、掩埋真错误），
+     仅 `EMS_LOG_ACCESS=1` 时接管；无论开关如何都必须 `propagate=False`，否则 access
+     record 会经父 logger `uvicorn` 绕进文件。
 """
 from __future__ import annotations
 
@@ -299,24 +301,29 @@ def test_lifespan_is_silent_when_logging_to_stdout(clean_logging, isolated_db, m
 # uvicorn 自己的日志：服务模式下 stdout 不再被 WinSW 重定向，必须一并接到文件 handler
 # ---------------------------------------------------------------------------
 def test_file_mode_takes_over_uvicorn_loggers(clean_logging, tmp_path, capsys):
-    """LOG_TO_FILE=1：uvicorn 三条 logger 都指向同一个文件 handler，且 stdout 无输出。
+    """LOG_TO_FILE=1：`uvicorn` / `uvicorn.error` 指向同一个文件 handler，且 stdout 无输出。
 
-    漏掉这一步的后果是 QA 实测出来的：access log 与「Application startup failed」的
-    traceback 全丢，而 WinSW 已经 mode=none、没人接 stdout。
+    漏掉这一步的后果是 QA 实测出来的：「Application startup failed」的 traceback 全丢，
+    而 WinSW 已经 mode=none、没人接 stdout。
     """
     logging_config.setup_logging(to_file=True, log_dir=tmp_path)
     handler = clean_logging.handlers[0]
     assert logging_config.uvicorn_log_takeover() is True
 
-    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+    for name in ("uvicorn", "uvicorn.error"):
         third = logging.getLogger(name)
         assert third.handlers == [handler], f"{name} 没有接管到文件 handler"
         assert third.propagate is False, f"{name} 会把同一条记录再往 root 送一遍"
         assert third.level == logging.INFO, (
-            f"{name} 没有设级别时会从 root 继承 WARNING，INFO 的启动行与 access log 被静默丢弃"
+            f"{name} 没有设级别时会从 root 继承 WARNING，INFO 的启动行被静默丢弃"
         )
 
-    logging.getLogger("uvicorn.access").info('127.0.0.1:9999 - "GET /api/daily HTTP/1.1" 401')
+    # 四条 logger 必须共用**同一个 handler 对象**：两套 handler 各自轮转会在同一秒里
+    # 抢同一个文件名、互相踩（本次修复回归的正是这种「看起来接管了」的假象）。
+    ems_handler = logging.getLogger("ems").handlers[0]
+    assert id(ems_handler) == id(handler)
+    assert id(logging.getLogger("uvicorn.error").handlers[0]) == id(handler)
+
     logging.getLogger("uvicorn.error").error("Application startup failed. Exiting.")
     handler.flush()
     assert capsys.readouterr().out == "", "落盘模式不得再写 stdout"
@@ -326,10 +333,51 @@ def test_file_mode_takes_over_uvicorn_loggers(clean_logging, tmp_path, capsys):
         for line in (tmp_path / f"ems-{handler.current_day}.log").read_text(encoding="utf-8").splitlines()
     ]
     messages = {item["logger"]: item["message"] for item in lines}
-    assert messages["uvicorn.access"] == '127.0.0.1:9999 - "GET /api/daily HTTP/1.1" 401'
     assert messages["uvicorn.error"] == "Application startup failed. Exiting."
     for item in lines:
         assert isinstance(item["ts"], str) and "color_message" not in item
+
+
+def test_access_log_is_not_taken_over_by_default(clean_logging, tmp_path, capsys):
+    """access log 默认**不落盘**：秒级轮询会把 10MB × 14 份刷满、掩埋真正的错误。
+
+    但同时必须 `propagate=False`——`uvicorn.access` 的父 logger 就是已接管的 `uvicorn`，
+    留 True 的话 record 会直接上浮进文件，开关形同虚设（子进程用例抓到的就是这个）。
+    """
+    logging_config.setup_logging(to_file=True, log_dir=tmp_path)
+    handler = clean_logging.handlers[0]
+    access_logger = logging.getLogger("uvicorn.access")
+    assert access_logger.handlers == [], "默认不该给 access 挂文件 handler"
+    assert access_logger.propagate is False, (
+        "propagate=True 会让 access record 经父 logger `uvicorn` 落进文件，默认关闭等于白关"
+    )
+
+    access_logger.info('127.0.0.1:9999 - "GET /api/daily HTTP/1.1" 200')
+    handler.flush()
+    assert capsys.readouterr().out == "", "默认关闭时也不该落到 stdout"
+    path = tmp_path / f"ems-{handler.current_day}.log"
+    content = path.read_text(encoding="utf-8") if path.exists() else ""
+    assert "GET /api/daily" not in content, "access 行不该出现在日志文件里"
+
+
+def test_access_log_taken_over_when_explicitly_enabled(clean_logging, tmp_path, capsys, monkeypatch):
+    """`EMS_LOG_ACCESS=1`（settings.LOG_ACCESS）时 access 才接管到同一个 handler。"""
+    monkeypatch.setattr(logging_config._settings, "LOG_ACCESS", True)
+    logging_config.setup_logging(to_file=True, log_dir=tmp_path)
+    handler = clean_logging.handlers[0]
+    access_logger = logging.getLogger("uvicorn.access")
+    assert access_logger.handlers == [handler]
+    assert access_logger.propagate is False
+    assert access_logger.level == logging.INFO
+
+    access_logger.info('127.0.0.1:9999 - "GET /healthz HTTP/1.1" 200')
+    handler.flush()
+    assert capsys.readouterr().out == "", "落盘模式仍不得写 stdout"
+    lines = [
+        json.loads(line)
+        for line in (tmp_path / f"ems-{handler.current_day}.log").read_text(encoding="utf-8").splitlines()
+    ]
+    assert any(item["logger"] == "uvicorn.access" and "GET /healthz" in item["message"] for item in lines)
 
 
 def test_stdout_mode_keeps_uvicorn_native_handlers(clean_logging, tmp_path):

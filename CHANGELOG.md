@@ -38,6 +38,13 @@
   超限转 `ems-YYYYMMDD.1.log`。`EMS_LOG_TO_FILE=1` 时**只挂文件 handler、不挂 stdout**
   （单一真源，避免与 WinSW 双写），默认 `0` 保留控制台输出。目录不可写回落 stdout 并记
   `LOG_FILE_FALLBACK` 事件——日志绝不能把服务搞挂。
+  - 落盘模式下**一并接管 `uvicorn` / `uvicorn.error`**（共用同一个 handler）：否则
+    `<log mode="none"/>` 之后「Application startup failed」的 traceback 没有任何人落盘，
+    现场表现是「服务起不来、日志零线索」。三条 logger 都必须 `propagate=False`——
+    `uvicorn.error` 的父 logger 就是 `uvicorn`，漏设就会同一 record 落盘两行。
+  - **HTTP access log 默认不落盘**，需要时设 `EMS_LOG_ACCESS=1`：大屏/组态秒级轮询一天约
+    8.6 万条 access 行，10MB × 14 份的轮转会在一天内被刷满，把真正的错误挤出去。
+    关闭时同时置 `propagate=False`，否则 record 会经父 logger 绕进文件、开关形同虚设。
 - **schema v11**：新增 `alert_rule` / `alert_state` / `api_token` / `retention_policy`
   四张表（告警两张本批只建表，引擎在批次 2）。一次进全，避免 0.2.0 之后再加表就是 v12、
   现场升级要连跳两版。
