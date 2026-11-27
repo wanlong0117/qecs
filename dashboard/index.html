@@ -1347,8 +1347,11 @@ async function loadEvents() {
    只要将来给 `fn` 加了参数（哪怕带默认值），那参数就会收到一个真值 Event。
    最阴的形态是 `function loadDashboard(silent = false)` —— 手动点「刷新」直接走静默分支，
    **不报错、不抛异常，表现只是"点刷新没反应"**，而大家的默认判断是"刷新这块刚改过"。
-   这类回归测试也抓不住：`element.click()` 派发的合成事件同样是 Event 对象。
-   **写法是唯一的防线**，所以看到这串 `() => fn()` 不要"简化"回去。
+   这类回归**只有测试真的派发事件时才抓得住**。`tests/js/dashboard_units.cjs` 里
+   `__mkEl().click()` 已按浏览器语义把 `{type:"click",target:el}` 交给 `onclick`，
+   所以「模拟点击」这条路是通的；**只断言 `el.onclick === fn` 抓不住**——那只证明赋值了，
+   不证明调用时参数对。在把桩子改忠实之前，本文这一整类 bug 在测试层是构造性不可见的，
+   当时唯一的防线确实只有写法本身。
    对应守卫：`tests/test_v020_dashboard_b4.py::test_no_bare_event_handler_references`。 */
 function bind() {
   $("langBtn").onclick = () => {

@@ -400,8 +400,12 @@ def test_no_bare_event_handler_references() -> None:
     `silent` 收到一个 `MouseEvent`（真值）→ 手动点「刷新」直接走静默分支：
     **不报错、不抛异常，表现是"点刷新没反应"**。
 
-    而且这类回归**测试抓不住**：`element.click()` 派发的合成事件同样是 Event 对象，
-    任何"模拟点击"的测试也会中招。**写法是唯一的防线。**
+    而且这类回归**只有测试真的派发事件时才抓得住**，光断言 `el.onclick === fn` 不行——
+    那只证明"赋值了"，不证明"调用时参数对"。本仓的桩子（`tests/js/dashboard_units.cjs`）
+    原先既没有 `click()` 也不派发，所以在那种桩子下这整类 bug 是**构造性不可见**的，
+    写法一度是唯一的防线。现在 `__mkEl().click()` 已按浏览器语义把 `{type:"click"}` 交给
+    `onclick`，模拟点击这条路才算通。
+    **桩子的忠实度就是守卫强度的上限**：桩子不派发，守卫就永远只能测到赋值。
 
     做成"类"而不是"改这 11 行"：文件里另外 10 处 `on*` 本来就是箭头函数，
     所以这 11 处是**偏离了文件自己的约定**。一条类级守卫能钉住约定，11 次手工替换不能。
@@ -411,4 +415,82 @@ def test_no_bare_event_handler_references() -> None:
     assert not bare, (
         f"发现 {len(bare)} 处裸事件处理器引用（应包成 () => fn()）: "
         + " | ".join(item.strip() for item in bare)
+    )
+
+
+# ===========================================================================
+# 桩子忠实度：测试替身的接口面必须跟真实浏览器一致
+# ===========================================================================
+# 为什么这条守卫本身值得存在：它守的不是产品代码，是**守卫生效的前提**。
+# `__mkEl()` 曾经没有 click()、也不派发 onclick，于是「on* 参数错位」这一整类 bug
+# 在测试层构造性不可见——所有测试都绿，因为没有任何测试能触发那条路径。
+# 一个忠实度不够的桩子会把整批守卫的上限压死，而且压死的时候不会报警。
+_STUB_PROBE_JS = r"""
+const fs = require("fs");
+const path = require("path");
+const src = fs.readFileSync(path.join(process.argv[2], "dashboard_units.cjs"), "utf8");
+const m = src.match(/const STUBS = `([\s\S]*?)`;\n/);
+if (!m) { console.log("EXTRACT_FAIL"); process.exit(2); }
+const sandbox = {};
+new Function("exports", m[1] + "\nexports.__mkEl=__mkEl; exports.document=document;")(sandbox);
+const mk = sandbox.__mkEl, doc = sandbox.document;
+
+const anchor = doc.createElement("a");
+const hasClick = typeof anchor.click === "function";
+
+let unwrapped = "NEVER_CALLED";
+const a = mk("a");
+a.onclick = (silent = false) => { unwrapped = silent; };
+a.click();
+
+let wrapped = "NEVER_CALLED";
+const b = mk("b");
+const handler = (silent = false) => { wrapped = silent; };
+b.onclick = () => handler();
+b.click();
+
+console.log(JSON.stringify({
+  has_click: hasClick,
+  unwrapped_received: typeof unwrapped === "object" && unwrapped && unwrapped.type === "click"
+    ? "event" : String(unwrapped),
+  wrapped_received: String(wrapped),
+}));
+"""
+
+
+def test_harness_stub_dispatches_click_like_a_browser(tmp_path: pathlib.Path) -> None:
+    """`__mkEl().click()` 必须像浏览器一样把 Event 交给 `onclick`。
+
+    三个断言各自对应一个曾经的盲区：
+      1. `click` 不存在 → 导出路径一被测试碰到就是 TypeError（潜伏，未触发）。
+      2. 裸引用 `el.onclick = fn` 必须让 `fn(silent=false)` 收到 Event。
+         这条**必须成立**，它证明模拟点击真的能抓到参数错位——否则
+         `test_no_bare_event_handler_references` 就只是文本检查，没有行为底座。
+      3. 包成 `() => fn()` 后必须收不到参数（`silent` 保持 false）。
+    2 与 3 是一对：只有 2 成立时，3 才是"修好了"而不是"碰巧没参数"。
+    """
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("未找到 node，跳过桩子忠实度守卫")
+    probe = tmp_path / "probe.cjs"
+    probe.write_text(_STUB_PROBE_JS, encoding="utf-8")
+    completed = subprocess.run(
+        [node, str(probe), str(ROOT / "tests" / "js")],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert completed.returncode == 0, (
+        f"桩子探针执行失败 rc={completed.returncode}\n"
+        f"stdout={completed.stdout}\nstderr={completed.stderr[:800]}"
+    )
+    assert "EXTRACT_FAIL" not in completed.stdout, (
+        "从 dashboard_units.cjs 里取不到 STUBS —— 提取正则过期了，"
+        "本条守卫此刻是装饰：它没验任何东西却显示绿"
+    )
+    payload = json.loads(completed.stdout.strip().splitlines()[-1])
+    assert payload["has_click"] is True, "桩子缺 click()，真实导出路径会 TypeError"
+    assert payload["unwrapped_received"] == "event", (
+        "裸引用的 onclick 没收到 Event —— 桩子不派发，参数错位类 bug 在测试层不可见"
+    )
+    assert payload["wrapped_received"] == "false", (
+        f"包成 () => fn() 后仍收到参数 {payload['wrapped_received']} —— 包裹没起作用"
     )
