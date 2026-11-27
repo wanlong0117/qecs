@@ -218,6 +218,48 @@ def test_dashboard_has_no_external_resources() -> None:
 _BARE_HANDLER = re.compile(r"\.on[a-z]+\s*=\s*[A-Za-z_$][\w$]*\s*;")
 
 
+def test_comment_stripper_is_calibrated() -> None:
+    """先校准仪器：`jssource.strip_comments()` 自己的自测。
+
+    本文件有多条守卫是按文本扫源码的，而**注释里写反面例子是长期存在的做法**
+    （解释缺陷成因必须写）。所以"先剥注释"不是一次性补丁，是这些守卫的**永久前置条件**；
+    而一个剥错了的剥注释函数比没有更糟——它的输出会被后面所有断言当成事实。
+
+    样本里只有最后一行是真代码，其余分别验四件事：
+      · `//` 行注释里的假赋值不该命中
+      · `/* */` 块注释里的假赋值不该命中
+      · 字符串里的 `//` 不能被当成注释吃掉
+      · 正则字面量 `/[&<>"']/g` 里的那个 `'` 不能让状态机失步
+        （它曾把整份文件拖进字符串态，实测残留 41 行注释没剥掉，进而把
+        `async function loadDashboard` 整块当注释吞了 —— 于是"裸调用守卫"报出一个
+        **并不存在**的缺失函数）
+
+    **失步探针放在正则字面量之后**（`fake3` 那一行）是为了让这条自测真的抓得住失步：
+    第一版我把探针放在前面，结果失步之后整段被当成字符串原样保留、`handler` 恰好还在，
+    断言照样绿——**那条自测当时只是装饰**。变异验证（把正则分支关掉）现在会红在
+    `"fake3" in stripped` 这一行上。
+    """
+    sample: str = "\n".join(
+        [
+            '// $("fake1").onclick = handler1;',
+            '/* $("fake2").onclick = handler2; */',
+            'const url = "// not a comment";',
+            'const escaped = /[&<>"\']/g;',
+            '// $("fake3").onclick = handler3;',
+            '$("real").onclick = handler4;',
+        ]
+    )
+    stripped: str = jssource.strip_comments(sample)
+    found: list[str] = _BARE_HANDLER.findall(stripped)
+    assert len(found) == 1, f"应只命中真代码那一行，实际命中 {found}"
+    assert "handler4" in found[0]
+    # 正则字面量之后的注释必须仍被剥掉：剥不掉就说明状态机在 `'` 那里失步了
+    assert "fake3" not in stripped, "状态机在正则字面量处失步：它之后的注释没被剥掉"
+    # 字符串与正则字面量必须原样保留（它们是代码，不是注释）
+    assert '"// not a comment"' in stripped
+    assert '/[&<>"\']/g' in stripped
+
+
 def test_no_bare_event_handler_references() -> None:
     """`on* = 裸函数名` 一条都不许有：浏览器会把 `MouseEvent` 当第一个实参传进去。
 
