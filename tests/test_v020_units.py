@@ -19,11 +19,16 @@
 from __future__ import annotations
 
 import io
+import json
 import pathlib
+import re
+import shutil
+import subprocess
 from datetime import datetime, timezone
 
 import main
 import db
+import pytest
 from openpyxl import load_workbook
 
 from api_data import data_service
@@ -306,3 +311,118 @@ def test_dashboard_charts_only_plot_kwh_when_units_are_mixed():
     # 一行 kWh 都没有时要给文字说明，而不是画一条空轴
     assert 't("unit_only_kwh_empty")' in body
     assert "chartNotice(" in body
+
+
+# ---------------------------------------------------------------------------
+# 6 · 跨层守卫：同一份数据，Python 与 JS 必须给出**同一个集合**
+# ---------------------------------------------------------------------------
+# 为什么必须是「集合相等」而不是「是否多单位的布尔相等」：这次的缺陷形态是**替换**，
+# 不是判定写反。`|| "?"` 那种情形两边都判"混合"、布尔相等，集合却是 `{"?", "kWh"}`
+# vs `{"", "kWh"}`——只比布尔就漏了，而屏幕会渲染成 `? 12.30 ?`。
+CROSS_LAYER_FIXTURES: list[tuple[str, list[dict[str, object]]]] = [
+    ("纯 kWh", [{"unit": "kWh"}, {"unit": "kWh"}]),
+    ("kWh + m3", [{"unit": "kWh"}, {"unit": "m3"}]),
+    # LEFT JOIN `energy_category` 没命中 → 后端给 null（不是 ""）。真实脏数据形态。
+    ("kWh + null 脏行", [{"unit": "kWh"}, {"unit": None}]),
+    # 连键都没有的行（老快照 / 手工构造的 payload）
+    ("kWh + 缺键脏行", [{"unit": "kWh"}, {}]),
+]
+
+
+def _js_source() -> str:
+    """看板里唯一的 `<script>` 内容（HTML 外壳不含逻辑，不必一起断言）。"""
+    text: str = (ROOT / "dashboard" / "index.html").read_text(encoding="utf-8")
+    blocks: list[str] = re.findall(r"<script>(.*?)</script>", text, re.S)
+    assert len(blocks) == 1, f"预期只有一个内联脚本块，实际 {len(blocks)}"
+    return blocks[0]
+
+
+def _strip_js_comments(source: str) -> str:
+    """先剥注释再断言。
+
+    注释里会**故意**提到 `.filter(Boolean)` 与 `|| "?"`（解释这个缺陷为什么发生），
+    不剥的话守卫会被自己的说明文字弄红——**一条会误报的守卫，寿命到它第一次误报为止。**
+    """
+    without_block: str = re.sub(r"/\*.*?\*/", " ", source, flags=re.S)
+    return re.sub(r"//[^\n]*", " ", without_block)
+
+
+def _units_of_source() -> str:
+    """从看板里取出 `unitsOf()` 的真身喂给 node——不是照着 Python 侧再抄一遍。"""
+    match = re.search(r"function unitsOf\(rows\) \{.*?\n\}", _js_source(), re.S)
+    assert match is not None, "unitsOf() 是单位口径的唯一入口，删掉它等于把口径分散回去"
+    return match.group(0)
+
+
+def _units_of_via_node(rows: list[dict[str, object]], tmp_path: pathlib.Path) -> set[str]:
+    """把同一份 JSON 喂给 `unitsOf()`，拿回集合。没有 node 时 skip（有则必须断言）。"""
+    node: str | None = shutil.which("node")
+    if node is None:
+        pytest.skip("环境里没有 node，跨层守卫无法执行（本仓库 CI 有 node）")
+    harness: pathlib.Path = tmp_path / "units_of_guard.js"
+    harness.write_text(
+        _units_of_source()
+        + "\nconst rows = JSON.parse(process.argv[2]);\n"
+        + "process.stdout.write(JSON.stringify(unitsOf(rows)));\n",
+        encoding="utf-8",
+    )
+    done: subprocess.CompletedProcess[str] = subprocess.run(
+        [node, str(harness), json.dumps(rows)],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    return set(json.loads(done.stdout))
+
+
+@pytest.mark.parametrize(
+    "label,rows",
+    CROSS_LAYER_FIXTURES,
+    ids=[item[0] for item in CROSS_LAYER_FIXTURES],
+)
+def test_units_of_matches_backend_units(
+    label: str, rows: list[dict[str, object]], tmp_path: pathlib.Path
+) -> None:
+    """同一份数据：`ReportService._units()` 与 JS 的 `unitsOf()` 必须给出同一个集合。
+
+    这条守卫的价值不在今天，在以后：**任何人单方面改一层的判定，另一层的断言立刻红。**
+    今天之所以两边单测全绿却结论相反，正是因为两层各测各的、从来没有人同时问过两遍。
+    """
+    backend: set[str] = ReportService._units(list(rows))
+    frontend: set[str] = _units_of_via_node(list(rows), tmp_path)
+    assert backend == frontend, f"{label}: 后端 {sorted(backend)} ≠ 前端 {sorted(frontend)}"
+
+
+def test_units_collection_is_defined_exactly_once():
+    """`Array.from(new Set(` 只许出现在 `unitsOf()` 里——多一份就是又一处会分叉的口径。"""
+    code: str = _strip_js_comments(_js_source())
+    assert code.count("function unitsOf(rows)") == 1
+    assert code.count("Array.from(new Set(") == 1, "单位集合只允许有一个来源"
+
+
+def test_no_filter_boolean_on_units():
+    """`.filter(Boolean)` 不许用于单位集合：它会把空串（量纲未知）丢掉。
+
+    丢掉一条脏行，看板就判成单单位、把未知量纲并进 kWh 求和——报表上是 `—`、
+    屏幕上是漂亮总数，而两边单测都绿。这是 `da789be` 里的真缺陷，钉在这里。
+    """
+    code: str = _strip_js_comments(_js_source())
+    assert ".filter(Boolean)" not in code
+
+
+def test_no_placeholder_fallback_in_unit_key():
+    """分组键不许用占位符兜底：`row.unit || "?"` 是「在数据层做显示层的事」。
+
+    它会让分组键与后端集合对不上（跨层守卫红），也让脏行渲染成 `? 12.30 ?`。
+    兜底值只能出现在渲染那一行（`unitLabel()`）。
+    """
+    code: str = _strip_js_comments(_js_source())
+    assert 'row.unit || "?"' not in code
+
+
+def test_unit_unknown_label_exists_in_both_languages():
+    """空单位必须有中文名（中英各一套），否则脏行只剩数字、用户会以为程序坏了。"""
+    code: str = _strip_js_comments(_js_source())
+    assert code.count("unit_unknown:") == 2, "I18N.zh 与 I18N.en 各要一条"

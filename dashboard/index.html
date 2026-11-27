@@ -514,6 +514,7 @@ const I18N = {
     accumulating: "数据积累中，至少需要 3 个小时点",
     unit_kwh_only: "仅 kWh",
     unit_only_kwh_empty: "含多种计量单位，且今日没有 kWh 数据，图表留空",
+    unit_unknown: "未知单位",
     pw_change_title: "修改密码", pw_old: "原密码", pw_new: "新密码", pw_confirm: "确认新密码",
     pw_submit: "设置新密码", pw_rule: "默认密码仅用于首次登录，请设置至少 8 位新密码。",
     pw_mismatch: "两次输入的新密码不一致", pw_changed: "密码已修改，请重新登录",
@@ -550,6 +551,7 @@ const I18N = {
     accumulating: "Accumulating — at least 3 hourly points needed",
     unit_kwh_only: "kWh only",
     unit_only_kwh_empty: "Mixed units and no kWh data today — charts left empty",
+    unit_unknown: "Unknown unit",
     pw_change_title: "Change Password", pw_old: "Current password", pw_new: "New password",
     pw_confirm: "Confirm new password", pw_submit: "Set new password",
     pw_rule: "The default password is for first sign-in only. Use at least 8 characters.",
@@ -565,7 +567,23 @@ const I18N = {
 };
 const state = { lang: "zh", authed: false, mode: "simulate", mustChangePassword: false,
                 editing: {}, latest: [], daily: [], hourly: [], todayStart: 0,
-                dayBoundaryUtcHour: 0 };
+                dayBoundaryUtcHour: 0,
+                // ---- 自动刷新状态（批次 4-2）----
+                // activeTab 是「自动刷新只服务看板」的唯一依据：切走的瞬间就要停，
+                // 否则看板接口会在用户正在编辑别的页签时继续跑（还会把输入框刷掉）。
+                activeTab: "login",
+                refreshTimer: 0,       // 递归 setTimeout 的句柄
+                ageTimer: 0,           // 「N 秒前」这个纯本地重算的句柄
+                refreshing: false,     // 单飞锁：进行中不重入
+                lastLoadedAt: 0,       // 看板数据最后一次成功拉取的时刻（ms）
+                failStreak: 0 };       // 连续失败轮数：满 3 才提示
+/* 自动刷新间隔。30 秒对「分钟级」的能耗看板足够，也不会让工控机扛不住；
+   改这里只影响轮询频率，不影响「最后更新」的显示（那是本地算的）。 */
+const REFRESH_SEC = 30;
+/* 「N 秒前」的本地重算间隔：**不打接口**，纯算差值。这是让人感知「数据是活的」
+   成本最低的办法，也是唯一能让人发现「刷新停了」的办法——数字不变但时间在走是
+   正常的，时间也不走了就是出事了。 */
+const REFRESH_TICK_MS = 5000;
 const $ = (id) => document.getElementById(id);
 const t = (key) => (I18N[state.lang] && I18N[state.lang][key]) || key;
 const ALL = "\u5168\u90e8 / ALL";
@@ -637,6 +655,26 @@ function fmtYuan(costCent) {
   const value = (Number(costCent) || 0) / 100;
   return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
+/* ===== 单位：取值口径的唯一入口 =====
+   批次 3 那个缺陷（报表给 `—`、屏幕给漂亮总数，两边单测都绿）不是公式写错，而是
+   同一条规则在这个文件里被写了三遍：判定「是否多单位」、分组小计、图表取数各一份。
+   改一处漏两处，而每一处单看都是对的。所以**只有 `unitsOf()` 能回答「有哪些单位」**。
+   口径必须与后端 `reports.ReportService._units()` 逐字一致：
+     · 空串算一个独立的「未知单位」——**不丢弃**（丢弃会让「一条脏 category_id 的表 +
+       一台真电表」被当成单单位，把量纲未知的量并进 kWh 求和，屏幕给出假总数）；
+     · **不替换成占位符**（曾经的 `row.unit || "?"` 会让跨层守卫与后端集合对不上，
+       还会把脏行渲染成 `? 12.30 ?`——在数据层做展示层兜底，下游判定跟着一起变）。
+   前提：`schemas.py` 目前只放行 `unit="kWh"`，所以多单位只可能来自脏数据或直改库。
+   0.2.2 放开该约束时（水/气），必须回来补规范化（kwh/KWh/度 归一）——**且只在比较处
+   归一，分组仍按原始值**，否则 `kWh` 与 `KWh` 会被并成一组、显示名取第一个碰到的。 */
+function unitsOf(rows) {
+  return Array.from(new Set((rows || []).map((row) => row.unit || "")));
+}
+/* 显示名映射只出现在渲染那一行：分组键（数据）保留原始空串，展示层才翻成「未知单位」。
+   兜底值只能出现在渲染那一行，不能出现在判定那一行。 */
+function unitLabel(unit) {
+  return unit === "" ? t("unit_unknown") : String(unit);
+}
 function htmlTable(target, rows, columns) {
   const head = "<table><thead><tr>" + columns.map((col) => "<th>" + esc(col) + "</th>").join("") + "</tr></thead><tbody>";
   const body = rows.length
@@ -673,6 +711,7 @@ function switchTab(name) {
   if (activeKey && $("pageTitle")) $("pageTitle").textContent = t(activeKey.dataset.i18n);
   const section = $("tab-" + name);
   if (section) section.classList.add("active");
+  state.activeTab = name;
   if (name === "dashboard") loadDashboard();
   if (name === "config") loadConfig();
   if (name === "report") loadReport();
@@ -894,7 +933,9 @@ async function loadDashboard() {
     // ---- 单位解耦（批次 3）----
     // daily 每行现在带 unit（来自 energy_category）。把 kWh 与 m³ 直接求和得到的是
     // 一个没有物理意义的数，而卡上那个数字看起来和正常值一模一样——比空着危险得多。
-    const dailyUnits = Array.from(new Set(state.daily.map((row) => row.unit).filter(Boolean)));
+    // 单位集合只走 unitsOf()（口径与后端 _units() 一致），不要在这里再写一遍 map/filter：
+    // 上一次就是三份实现里的一份用了 `.filter(Boolean)`，空串被丢掉，判定退化成单单位。
+    const dailyUnits = unitsOf(state.daily);
     const mixedUnits = dailyUnits.length > 1;
     $("kpiPoints").textContent = fmt(state.latest.length);
     if (!mixedUnits) {
@@ -904,24 +945,32 @@ async function loadDashboard() {
       showKpiSub($("kpiEnergySub"), "");
       showKpiSub($("kpiCostSub"), "");
     } else {
+      // 多单位：主数字拒绝给一个会撒谎的合计，卡内按单位分开列。
+      // 分组键用**原始 unit**（空串就是空串），显示名在这一层才翻译 —— 见 unitLabel()。
       $("kpiEnergy").textContent = "—";
       $("kpiCost").textContent = "—";
       const byUnit = {};
       state.daily.forEach((row) => {
-        const key = row.unit || "?";
-        const entry = byUnit[key] || (byUnit[key] = { name: row.category_name || key, energy: 0, cost: 0 });
+        const key = row.unit || "";
+        const entry = byUnit[key] || (byUnit[key] = { name: row.category_name || "", energy: 0, cost: 0 });
         entry.energy += Number(row.energy_wh) || 0;
         entry.cost += Number(row.cost_cent) || 0;
       });
       const unitKeys = Object.keys(byUnit);
+      // 名字缺（分类被删的脏行）时用「未知单位」占名字位，单位位就不再写一遍，
+      // 否则渲染成 `? 12.30 ?`——脏数据在屏幕上必须说得清。
+      const cardLabel = (key) => byUnit[key].name || unitLabel(key);
+      const unitSuffix = (key) => (byUnit[key].name ? " " + unitLabel(key) : "");
       showKpiSub($("kpiEnergySub"), unitKeys.map((key) =>
-        byUnit[key].name + " " + fmtKwh(byUnit[key].energy) + " " + key).join(" · "));
+        cardLabel(key) + " " + fmtKwh(byUnit[key].energy) + unitSuffix(key)).join(" · "));
       showKpiSub($("kpiCostSub"), unitKeys.map((key) =>
-        byUnit[key].name + " " + fmtYuan(byUnit[key].cost) + " 元").join(" · "));
+        cardLabel(key) + " " + fmtYuan(byUnit[key].cost) + " 元").join(" · "));
     }
     $("kpiUpdate").textContent = fmtTime(state.latest.length ? state.latest[0].ts : 0);
     // 趋势与用途图只画一种量纲：多单位时只取 kWh 行并在图上标注「仅 kWh」，
     // 一行 kWh 都没有就清空图表并给文字说明（不要在一条 kWh 轴上混画 m³）。
+    // 这里用字面量 "kWh" 比较是安全的：schemas 只放行 unit="kWh"，不存在 kwh/KWh/度。
+    // 0.2.2 放开水/气约束时，这两处比较必须改走 normUnit()——只在比较处归一。
     const energyRows = mixedUnits
       ? state.daily.filter((row) => row.unit === "kWh")
       : state.daily;
