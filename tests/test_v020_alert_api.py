@@ -244,7 +244,8 @@ def test_state_endpoint_exposes_engine_health(ready_db):
     """`engine` 块：看板要能区分「没告警」和「引擎死了」。
 
     `last_evaluated_at` 是**时间戳**——旧字段名 `evaluated` 让人以为是次数，
-    改名就是为了这一眼不留歧义。
+    改名就是为了这一眼不留歧义。如果这个时间停在 10 分钟前，说明评估循环卡死了，
+    而看板上的告警状态会「看起来一切正常」，所以这是个廉价的心跳信号。
     """
     async def scenario() -> None:
         async with _client() as client:
@@ -254,6 +255,30 @@ def test_state_endpoint_exposes_engine_health(ready_db):
             assert set(engine) == {"last_evaluated_at", "queued", "dropped"}
             assert engine["last_evaluated_at"] == alert_engine.last_evaluated_at
             assert isinstance(engine["queued"], int) and engine["queued"] >= 0
+
+    run(scenario())
+
+
+def test_state_items_carry_notify_fail_count(ready_db):
+    """每条状态都要带 `notify_fail_count`：批次 4 看板显示「这条告警通知失败过几次」。
+
+    这一列此前只在 INSERT 写 0、之后无人更新，看板拿到的是一个恒 0 的假绿灯。
+    这里的断言分两步：先确认字段**在**返回体里（看板拿得到），再确认它跟着发送结果变
+    （引擎侧的行为由 test_v020_alert_engine.py 真跑发送循环覆盖）。
+    """
+    async def scenario() -> None:
+        async with _client() as client:
+            await _login(client)
+            device_id: int = create_device(name="断线的")
+            rule_id: int = (await _create_rule(client, device_id=device_id))["id"]
+            db.execute(
+                "INSERT INTO alert_state (rule_id, target_key, state, notify_fail_count, updated_at)"
+                " VALUES (?,?,?,?,?)",
+                (rule_id, f"device:{device_id}", "firing", 3, int(time.time())),
+            )
+            body = (await client.get("/api/alert/state")).json()["data"]
+            assert body["items"], "刚插了一条 firing，必须能查到"
+            assert body["items"][0]["notify_fail_count"] == 3, body["items"][0]
 
     run(scenario())
 
@@ -269,7 +294,9 @@ def test_power_anomaly_warns_when_no_power_role_point_exists(ready_db):
             await _login(client)
             created = await _create_rule(client, rule_type="power_anomaly", name="功率越界")
             assert "warning" in created, created
-            assert "role=power" in created["warning"]
+            # 钉住给人看的那半句结论（不只是「有个 warning」）：现场据此判断该去配什么
+            assert "role=power 的点位" in created["warning"], created["warning"]
+            assert "不会命中" in created["warning"], created["warning"]
 
             # 补上一个 role=power 的点位后，再更新这条规则就不该再提示
             node_id: int = create_node("1#节点")

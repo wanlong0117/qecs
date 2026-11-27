@@ -706,6 +706,10 @@ class AlertEngine:
             # `link.classify` 的结论。否则一台「在跑的设备被停用、last_ok_at 保留原值」的
             # 设备会从停用那一刻起每 tick 都报断线，直到有人去删规则——而这类规则配
             # threshold_sec 恰恰是文档推荐用法（「轮询 60s 但要求 10 分钟才报」）。
+            #
+            # 含 online 是**有意的**：阈值比内建窗口（3×poll_interval）小时，还没被
+            # classify 判成 offline 的设备也能更早报出来——这是合法需求，代价是绕过
+            # 了 ×3 去抖。改成只认 offline 会把这个用法悄悄禁掉。
             if threshold is not None and stale is not None and state in (STATE_ONLINE, STATE_OFFLINE):
                 hit = int(stale) > int(threshold)
             window: int = int(threshold) if threshold is not None else stale_after_sec(
