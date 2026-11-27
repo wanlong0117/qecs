@@ -129,12 +129,18 @@ def test_winsw_service_mode_logs_are_reachable_end_to_end() -> None:
 # ======================================================================
 # B. 迁移
 # ======================================================================
-def test_real_v0110_database_upgrades_to_v11_without_losing_rows(tmp_path) -> None:
+def test_real_v0110_database_upgrades_to_v11_without_losing_rows(isolated_db, tmp_path) -> None:
     """用 v0.1.10 的 schema.sql 建**真旧库**再升级。
 
     工程师的版本是先建 v11 再从库里 DROP 掉 4 张表「退化」成 v10 —— 那 13 张表仍然
     出自当前 schema.sql，绕过了 v2~v10 整条迁移链。这里用的是提交 09592b8 里那份
     真正的旧 schema，从 0 版本一路迁到 11。
+
+    为什么必须带 `isolated_db`：`apply_migrations()` 内部会调 `db.log_event()`，走的是
+    **全局** db 连接。若全局连接未初始化，`get_conn()` 会连到 `app_dir()/energy.db`——
+    仓库里正好遗留着一个开发库（且被 .gitignore 忽略），于是本地「通过」但实际往开发库
+    写脏审计行，而干净克隆/CI 上直接报 `no such table: event_log`。用夹具把全局连接
+    锁到临时库才能真正隔离。
     """
     legacy = _legacy_schema_sql()
     if legacy is None:
@@ -232,11 +238,12 @@ def test_v11_ddl_is_a_tuple_of_eight_statements() -> None:
         assert ";" not in statement.rstrip().rstrip(";"), f"单条语句内不能含分号：{statement[:40]}"
 
 
-def test_v11_failure_rolls_back_every_object(tmp_path) -> None:
+def test_v11_failure_rolls_back_every_object(isolated_db, tmp_path) -> None:
     """前 6 条正常 + 第 7 条冲突：6 个对象一个不留、版本仍 10、异常上抛。
 
     独立的数据库文件与独立的注入方案（工程师用的是第 3 条非法列名），
-    避免「他的用例本身写错」也被一起放过。
+    避免「他的用例本身写错」也被一起放过。带 `isolated_db` 的原因同上一条：
+    `apply_migrations` 会顺带写 `event_log`，必须锁到临时库。
     """
     legacy = _legacy_schema_sql()
     if legacy is None:
@@ -591,16 +598,35 @@ def test_bearer_takes_priority_over_cookie_in_both_directions(ready_db) -> None:
 # ======================================================================
 @pytest.fixture
 def clean_logging():
-    """把 logging_config 的模块级状态与 ems logger 的 handler 恢复成「未配置」。"""
+    """把 logging_config 的模块级状态、ems logger 与 uvicorn 三条 logger 全部复原。
+
+    为什么必须连 uvicorn 一起管：`LOG_TO_FILE=1` 时 `setup_logging()` 会接管
+    `uvicorn` / `uvicorn.error` / `uvicorn.access`（挂上我们的文件 handler 并置
+    `propagate=False`），同时把模块级 `_UVICORN_TAKEOVER` 置为 True。
+    早期版本只复原了 `ems` logger，结果是**一条用例把 uvicorn 的 handler 换成已关闭的
+    临时文件、并把接管标志留在 True**，污染后续用例（实测确认）。
+    """
     logger = logging.getLogger("ems")
     saved_handlers = list(logger.handlers)
     saved_configured = logging_config._CONFIGURED
     saved_reason = logging_config._FALLBACK_REASON
+    saved_takeover = logging_config._UVICORN_TAKEOVER
+    saved_uvicorn = {
+        name: (
+            list(logging.getLogger(name).handlers),
+            logging.getLogger(name).level,
+            logging.getLogger(name).propagate,
+        )
+        for name in logging_config._UVICORN_LOGGERS
+    }
+
     for handler in list(logger.handlers):
         logger.removeHandler(handler)
     logging_config._CONFIGURED = False
     logging_config._FALLBACK_REASON = ""
+    logging_config._UVICORN_TAKEOVER = False
     yield
+
     for handler in list(logger.handlers):
         logger.removeHandler(handler)
         try:
@@ -611,6 +637,84 @@ def clean_logging():
         logger.addHandler(handler)
     logging_config._CONFIGURED = saved_configured
     logging_config._FALLBACK_REASON = saved_reason
+    logging_config._UVICORN_TAKEOVER = saved_takeover
+    for name, (handlers, level, propagate) in saved_uvicorn.items():
+        third = logging.getLogger(name)
+        for handler in list(third.handlers):
+            if handler not in handlers:
+                try:
+                    handler.close()
+                except Exception:  # noqa: BLE001
+                    pass
+        third.handlers = handlers
+        third.setLevel(level)
+        third.propagate = propagate
+
+
+def test_uvicorn_takeover_flag_follows_file_mode(clean_logging, tmp_path, monkeypatch) -> None:
+    """接管标志必须跟着「要不要落文件」走，两个方向都要确定。
+
+    这条是防「状态泄漏」的确定性版本：不依赖用例执行顺序，直接验
+    `setup_logging()` 对 `_UVICORN_TAKEOVER` 的赋值契约。服务模式下 main.py 靠
+    这个标志决定 `uvicorn.run(log_config=...)` 传什么，标志错了整条接管就白做。
+
+    只硬性断言**必须接管的那两条**（`uvicorn` / `uvicorn.error`）——漏掉它们的后果是
+    「服务起不来、日志里连 traceback 都没有」。`uvicorn.access` 是否一并接管属于策略选择：
+    有 `settings.LOG_ACCESS` 开关时跟随该开关（默认关，避免大屏秒级轮询把 10MB×14 份刷满），
+    没有这个开关的版本则是无条件接管。两种都验，不对某一版实现写死。
+    """
+    import settings as settings_module
+
+    def assert_taken_over(names: tuple[str, ...], handler: logging.Handler) -> None:
+        for name in names:
+            third = logging.getLogger(name)
+            assert third.handlers == [handler], f"{name} 没有接管到同一个 handler 实例"
+            assert third.level == logging.INFO, (
+                f"{name} 不设级别会继承 root 的 WARNING，INFO 的启动行被静默丢弃"
+            )
+            assert third.propagate is False, f"{name} 会把同一条记录再往 root 送一遍"
+
+    def reset_state() -> None:
+        """模拟「新进程」：上一轮留下的 handler 必须先清掉，否则验的是残留而非本次行为。"""
+        logging_config._CONFIGURED = False
+        logging_config._FALLBACK_REASON = ""
+        logging_config._UVICORN_TAKEOVER = False
+        logging.getLogger("ems").handlers = []
+        for name in logging_config._UVICORN_LOGGERS:
+            logging.getLogger(name).handlers = []
+
+    mandatory = ("uvicorn", "uvicorn.error")
+    has_access_switch = hasattr(settings_module, "LOG_ACCESS")
+
+    # ---- 落盘模式：必须接管；access 跟随开关（无开关的版本 = 无条件接管）----
+    monkeypatch.setattr(settings_module, "LOG_TO_FILE", True)
+    for log_access in ((False, True) if has_access_switch else (True,)):
+        if has_access_switch:
+            monkeypatch.setattr(settings_module, "LOG_ACCESS", log_access)
+        reset_state()
+
+        logging_config.setup_logging(log_dir=tmp_path / f"logs-{log_access}")
+        assert logging_config.uvicorn_log_takeover() is True, (
+            "落盘模式必须置位，否则 main 会传回 LOGGING_CONFIG、接管被 dictConfig 覆盖"
+        )
+        handler = logging.getLogger("ems").handlers[0]
+        assert_taken_over(mandatory, handler)
+
+        if log_access:
+            assert_taken_over(("uvicorn.access",), handler)
+        else:
+            assert logging.getLogger("uvicorn.access").handlers == [], (
+                "access 开关关闭时不该接管 uvicorn.access（秒级轮询会刷满日志文件）"
+            )
+
+    # ---- stdout 模式：不得接管，且不能残留上一次的 handler ----
+    reset_state()
+    monkeypatch.setattr(settings_module, "LOG_TO_FILE", False)
+    logging_config.setup_logging(log_dir=tmp_path / "logs-stdout")
+    assert logging_config.uvicorn_log_takeover() is False, "stdout 模式不得接管，否则控制台格式会变"
+    for name in logging_config._UVICORN_LOGGERS:
+        third = logging.getLogger(name)
+        assert third.handlers == [], f"{name} 仍残留上一次接管的 handler"
 
 
 def test_file_logging_attaches_only_the_rotating_file_handler(clean_logging, tmp_path, monkeypatch) -> None:
