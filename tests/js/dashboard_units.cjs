@@ -364,6 +364,38 @@ globalThis.__obs = (async () => {
 }
 
 /* ------------------------------------------------------------------ */
+/* --link：喂一组设备，取汇总行文案与每个圆点的标签文本                  */
+/*                                                                    */
+/* 为什么需要它：汇总行与圆点曾经是**两条渲染路径**，删掉一个 `link_*` 键时 */
+/* 汇总显示键名、圆点显示后端 label——同一屏上两种答案。这类缺陷只能靠"把两 */
+/* 处一起读出来比较"发现，文本断言看不见（两处代码各自都"看起来对"）。       */
+/* dropKey 用来模拟"i18n 少一个键"，是验兜底是否可达的唯一办法。           */
+/* ------------------------------------------------------------------ */
+function linkDriver(devicesJson, lang, dropKey) {
+  const drop = dropKey ? `delete I18N[state.lang][${JSON.stringify(dropKey)}];` : "";
+  return `
+globalThis.__obs = (async () => {
+  state.authed = true;
+  state.lang = ${JSON.stringify(lang)};
+  ${drop}
+  api = async (path) => (String(path).indexOf("/api/devices/link") === 0 ? ${devicesJson} : []);
+  await loadDeviceLink();
+  const html = __els["linkList"] ? __els["linkList"].innerHTML : "";
+  const labels = [];
+  const re = /link-state">([^<]*)</g;
+  let match;
+  while ((match = re.exec(html)) !== null) { labels.push(match[1]); }
+  return {
+    summary: __els["linkSummary"] ? __els["linkSummary"].textContent : null,
+    labels: labels,
+    hintHidden: __els["linkHint"] ? __els["linkHint"].hidden === true : null,
+    lang: state.lang,
+  };
+})();
+`;
+}
+
+/* ------------------------------------------------------------------ */
 /* main                                                                */
 /* ------------------------------------------------------------------ */
 function main(argv) {
@@ -401,6 +433,22 @@ function main(argv) {
     // 消费者看到的是红，不是 skip：这一条恰恰不能靠「取不到就跳过」蒙混过去。
     eval(STUBS + src + unitsetDriver(JSON.stringify(rows)));
     console.log(JSON.stringify(globalThis.__obs));
+    return;
+  }
+  if (rest[0] === "--link") {
+    let devices;
+    try {
+      devices = JSON.parse(rest[1]);
+    } catch (error) {
+      console.error("--link 需要合法 JSON 数组: " + error.message);
+      process.exit(2);
+    }
+    const langIndex = rest.indexOf("--lang");
+    const lang = langIndex >= 0 ? rest[langIndex + 1] : "zh";
+    const dropIndex = rest.indexOf("--drop");
+    const dropKey = dropIndex >= 0 ? rest[dropIndex + 1] : "";
+    eval(STUBS + src + linkDriver(JSON.stringify(devices), lang, dropKey));
+    globalThis.__obs.then((obs) => console.log(JSON.stringify(obs)));
     return;
   }
   if (rest[0] === "--refresh") {

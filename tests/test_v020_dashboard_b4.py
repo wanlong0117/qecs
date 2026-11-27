@@ -183,31 +183,72 @@ def test_link_summary_counts_every_state() -> None:
     """
     body: str = jssource.function_body(jssource.code_text(), "async function loadDeviceLink() {")
     compact: str = re.sub(r"\s+", " ", body)
-    expected: dict[str, str] = {
-        "offline": "link_offline_n",
-        "never": "link_never_n",
-        "disabled": "link_disabled",
-        "manual": "link_manual",
-        "demo": "link_demo",
-    }
-    for state_name, label_key in expected.items():
+    # 显示名一律走 `stateLabel("<state>", backendLabel(...), true)`——汇总行与圆点
+    # 共用一个入口。这里仍按 state 逐个钉，是为了让"漏掉某个 state"能指名道姓；
+    # 状态集与后端 `link.LABELS` 的同步由下面第 7 节的 tripwire 负责。
+    for state_name in ("offline", "never", "disabled", "manual", "demo"):
         assert f'count("{state_name}")' in compact, f"汇总没有统计 state={state_name}"
         assert (
-            f'if ({state_name}) parts.push(t("{label_key}") + " " + {state_name});' in compact
+            f'if ({state_name}) parts.push(stateLabel("{state_name}", '
+            f'backendLabel("{state_name}"), true) + " " + {state_name});' in compact
         ), f"state={state_name} 计数了却没拼进汇总（用户看不到它）"
-    assert 'const parts = [t("link_online") + " " + count("online")];' in compact
+    assert (
+        'const parts = [stateLabel("online", backendLabel("online"), true) + " " + count("online")];'
+        in compact
+    )
     # 「全部在线」的判据必须是 devices.length，不是「几个计数都为 0」——
     # 后者每加一个 state 就会悄悄失效一次，这次漏 disabled/manual 就是这么来的。
     assert 'count("online") === devices.length' in compact
 
 
 def test_link_label_fallback_is_reachable() -> None:
-    """`t()` 的兜底必须可到达：`t(...) || item.label` 是死代码（`t` 永不返回假值）。"""
-    body: str = jssource.function_body(jssource.code_text(), "async function loadDeviceLink() {")
-    assert "|| item.label" not in body, (
-        "`t()` 未命中时返回键名（真值），`||` 的右边永远不会执行；应判 `translated === labelKey`"
+    """`t()` 的兜底必须可到达：`t(...) || backendLabel` 是死代码（`t` 永不返回假值）。
+
+    兜底的判定位置在**唯一入口** `stateLabel()` 里（批次 4 之后 `loadDeviceLink()`
+    不再自己拼标签）。这里钉两件事：判据是"是否未命中"，且返回值真的用到了后端 label。
+    """
+    body: str = jssource.function_body(jssource.code_text(), "function stateLabel(")
+    assert "translated !== key" in body, (
+        "`t()` 未命中时返回键名（真值），所以兜底只能判 `translated !== key`；"
+        "判真假（`t(key) || ...`）的右边永远不会执行"
     )
-    assert "translated === labelKey" in body
+    assert "return translated" in body and "backendLabel || stateName" in body, (
+        "兜底链必须是「i18n 命中 → 后端 label → 状态名」，不许中途丢掉后端权威值"
+    )
+
+
+def test_summary_and_dots_agree_when_a_label_key_is_missing() -> None:
+    """同一屏两条渲染路径必须给出**同一个**标签：删掉 `link_manual` 后，汇总行与圆点
+    都要退回后端权威值「人工录入」，谁也不许露出键名 `link_manual`。
+
+    这是批次 3 单位口径那个病的第三例（前两例：`unitsOf()` 之前的三份实现、
+    `linkSummary` 的 `count()` 与 `parts.push()`），成因一模一样：同一份数据两条渲染
+    路径，改一处漏另一处。所以方子也一样——只留一个入口 `stateLabel()`。
+
+    为什么是**行为**断言：文本断言只能证明"两处都调了 stateLabel"，证明不了
+    "两处拿到同一个值"。而这个 bug 的表现恰恰是"两处各自都写着对的代码"。
+
+    ⚠️ 这条刻意用 zh + 删键，因为只有这一组合能把两种实现分开：
+      · zh 不删键 → `人工录入`（i18n 命中）
+      · zh 删键   → `人工录入`（回退后端 label）——**前者也是这个值**
+    所以在 zh 下"不删键"验的是巧合，零信息。要证明 i18n 真的生效必须看 `en`
+    （`Manual entry` 才是命中，`人工录入` 就是回退）——见下面第二个断言。
+    """
+    devices: list[dict[str, object]] = [
+        {"device_id": 1, "name": "A", "state": "manual", "label": "人工录入",
+         "stale_sec": None, "last_error": None},
+    ]
+    # 1) 兜底可达：键被删掉时，汇总与圆点都必须是后端 label，且都不许出现键名
+    dropped: dict[str, object] = jsunits.run_link(devices, lang="zh", drop_key="link_manual")
+    assert dropped["summary"] == "在线 0 · 人工录入 1", dropped
+    assert dropped["labels"] == ["人工录入"], dropped
+    assert "link_manual" not in str(dropped["summary"]), (
+        "汇总行露出了 i18n 键名——它没走 stateLabel()，而是裸调了 t()"
+    )
+    # 2) i18n 真的生效：只能用 en。zh 下"命中"与"回退"同值，验不出东西。
+    english: dict[str, object] = jsunits.run_link(devices, lang="en")
+    assert english["labels"] == ["Manual entry"], english
+    assert english["summary"] == "Online 0 · Manual entry 1", english
 
 
 def test_dashboard_has_no_external_resources() -> None:

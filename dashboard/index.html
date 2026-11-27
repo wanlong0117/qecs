@@ -1175,6 +1175,39 @@ function qualityTag(code) {
   return '<span class="qtag">' + esc(t("q_ok")) + "</span>";
 }
 /* 设备链路：断电的设备在这里变成「断线」，而不是让看板停在几小时前的读数上装没事。 */
+/* 一个设备状态的显示名 —— **唯一入口**，汇总行与圆点都只能走这里。
+ *
+ * 为什么必须是唯一入口：原先这两条渲染路径各写一遍，圆点有兜底
+ * （判 `translated === labelKey`），汇总行是裸 `t("link_manual")`。于是删掉一个
+ * `link_*` 键时，**同一屏上**汇总显示 `link_manual`、圆点显示 `人工录入`——
+ * 同一份数据两条路径，改一处漏另一处。这就是批次 3 单位口径（`unitsOf()` 之前
+ * 三份实现）那个病的原样复刻，方子也一样：只留一个入口，不要再补第二处兜底。
+ *
+ * 两个坑，都踩过：
+ *  1. `t()` 未命中时返回**键名本身**（真值），所以 `t(...) || backendLabel` 是死代码。
+ *     兜底只能判「是否未命中」（`translated !== key`），不能判真假。
+ *  2. 汇总行的用词比圆点短一档：`link_never_n`「未连通」vs `link_never`「从未连通」。
+ *     所以汇总先试 `_n`、再试原键，而不是硬编码"哪些 state 有 _n 变体"——
+ *     那种清单每加一个 state 就要改一次，改漏就静默失效（本文件另一处
+ *     `all_ok` 判据的注释里写过同一件事）。
+ *
+ * ⚠️ 验证 i18n 是否真的生效，**只能用 en**：`I18N.zh.link_manual` 与后端
+ * `link.py LABELS["manual"]` 的值完全相同（都是「人工录入」），所以在中文界面下
+ * "i18n 命中"和"回退到后端 label"长得一模一样。**用默认语言验，验的是巧合。**
+ * 反过来，验证"兜底可达"要在 zh 下把键删掉——那时两者才会分开。
+ */
+function stateLabel(stateName, backendLabel, short) {
+  const keys = short
+    ? ["link_" + stateName + "_n", "link_" + stateName]
+    : ["link_" + stateName];
+  for (const key of keys) {
+    const translated = t(key);
+    if (translated !== key) return translated;
+  }
+  // 两套键都没命中 → 退回后端权威值（`link.py` 的 LABELS，随 API 下发），
+  // 再不行才显示状态名本身（至少不是 `link_degraded` 这种键名）。
+  return backendLabel || stateName;
+}
 async function loadDeviceLink() {
   const list = $("linkList");
   if (!state.authed || !list) return;
@@ -1192,15 +1225,24 @@ async function loadDeviceLink() {
     const demo = count("demo");
     const disabled = count("disabled");
     const manual = count("manual");
+    /* 汇总行只需要一个 state 的名字，手上却只有计数、没有"某一台设备"。
+       后端 label 是随每台设备下发的（同一 state 的 label 相同），取第一台当代表即可；
+       一台都没有就给空串，`stateLabel()` 会退回 i18n 命中值或状态名。 */
+    const backendLabel = (stateName) => {
+      const sample = devices.find((item) => item.state === stateName);
+      return sample && sample.label ? sample.label : "";
+    };
     // 汇总必须把**每一个** state 都数进来。漏掉 disabled/manual 的后果不是「显示不清」，
     // 是统计口径丢了：50 台 protocol='manual' + 1 台在线会显示「全部在线」，
     // 而下面圆点里躺着 50 个灰点——两种信息互相打脸，用户只会认为汇总坏了。
-    const parts = [t("link_online") + " " + count("online")];
-    if (offline) parts.push(t("link_offline_n") + " " + offline);
-    if (never) parts.push(t("link_never_n") + " " + never);
-    if (disabled) parts.push(t("link_disabled") + " " + disabled);
-    if (manual) parts.push(t("link_manual") + " " + manual);
-    if (demo) parts.push(t("link_demo") + " " + demo);
+    // 显示名一律走 `stateLabel()`：汇总行与圆点**只许有这一个入口**（见函数注释）。
+    // 第三参 `true` = 汇总措辞（offline/never 在汇总里用短一档的词）。
+    const parts = [stateLabel("online", backendLabel("online"), true) + " " + count("online")];
+    if (offline) parts.push(stateLabel("offline", backendLabel("offline"), true) + " " + offline);
+    if (never) parts.push(stateLabel("never", backendLabel("never"), true) + " " + never);
+    if (disabled) parts.push(stateLabel("disabled", backendLabel("disabled"), true) + " " + disabled);
+    if (manual) parts.push(stateLabel("manual", backendLabel("manual"), true) + " " + manual);
+    if (demo) parts.push(stateLabel("demo", backendLabel("demo"), true) + " " + demo);
     // 「全部在线」的判据是 devices.length，不是「上面几个计数都为 0」——
     // 后者每加一个 state 就会悄悄失效一次，这次漏 disabled/manual 就是这么发生的。
     $("linkSummary").textContent = count("online") === devices.length
@@ -1208,12 +1250,8 @@ async function loadDeviceLink() {
     // 只有真的在采集的设备才谈「多久没数据」：演示/人工/停用的设备显示 stale 是噪音
     const timed = new Set(["online", "offline"]);
     list.innerHTML = devices.map((item) => {
-      // `t()` 永不返回假值（未命中时返回键名本身），所以 `t(...) || item.label` 是**死代码**：
-      // 缺一个 link_* 键时页面直接把 `link_manual` 这个键名显示给现场，而后端
-      // `link.py` 的 LABELS 里本来有权威中文。兜底要判「是否未命中」，不是判真假。
-      const labelKey = "link_" + item.state;
-      const translated = t(labelKey);
-      const label = translated === labelKey ? item.label : translated;
+      // 圆点与汇总行**同一个入口**——两处各写一遍就是批次 3 单位口径那个病的复刻。
+      const label = stateLabel(item.state, item.label);
       const stale = timed.has(item.state) && item.stale_sec !== null && item.stale_sec !== undefined
         ? " · " + Math.round(item.stale_sec / 60) + "m" : "";
       const title = item.last_error ? esc(item.last_error) : esc(label);

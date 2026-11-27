@@ -115,5 +115,27 @@ def run_refresh(html: pathlib.Path | None = None) -> dict[str, Any]:
     return _run(html or DEFAULT_HTML, ["--refresh"], "refresh")
 
 
+def run_link(
+    devices: list[dict[str, Any]],
+    lang: str = "zh",
+    drop_key: str | None = None,
+    html: pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """喂一组设备给真身 `loadDeviceLink()`，取汇总行文案与每个圆点的标签文本。
+
+    返回 `{"summary", "labels", "hintHidden", "lang"}`。
+
+    `drop_key` 模拟「i18n 少一个键」（`delete I18N[lang][key]`），是验兜底是否可达的
+    唯一办法；`lang` 用来把"i18n 命中"与"回退到后端 label"分开——**在 zh 下这两者
+    同值**（`I18N.zh.link_manual` 与 `link.py LABELS["manual"]` 都是「人工录入」），
+    所以要证明 i18n 真的生效必须用 `en`。
+    """
+    payload: str = json.dumps(devices, ensure_ascii=False, sort_keys=True)
+    args: list[str] = ["--link", payload, "--lang", lang]
+    if drop_key:
+        args += ["--drop", drop_key]
+    return _run(html or DEFAULT_HTML, args, f"link:{payload}:{lang}:{drop_key or ''}")
+
+
 def clear_cache() -> None:
     _CACHE.clear()
