@@ -703,8 +703,15 @@ def test_uvicorn_takeover_flag_follows_file_mode(clean_logging, tmp_path, monkey
         if log_access:
             assert_taken_over(("uvicorn.access",), handler)
         else:
-            assert logging.getLogger("uvicorn.access").handlers == [], (
+            access = logging.getLogger("uvicorn.access")
+            assert access.handlers == [], (
                 "access 开关关闭时不该接管 uvicorn.access（秒级轮询会刷满日志文件）"
+            )
+            # 只把 handler 摘掉还不够：`uvicorn.access` 的父 logger `uvicorn` **挂着**我们
+            # 的文件 handler，propagate 若仍为 True，record 会绕上去照样落盘、开关形同虚设。
+            # 这一步才是让 EMS_LOG_ACCESS 真正生效的一环，必须单独钉住。
+            assert access.propagate is False, (
+                "access 关闭时必须切断 propagate，否则 record 经父 logger uvicorn 绕回文件"
             )
 
     # ---- stdout 模式：不得接管，且不能残留上一次的 handler ----
