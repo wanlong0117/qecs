@@ -97,6 +97,37 @@ def _load(rule_id: int) -> dict[str, Any]:
     return dict(row)
 
 
+# 「配了但永远不命中」是本项目最难查的一类故障：界面一切正常、规则也确实建成了，
+# 只是现场从来没把任何点位标成 role=power。这里只提示、不阻断——因为点位可以在
+# 建规则之后再补，挡掉创建反而逼着现场先去改别的表。
+_POWER_ROLE_WARNING: str = (
+    "当前没有任何启用中的 role=power 点位，该规则不会命中："
+    "请先在「计量点」里把功率点关联到计量表并标记 role=power"
+)
+
+
+def _has_power_role_point() -> bool:
+    """是否存在「启用中、且被标成 role=power」的点位（与评估器的 SQL 口径一致）。
+
+    必须与 `_eval_power_anomaly` 完全对齐（JOIN meter_point role='power'
+    AND p.is_enabled=1）：口径差一点，提示就会在「其实能命中」时跳出来，
+    现场下次就不信这个提示了。
+    """
+    row = db.query_one(
+        "SELECT COUNT(*) AS c FROM point p "
+        "JOIN meter_point mp ON mp.point_id=p.id AND mp.role='power' "
+        "WHERE p.is_enabled=1"
+    )
+    return int((dict(row).get("c") if row is not None else 0) or 0) > 0
+
+
+def _attach_warning(item: dict[str, Any]) -> dict[str, Any]:
+    """给保存后的规则补一个 `warning`（没有就整个字段不出现，前端按「有没有」判断）。"""
+    if str(item.get("rule_type") or "") == "power_anomaly" and not _has_power_role_point():
+        item["warning"] = _POWER_ROLE_WARNING
+    return item
+
+
 def _audit(action: str, rule: dict[str, Any]) -> None:
     """审计：规则变更必须留痕（「昨天谁把断线告警关了」是真实场景）。"""
     db.log_event(
@@ -139,7 +170,7 @@ def create_rule(body: AlertRuleIn) -> Any:
         # 「新建后直接渲染」和「列表刷新」写两套取值逻辑。
         created: dict[str, Any] = _decorate(_load(int(cursor)))
         _audit("新增", created)
-        return created
+        return _attach_warning(created)
 
     return _run(action)
 
@@ -171,7 +202,9 @@ def update_rule(rule_id: int, body: AlertRuleIn) -> Any:
                 )
         updated: dict[str, Any] = _decorate(_load(int(rule_id)))
         _audit("更新", updated)
-        return updated
+        # 更新也要提示：现场完全可能先把规则建好、过两天才去配 role=power 点位；
+        # 只在创建时提示，这条规则从此就没人再提醒了。
+        return _attach_warning(updated)
 
     return _run(action)
 
@@ -238,6 +271,14 @@ def list_state() -> Any:
             "firing": sum(1 for item in items if item.get("state") == STATE_FIRING),
             "resolved": sum(1 for item in items if item.get("state") == STATE_RESOLVED),
             "channel": alert_engine.notifier.snapshot(),
+            # 引擎健康度：看板批次 4 靠它显示「告警引擎还活着吗」。
+            # `last_evaluated_at` 是时间戳不是次数；`queued` 长期等于队列上限说明
+            # 通道发不出去（此时 dropped 也会涨）。
+            "engine": {
+                "last_evaluated_at": alert_engine.last_evaluated_at,
+                "queued": alert_engine.queue.qsize(),
+                "dropped": alert_engine.dropped,
+            },
         }
 
     return _run(action)

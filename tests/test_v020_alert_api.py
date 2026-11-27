@@ -23,7 +23,7 @@ import pytest
 import db
 import main
 from alert import AlertEngine, alert_engine
-from helpers import create_device, create_meter, create_node, create_point, run
+from helpers import create_device, create_meter, create_node, create_point, link_point, run
 
 PASSWORD = "ems2026"
 
@@ -236,6 +236,60 @@ def test_state_endpoint_returns_only_firing_and_resolved(ready_db):
             assert states == {"firing"}
             assert body["firing"] == 1 and body["resolved"] == 0
             assert body["channel"]["configured"] is False, "默认没配 webhook，前端据此提示"
+
+    run(scenario())
+
+
+def test_state_endpoint_exposes_engine_health(ready_db):
+    """`engine` 块：看板要能区分「没告警」和「引擎死了」。
+
+    `last_evaluated_at` 是**时间戳**——旧字段名 `evaluated` 让人以为是次数，
+    改名就是为了这一眼不留歧义。
+    """
+    async def scenario() -> None:
+        async with _client() as client:
+            await _login(client)
+            body = (await client.get("/api/alert/state")).json()["data"]
+            engine: dict[str, Any] = body["engine"]
+            assert set(engine) == {"last_evaluated_at", "queued", "dropped"}
+            assert engine["last_evaluated_at"] == alert_engine.last_evaluated_at
+            assert isinstance(engine["queued"], int) and engine["queued"] >= 0
+
+    run(scenario())
+
+
+def test_power_anomaly_warns_when_no_power_role_point_exists(ready_db):
+    """没有 `role=power` 点位时建 `power_anomaly` 规则要提示「不会命中」。
+
+    这类「建成功了、界面上一切正常、就是永远不报警」的问题最难查，
+    所以不阻断创建（点位可以后补），但必须当场说一句。
+    """
+    async def scenario() -> None:
+        async with _client() as client:
+            await _login(client)
+            created = await _create_rule(client, rule_type="power_anomaly", name="功率越界")
+            assert "warning" in created, created
+            assert "role=power" in created["warning"]
+
+            # 补上一个 role=power 的点位后，再更新这条规则就不该再提示
+            node_id: int = create_node("1#节点")
+            device_id: int = create_device(name="1#电表")
+            meter_id: int = create_meter(node_id, name="1#表")
+            point_id: int = create_point(
+                device_id, name="总有功功率", unit="kW", point_role="power"
+            )
+            link_point(meter_id, point_id, role="power")
+            updated = (
+                await client.put(
+                    f"/api/alert/rules/{created['id']}",
+                    json={"rule_type": "power_anomaly", "name": "功率越界"},
+                )
+            ).json()["data"]
+            assert "warning" not in updated, updated
+
+            # 这条提示只对 power_anomaly 成立：别的规则类型不能跟着挂上
+            settle = await _create_rule(client, rule_type="settle_missing", name="日结缺失")
+            assert "warning" not in settle, settle
 
     run(scenario())
 

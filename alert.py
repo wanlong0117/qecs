@@ -98,6 +98,20 @@ CODE_UNCONFIGURED: str = "ALERT_CHANNEL_UNCONFIGURED"
 CODE_QUEUE_DROP: str = "ALERT_QUEUE_DROP"
 CODE_EVAL_FAIL: str = "ALERT_EVAL_FAIL"
 
+# 一次投递的三种结局（`Notifier.last_result`）。`_send_loop` 据此决定
+# `alert_state.notify_fail_count` 怎么变：
+#
+#   sent    → 归 0（通道恢复过，历史失败数不该继续挂在看板上）
+#   failed  → +1（重试耗尽，或配置错误不可重试——这是「这条通知没发出去」）
+#   skipped → 不动（没配 webhook / 熔断期间：那是「通道现在不发」，按条累加只会
+#             把看板上的数字变成噪声，一条断网期间全厂告警都 +1，看不出是哪台的问题）
+#
+# 为什么不把三种结局塞进 `deliver()` 的返回值：`deliver` 的 bool 语义（「发出去了吗」）
+# 已经被 API 与用例按 `is True` / `is False` 断言，加第三个状态会把每条断言变成歧义。
+RESULT_SENT: str = "sent"
+RESULT_FAILED: str = "failed"
+RESULT_SKIPPED: str = "skipped"
+
 
 # ---------------------------------------------------------------------------
 # 数据模型
@@ -345,6 +359,9 @@ class Notifier:
         # 最近一次发送失败的原始描述：`POST /api/alert/test` 要把它回给现场，
         # 否则「测试失败」只有一个 bool，人只能去翻 event_log。
         self.last_error: str = ""
+        # 最近一次 `deliver()` 的结局（sent / failed / skipped）。只由 `_send_loop` 读，
+        # 且读的时刻紧挨着 `await deliver()`、中间不 await，所以不存在交叉写入。
+        self.last_result: str = RESULT_SKIPPED
 
     @property
     def configured(self) -> bool:
@@ -364,6 +381,7 @@ class Notifier:
             "sent_count": self.sent_count,
             "fail_count": self.fail_count,
             "skipped_count": self.skipped_count,
+            "last_result": self.last_result,
         }
 
     def _masked_url(self) -> str:
@@ -378,10 +396,15 @@ class Notifier:
         return time.monotonic() < self.open_until
 
     async def deliver(self, message: AlertMessage) -> bool:
-        """发送一条消息；失败按退避重试，达到上限则熔断。返回是否真的发出去了。"""
+        """发送一条消息；失败按退避重试，达到上限则熔断。返回是否真的发出去了。
+
+        三种结局写进 `last_result`（见 `RESULT_*` 的说明）：调用方据此区分
+        「没发出去」与「压根没打算发」，避免把熔断期的跳过记成通知失败。
+        """
         if not self.configured:
             # 未配置通道：不重试、不熔断、不发网络请求。
             # 用折叠日志而不是每条一条，否则「一天 8 万次评估 × 每条规则」会把审计刷爆。
+            self.last_result = RESULT_SKIPPED
             self.skipped_count += 1
             db.log_event_throttled(
                 "warn", "api", CODE_UNCONFIGURED,
@@ -390,6 +413,7 @@ class Notifier:
             return False
         if self._circuit_open():
             # 熔断期间直接丢弃：补发会打空队列、挤掉当下的真实告警
+            self.last_result = RESULT_SKIPPED
             self.skipped_count += 1
             return False
 
@@ -401,18 +425,23 @@ class Notifier:
                 self.fail_streak = 0
                 self.sent_count += 1
                 self.last_error = ""
+                self.last_result = RESULT_SENT
                 return True
             if not retryable:
                 break  # 配置错误：重试无意义，直接走失败收尾
             if attempt < self.retry_max:
+                # 第 3 次尝试之后不再退避（没有第 4 次调用可等）：3 次尝试 = 2 段退避
                 await asyncio.sleep(self.retry_base_sec * (2 ** (attempt - 1)))
 
         self.fail_streak += 1
         self.fail_count += 1
+        self.last_result = RESULT_FAILED
         self.last_error = error or "未知原因"
         db.log_event(
+            # 「共尝试」而不是「已重试」：retry_max 是**调用次数**，写成「重试 3 次」
+            # 会让现场按 4 次调用估关停窗口
             "error", "api", CODE_SEND_FAIL,
-            f"告警推送失败（已重试 {self.retry_max} 次）：{error or '未知原因'}",
+            f"告警推送失败（共尝试 {self.retry_max} 次）：{error or '未知原因'}",
             message.rule_id,
         )
         if self.fail_streak >= self.circuit_fails:
@@ -456,7 +485,9 @@ class AlertEngine:
         self._queue_max: int = int(queue_max if queue_max is not None else _settings.ALERT_QUEUE_MAX)
         self.queue: asyncio.Queue[AlertMessage] = asyncio.Queue(maxsize=self._queue_max)
         self.dropped: int = 0
-        self.evaluated: int = 0
+        # 最近一次评估完成的**时间戳**（不是次数）：看板显示「引擎还活着吗」用得上，
+        # 所以名字必须说清它是时间，否则下一个人会以为它是计数器。
+        self.last_evaluated_at: int = 0
         self._tasks: list[asyncio.Task[None]] = []
         # 引擎是模块级单例，但事件循环可能换（测试里每个 TestClient 一个 loop、
         # uvicorn reload 也是）。记下建任务时的 loop，换 loop 时必须重建队列：
@@ -501,7 +532,7 @@ class AlertEngine:
             try:
                 now: int = int(time.time())
                 messages: list[AlertMessage] = await asyncio.to_thread(self._evaluate_all, now)
-                self.evaluated = now
+                self.last_evaluated_at = now
                 for message in messages:
                     self._enqueue(message)
             except asyncio.CancelledError:
@@ -517,6 +548,7 @@ class AlertEngine:
                 message: AlertMessage = await self.queue.get()
                 try:
                     sent: bool = await self.notifier.deliver(message)
+                    self._record_notify_result(message, sent)
                     if sent:
                         self._audit_sent(message)
                 finally:
@@ -527,6 +559,33 @@ class AlertEngine:
                 db.log_event_throttled(
                     "error", "api", CODE_SEND_FAIL, f"告警发送协程异常: {exc}"
                 )
+
+    def _record_notify_result(self, message: AlertMessage, sent: bool) -> None:
+        """把这次投递的结局写回 `alert_state.notify_fail_count`。
+
+        这一列从批次 2 落地起就在 INSERT 时写 0、**此后没人更新**，于是永远显示 0——
+        看板批次 4 要拿它显示「这条告警的通知失败过几次」，恒 0 等于一个假绿灯。
+        语义按 `RESULT_*` 分三种（sent 归零 / failed +1 / skipped 不动），
+        判断依据取 `notifier.last_result`，而不是 `not sent`：熔断期与没配通道的
+        「没发出去」与「通道坏了」是两件事，混在一起会把数字变成噪声。
+
+        写库成本可忽略：只在真的要发一条通知时走到这里（抑制窗口内的复用不经过
+        发送循环），且成功分支带 `notify_fail_count>0` 条件，常态下 0 行受影响。
+        """
+        if sent:
+            db.execute(
+                "UPDATE alert_state SET notify_fail_count=0"
+                " WHERE rule_id=? AND target_key=? AND notify_fail_count>0",
+                (int(message.rule_id), message.target_key),
+            )
+            return
+        if self.notifier.last_result != RESULT_FAILED:
+            return  # 没配通道 / 熔断：不算这条通知的失败
+        db.execute(
+            "UPDATE alert_state SET notify_fail_count=notify_fail_count+1"
+            " WHERE rule_id=? AND target_key=?",
+            (int(message.rule_id), message.target_key),
+        )
 
     @staticmethod
     def _audit_sent(message: AlertMessage) -> None:
@@ -962,11 +1021,15 @@ class AlertEngine:
         return int(cursor)
 
     def reset_rule(self, rule_id: int) -> int:
-        """手动归零某规则的全部状态（现场处理完故障、不想等下一 tick 时用）。"""
+        """手动归零某规则的全部状态（现场处理完故障、不想等下一 tick 时用）。
+
+        `notify_fail_count` 一起归零：手动归零的语义就是「这一轮从头开始」，
+        留着上次的失败数会让看板一直挂着一条「通知失败过 N 次」的历史。
+        """
         cursor = db.execute(
             "UPDATE alert_state SET state='normal', first_fired_at=NULL, last_fired_at=NULL,"
             " last_notified_at=NULL, resolved_at=NULL, fire_count=0, suppressed_count=0,"
-            " updated_at=? WHERE rule_id=?",
+            " notify_fail_count=0, updated_at=? WHERE rule_id=?",
             (int(time.time()), int(rule_id)),
         )
         return int(cursor)
@@ -999,6 +1062,9 @@ __all__ = [
     "RULE_POWER_ANOMALY",
     "RULE_SETTLE_MISSING",
     "RULE_TYPE_LABELS",
+    "RESULT_FAILED",
+    "RESULT_SENT",
+    "RESULT_SKIPPED",
     "STATE_FIRING",
     "STATE_NORMAL",
     "STATE_RESOLVED",

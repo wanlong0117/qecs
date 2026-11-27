@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import ast
+import asyncio
 import pathlib
 import threading
 import time
@@ -25,6 +26,8 @@ import pytest
 
 import db
 from alert import (
+    RESULT_SENT,
+    RESULT_SKIPPED,
     AlertEngine,
     AlertMessage,
     DingtalkTemplate,
@@ -379,6 +382,104 @@ def test_timeout_is_swallowed_and_retried(isolated_db):
     message = AlertMessage(rule_id=1, rule_type="device_offline", target_key="device:1", title="t")
     assert run(notifier.deliver(message)) is False
     assert len(calls) == 2
+
+
+# ---------------------------------------------------------------------------
+# notify_fail_count（看板批次 4 要显示的那一列）
+# ---------------------------------------------------------------------------
+class _SwitchableOpener:
+    """可切换成功/失败的 opener（同一个 Notifier 上验证「失败累加 → 成功归零」）。"""
+
+    def __init__(self) -> None:
+        self.fail: bool = True
+        self.calls: int = 0
+
+    def __call__(self, request: Any, timeout: float | None = None) -> _FakeResponse:
+        self.calls += 1
+        if self.fail:
+            raise urllib.error.URLError("断网")
+        return _FakeResponse('{"errcode":0,"errmsg":"ok"}')
+
+
+def _drain_via_send_loop(engine: AlertEngine) -> None:
+    """同步包装：单独一轮就新开一个事件循环（本文件只在需要时用它）。"""
+    run(_flush(engine))
+
+
+async def _flush(engine: AlertEngine) -> None:
+    """真的跑一次 `_send_loop` 把队列清空。
+
+    为什么不直接调 `_record_notify_result`：那样测的是「函数本身对不对」，测不到
+    「发送循环里到底有没有调它」——而这一列此前的毛病恰恰是「定义了但没人写」。
+
+    必须与 `evaluate_once` 在**同一个**事件循环里：`queue` 内部的 `_finished` 事件
+    绑定首个 await 它的 loop，跨 `asyncio.run` 复用就报
+    「bound to a different event loop」（这个坑在引擎本体上也踩过一次）。
+    """
+    task = asyncio.create_task(engine._send_loop())
+    try:
+        await asyncio.wait_for(engine.queue.join(), timeout=10)
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+def test_notify_fail_count_increments_on_failure_and_resets_on_success(isolated_db):
+    """通知失败 +1、成功归 0——这一列原来只在 INSERT 时写 0，永远显示 0（假绿灯）。"""
+    now: int = int(time.time())
+    device_id: int = create_device()
+    _silence_device(device_id, now)
+    rule_id: int = _create_rule(device_id=device_id, suppress_sec=60)
+
+    opener = _SwitchableOpener()
+    notifier = _notifier(opener=opener, retry_max=1)
+    engine = _engine(notifier)
+
+    async def scenario() -> None:
+        # 第 1 轮：通道断网 → 这条通知最终失败 → +1
+        for message in engine.evaluate_once(now):
+            engine._enqueue(message)
+        await _flush(engine)
+        assert _state(rule_id, f"device:{device_id}")["notify_fail_count"] == 1
+
+        # 第 2 轮（过了抑制窗口，故障还在）：还是失败 → 2
+        for message in engine.evaluate_once(now + 120):
+            engine._enqueue(message)
+        await _flush(engine)
+        assert _state(rule_id, f"device:{device_id}")["notify_fail_count"] == 2
+
+        # 第 3 轮：通道恢复，这条发出去了 → 归 0（历史失败数不该永远挂着）
+        opener.fail = False
+        for message in engine.evaluate_once(now + 240):
+            engine._enqueue(message)
+        await _flush(engine)
+        assert _state(rule_id, f"device:{device_id}")["notify_fail_count"] == 0
+        assert notifier.last_result == RESULT_SENT
+
+    run(scenario())
+
+
+def test_notify_fail_count_ignores_skips(isolated_db):
+    """没配通道 / 熔断期间的「没发出去」不是这条通知的失败，不能累加。"""
+    now: int = int(time.time())
+    device_id: int = create_device()
+    _silence_device(device_id, now)
+    rule_id: int = _create_rule(device_id=device_id)
+
+    engine = _engine(_notifier(url=""))  # 未配置 webhook
+
+    async def scenario() -> None:
+        for message in engine.evaluate_once(now):
+            engine._enqueue(message)
+        await _flush(engine)
+
+    run(scenario())
+
+    state = _state(rule_id, f"device:{device_id}")
+    assert state["state"] == "firing", "状态照写（设计承诺：只评估不推送）"
+    assert state["notify_fail_count"] == 0, "未配置通道不是「这条通知失败」"
+    assert engine.notifier.last_result == RESULT_SKIPPED
+    assert engine.notifier.fail_count == 0
 
 
 # ---------------------------------------------------------------------------

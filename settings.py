@@ -188,7 +188,12 @@ TOKEN_LABEL_MAX_LEN: int = 64        # label 长度上限
 # 通道凭据一律走环境变量、**不进库**：webhook URL 里带 `key=` / `access_token=`，
 # 属于部署级凭据，和 energy.db 一起进备份就会被整个拷走（见架构文档 §2.1 的取舍）。
 # 单个实例只推一个群，够用且不引入 alert_channel 表。
-ALERT_ENABLED: bool = os.environ.get("EMS_ALERT_ENABLED", "") not in ("", "0", "false")
+#
+# **没有 `EMS_ALERT_ENABLED` 这个开关**：唯一开关就是 `ALERT_WEBHOOK` 是否为空。
+# 曾经有过一个 `ALERT_ENABLED` 常量，但没有任何代码读它——现场设
+# `EMS_ALERT_ENABLED=0` 完全没用（告警照样评估、只是没 webhook 所以不推送），
+# 是典型的静默 no-op 配置，已删除。也别把它接成「引擎不启动」：那会变成
+# 「规则建了却不评估」的新静默坑，而这类问题界面上一眼看不出。
 ALERT_WEBHOOK: str = (os.environ.get("EMS_ALERT_WEBHOOK", "") or "").strip()
 # wecom（企业微信，URL 自带 key=）| dingtalk（钉钉，多数现场开了加签）
 ALERT_CHANNEL: str = (os.environ.get("EMS_ALERT_CHANNEL", "") or "wecom").strip().lower()
@@ -197,8 +202,10 @@ ALERT_SECRET: str = (os.environ.get("EMS_ALERT_SECRET", "") or "").strip()
 ALERT_TICK_SEC: int = max(5, _env_int("EMS_ALERT_TICK_SEC", 30))
 # 有界队列：200 条足够覆盖一次「全厂断线」的突发，再大只会推迟真实告警的发送。
 ALERT_QUEUE_MAX: int = max(1, _env_int("EMS_ALERT_QUEUE_MAX", 200))
-# 每条消息最多试 3 次（1s→2s→4s）。无上限重试 + 有界队列 = 毒丸消息把队列堵死，
-# 比丢一条消息糟得多：后面的真实告警全被挡住。
+# 每条消息最多**尝试** 3 次（不是「重试 3 次」＝4 次调用）：3 次调用之间只有 2 段退避
+# （1s、2s），最坏共等 3 秒。现场按这个值估通道阻塞时长时注意口径——
+# 设成 5 是「试 5 次」= 4 段退避 = 1+2+4+8 = 15 秒，不是按「5 次重试」算的 31 秒。
+# 无上限重试 + 有界队列 = 毒丸消息把队列堵死，比丢一条消息糟得多：后面的真实告警全被挡住。
 ALERT_RETRY_MAX: int = max(1, _env_int("EMS_ALERT_RETRY_MAX", 3))
 ALERT_RETRY_BASE_SEC: float = max(0.1, _env_float("EMS_ALERT_RETRY_BASE_SEC", 1.0))
 # 熔断：连续 5 条失败 → 静默 300s。期间不排队、不补发（补发会瞬间打空队列、挤掉当下
