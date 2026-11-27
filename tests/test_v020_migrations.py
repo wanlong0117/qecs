@@ -86,7 +86,13 @@ def test_apply_migrations_is_idempotent(isolated_db):
 
 
 def test_v10_database_upgrades_and_keeps_existing_data(isolated_db):
-    """v10 旧库 -> v11：只新增 4 张表，既有 13 张表的数据一行不少。"""
+    """v10 旧库 -> v11：只新增 4 张表，既有 13 张表的数据一行不少。
+
+    ⚠️ 本用例是「先建 v11 再 DROP 退化」，既有 13 张表仍出自**当前** schema.sql，
+    所以 **v2~v10 那条迁移链根本没有跑**，抓不到 v7 AUTOINCREMENT 重建丢列这类问题。
+    真正覆盖整条链的是 `tests/test_v020_batch1_qa.py`（用 git 历史里的 schema.sql
+    建真旧库，断言 applied=11、逐表行数与抽样值一致）——那边是守卫，这边是快检。
+    """
     device_id: int = create_device()
     point_id: int = create_point(device_id)
     add_reading(point_id, 1767225600, 100.0)
