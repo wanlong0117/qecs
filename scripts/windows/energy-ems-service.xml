@@ -31,8 +31,12 @@
     日志单一真源（约定 D）：应用自己写 %BASE%\logs\ems-YYYYMMDD.log（按天 + 单文件
     10MB 上限 + 保留 14 份，见 logging_config.DailySizeRotatingFileHandler），
     WinSW **不再重定向 stdout**——否则同一份日志会落两遍，排障时无法判断哪份完整。
-    应用内的 Python 层异常仍由 logging 落到上面那个文件；解释器级崩溃（段错误、
-    DLL 缺失、启动失败、退出码）由 WinSW 写入 Windows 事件日志：
+    落盘模式下应用会一并接管 uvicorn 的 logger，所以**这些文字都在 ems-*.log 里**：
+      · 业务事件（单行 JSON，含 event_log 同款 code）
+      · HTTP access log（谁在几点调了哪个接口、返回 401/405）
+      · Python 层异常栈与「Application startup failed」的 traceback
+    只有解释器级崩溃（段错误、DLL 缺失）与退出码不在应用手里，由 WinSW 写 Windows
+    事件日志：
         Get-WinEvent -ProviderName energy-ems -MaxEvents 50
     logpath 在 mode="none" 下被忽略，保留无害。
     TODO(批次 5)：README_DEPLOY.md 与 install-service.bat 的 E06 文案里仍写着

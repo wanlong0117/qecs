@@ -79,17 +79,32 @@ def test_winsw_config_contract():
     assert int(root.findtext("stoptimeout").split()[0]) > 10
 
 
-def test_service_mode_logs_are_still_retrievable():
-    """「日志必须可查」的语义断言：改由应用侧 handler 负责，不能两边都不落盘。
+def test_service_mode_logs_are_still_retrievable(tmp_path):
+    """「日志必须可查」的语义断言：改由应用侧 handler 负责，两边不能都不落盘。
+
+    这里验的是**服务端契约的两端对齐**，不是同义反复：
+      1. XML 注入的变量名必须就是 settings.py 真正读的那个（写错名字 = 日志静默消失）；
+      2. 应用侧文件名真的按 `ems-YYYYMMDD.log` 落（真的建一个 handler 看产物）。
 
     TODO(批次 5)：README_DEPLOY.md 与 install-service.bat 里仍写着 service-*.log，
     统一收口到 ems-*.log 留给批次 5（避免同批既改脚本又改文档）。
     """
-    from logging_config import DailySizeRotatingFileHandler
+    import logging_config
 
-    assert DailySizeRotatingFileHandler.__name__ == "DailySizeRotatingFileHandler"
-    src = (SRC_ROOT / "logging_config.py").read_text(encoding="utf-8")
-    assert "ems-{day}" in src, "应用侧日志文件名必须是 ems-YYYYMMDD.log（部署文档将以此收口）"
+    root = ET.parse(WIN_DIR / "energy-ems-service.xml").getroot()
+    env_name = root.find("env").get("name") if root.find("env") is not None else ""
+    assert env_name, "服务配置必须注入日志开关的环境变量"
+    settings_src = (SRC_ROOT / "settings.py").read_text(encoding="utf-8")
+    assert f'"{env_name}"' in settings_src, (
+        f"XML 注入的是 {env_name}，但 settings.py 不读这个变量名——服务模式下日志会静默丢失"
+    )
+
+    handler = logging_config.DailySizeRotatingFileHandler(tmp_path, max_bytes=1024 * 1024, keep=1)
+    try:
+        name = Path(handler.baseFilename).name
+        assert name == f"ems-{handler.current_day}.log", f"应用侧日志文件名不符合部署文档口径：{name}"
+    finally:
+        handler.close()
 
 
 def test_install_service_bat_uses_matching_winsw_names():

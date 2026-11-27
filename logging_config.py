@@ -27,9 +27,16 @@ import settings as _settings
 
 _RESERVED: set[str] = set(logging.LogRecord("", 0, "", 0, "", (), None).__dict__)
 _EXTRA_KEYS: tuple[str, ...] = ("event", "code", "device_id", "point_id", "meter_id", "day_start")
+# 已知的噪声字段：uvicorn 会给每条记录附一份带 ANSI 转义的颜色版 message，
+# 落进 JSON 就是 "\u001b[36m...\u001b[0m"，不影响语义但污染 grep 结果，直接丢掉。
+_DROP_KEYS: frozenset[str] = frozenset({"color_message"})
 _CONFIGURED: bool = False
 # 文件日志初始化失败的原因（"OSError: ..."）；空串表示当前没有回落
 _FALLBACK_REASON: str = ""
+# 是否已接管 uvicorn 的 logger（决定 main.py 要不要给 uvicorn.run 传 log_config=None）
+_UVICORN_TAKEOVER: bool = False
+# uvicorn 的三个 logger：error 不挂 handler、靠 propagate 到 uvicorn，所以三个都要设
+_UVICORN_LOGGERS: tuple[str, ...] = ("uvicorn", "uvicorn.error", "uvicorn.access")
 
 # 日志文件名：ems-YYYYMMDD.log（当天第 1 份）、ems-YYYYMMDD.N.log（同一天的第 N+1 份）
 _FILE_RE: re.Pattern[str] = re.compile(r"^ems-(\d{8})(?:\.(\d+))?\.log$")
@@ -60,8 +67,9 @@ class JsonFormatter(logging.Formatter):
         if record.exc_info:
             payload["exc"] = self.formatException(record.exc_info)
         for key, value in record.__dict__.items():
-            if key not in _RESERVED and key not in _EXTRA_KEYS:
-                payload.setdefault(key, value if isinstance(value, (str, int, float, bool, type(None))) else str(value))
+            if key in _RESERVED or key in _EXTRA_KEYS or key in _DROP_KEYS:
+                continue
+            payload.setdefault(key, value if isinstance(value, (str, int, float, bool, type(None))) else str(value))
         return json.dumps(payload, ensure_ascii=False)
 
 
@@ -252,6 +260,33 @@ def _build_handler(
     return handler, ""
 
 
+def _take_over_uvicorn(handler: logging.Handler, level: int) -> None:
+    """把 uvicorn 自己的三个 logger 接到同一个 handler 上。
+
+    为什么必须接管：`setup_logging()` 只管 `ems` logger，`uvicorn` / `uvicorn.error` /
+    `uvicorn.access` 仍走 uvicorn 自带的 stdout/stderr handler。而服务模式下 XML 已经
+    `<log mode="none"/>`（不再重定向 stdout），那些输出**没有任何人落盘**：
+    · HTTP access log 全丢——「谁在几点用错 Token 调了哪个接口」事后查不到；
+    · 更要命的是 `Application startup failed` 的 traceback 文本也丢。WinSW 的 Windows
+      事件日志只兜住退出码与解释器级崩溃，Python 层的异常文本它拿不到。
+    这三点叠起来会让「服务起不来、日志里什么都没有」成为最难排查的一类现场问题。
+
+    两个必须一起做的动作（少一个就等于没接管）：
+    1. `handlers = [handler]` + `propagate = False`；
+    2. `setLevel(level)`——uvicorn 跳过 dictConfig 后没人给这些 logger 设级别，
+       有效级别会从 root 继承到 WARNING，INFO 的启动行与 access log 会被静默丢掉
+       （实测：只换 handler 不设级别，日志文件里一条 uvicorn 行都不会有）。
+
+    同一个 handler 对象挂到多个 logger 上是安全的（Handler 自带锁）；这几条 logger
+    互不嵌套，不会出现同一 record 被写两遍。
+    """
+    for name in _UVICORN_LOGGERS:
+        third = logging.getLogger(name)
+        third.handlers = [handler]
+        third.setLevel(level)
+        third.propagate = False
+
+
 def setup_logging(
     level: int = logging.INFO,
     stream: object | None = None,
@@ -267,7 +302,7 @@ def setup_logging(
             避免 monkeypatch 模块常量）。
         log_dir: 日志目录；缺省 `settings.LOG_DIR`。
     """
-    global _CONFIGURED, _FALLBACK_REASON
+    global _CONFIGURED, _FALLBACK_REASON, _UVICORN_TAKEOVER
     logger = logging.getLogger("ems")
     want_file: bool = bool(_settings.LOG_TO_FILE) if to_file is None else bool(to_file)
     if _CONFIGURED:
@@ -279,7 +314,19 @@ def setup_logging(
     logger.handlers = [handler]
     logger.setLevel(level)
     logger.propagate = False
+    # 只在「要落文件」时接管 uvicorn：默认（未落盘）仍留给 uvicorn 自己的配置，
+    # 开发者在控制台看到的格式与 v0.1.10 完全一致。
+    # 注意：一旦接管，main.py 必须给 uvicorn.run 传 log_config=None——uvicorn 启动时
+    # 会执行 dictConfig，用它自己的 handler 覆盖这里的接管（实测确认），接管等于白做。
+    _UVICORN_TAKEOVER = want_file
+    if want_file:
+        _take_over_uvicorn(handler, level)
     _CONFIGURED = True
+
+
+def uvicorn_log_takeover() -> bool:
+    """是否已接管 uvicorn 的 logger（决定 uvicorn.run 的 log_config 传什么）。"""
+    return _UVICORN_TAKEOVER
 
 
 def log_file_fallback_reason() -> str:
@@ -313,4 +360,5 @@ __all__ = [
     "log_file_active",
     "log_file_fallback_reason",
     "setup_logging",
+    "uvicorn_log_takeover",
 ]

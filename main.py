@@ -22,6 +22,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from uvicorn.config import LOGGING_CONFIG
 
 import auth
 import db
@@ -40,6 +41,7 @@ from logging_config import (
     log_file_active,
     log_file_fallback_reason,
     setup_logging,
+    uvicorn_log_takeover,
 )
 from settings import (
     APP_VERSION,
@@ -248,4 +250,16 @@ if __name__ == "__main__":
     # 直接抛 "Could not import module \"main\"" 并以退出码 3 结束——源码运行正常、
     # 打包后必挂，v0.1.7 及之前的 Windows 包全部踩了这个坑。
     # workers=1 时传对象是 uvicorn 官方支持的用法（workers>1 或 reload 才必须传字符串）。
-    uvicorn.run(app, host=HTTP_HOST, port=HTTP_PORT, workers=1)
+    #
+    # log_config：落文件模式下必须传 None。uvicorn 启动时会执行 dictConfig，用它自己的
+    # stdout/stderr handler 覆盖 setup_logging() 的接管（实测确认），而 WinSW 已经是
+    # <log mode="none"/>、stdout 无人落盘——结果就是 access log 与
+    # 「Application startup failed」的 traceback 全部消失。未接管时显式传默认值，
+    # 保证开发者控制台的输出格式与 v0.1.10 完全一致。
+    uvicorn.run(
+        app,
+        host=HTTP_HOST,
+        port=HTTP_PORT,
+        workers=1,
+        log_config=None if uvicorn_log_takeover() else LOGGING_CONFIG,
+    )

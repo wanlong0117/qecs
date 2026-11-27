@@ -3,12 +3,15 @@
 覆盖的关键契约：
   1. `LOG_TO_FILE=1` 只挂文件 handler，stdout **一个字都不写**（否则 WinSW 那份是重复的）；
   2. 目录不可写必须回落 stdout，且不能抛异常（日志不能把服务搞挂）；
-  3. 文件名按天 `ems-YYYYMMDD.log`，同日超限转 `.1.log`，保留份数按 (日期, 序号) 从旧到新删。
+  3. 文件名按天 `ems-YYYYMMDD.log`，同日超限转 `.1.log`，保留份数按 (日期, 序号) 从旧到新删；
+  4. 落盘模式必须**同时接管 uvicorn 自己的 logger**（access log 与启动失败 traceback
+     也只在那一份文件里），否则服务模式下这些文字谁都接不到。
 """
 from __future__ import annotations
 
 import json
 import logging
+import pathlib
 
 import pytest
 
@@ -19,14 +22,21 @@ from logging_config import DailySizeRotatingFileHandler
 
 @pytest.fixture
 def clean_logging():
-    """还原 `ems` logger 的 handler 与模块状态，避免用例之间互相污染。"""
+    """还原 `ems` 与 uvicorn 三条 logger 的 handler/级别，避免用例之间互相污染。"""
     logger = logging.getLogger("ems")
     saved_handlers = list(logger.handlers)
     saved_configured = logging_config._CONFIGURED
     saved_reason = logging_config._FALLBACK_REASON
+    saved_takeover = logging_config._UVICORN_TAKEOVER
+    saved_uvicorn = {
+        name: (list(logging.getLogger(name).handlers), logging.getLogger(name).level,
+               logging.getLogger(name).propagate)
+        for name in logging_config._UVICORN_LOGGERS
+    }
     logger.handlers = []
     logging_config._CONFIGURED = False
     logging_config._FALLBACK_REASON = ""
+    logging_config._UVICORN_TAKEOVER = False
     try:
         yield logger
     finally:
@@ -35,6 +45,12 @@ def clean_logging():
         logger.handlers = saved_handlers
         logging_config._CONFIGURED = saved_configured
         logging_config._FALLBACK_REASON = saved_reason
+        logging_config._UVICORN_TAKEOVER = saved_takeover
+        for name, (handlers, level, propagate) in saved_uvicorn.items():
+            third = logging.getLogger(name)
+            third.handlers = handlers
+            third.setLevel(level)
+            third.propagate = propagate
 
 
 def _record(message: str = "hello") -> logging.LogRecord:
@@ -277,3 +293,85 @@ def test_lifespan_is_silent_when_logging_to_stdout(clean_logging, isolated_db, m
     monkeypatch.setattr(main, "log_file_active", lambda: False)
     main._log_destination()
     assert db.query_one("SELECT * FROM event_log WHERE code='LOG_FILE_FALLBACK'") is None
+
+
+# ---------------------------------------------------------------------------
+# uvicorn 自己的日志：服务模式下 stdout 不再被 WinSW 重定向，必须一并接到文件 handler
+# ---------------------------------------------------------------------------
+def test_file_mode_takes_over_uvicorn_loggers(clean_logging, tmp_path, capsys):
+    """LOG_TO_FILE=1：uvicorn 三条 logger 都指向同一个文件 handler，且 stdout 无输出。
+
+    漏掉这一步的后果是 QA 实测出来的：access log 与「Application startup failed」的
+    traceback 全丢，而 WinSW 已经 mode=none、没人接 stdout。
+    """
+    logging_config.setup_logging(to_file=True, log_dir=tmp_path)
+    handler = clean_logging.handlers[0]
+    assert logging_config.uvicorn_log_takeover() is True
+
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        third = logging.getLogger(name)
+        assert third.handlers == [handler], f"{name} 没有接管到文件 handler"
+        assert third.propagate is False, f"{name} 会把同一条记录再往 root 送一遍"
+        assert third.level == logging.INFO, (
+            f"{name} 没有设级别时会从 root 继承 WARNING，INFO 的启动行与 access log 被静默丢弃"
+        )
+
+    logging.getLogger("uvicorn.access").info('127.0.0.1:9999 - "GET /api/daily HTTP/1.1" 401')
+    logging.getLogger("uvicorn.error").error("Application startup failed. Exiting.")
+    handler.flush()
+    assert capsys.readouterr().out == "", "落盘模式不得再写 stdout"
+
+    lines = [
+        json.loads(line)
+        for line in (tmp_path / f"ems-{handler.current_day}.log").read_text(encoding="utf-8").splitlines()
+    ]
+    messages = {item["logger"]: item["message"] for item in lines}
+    assert messages["uvicorn.access"] == '127.0.0.1:9999 - "GET /api/daily HTTP/1.1" 401'
+    assert messages["uvicorn.error"] == "Application startup failed. Exiting."
+    for item in lines:
+        assert isinstance(item["ts"], str) and "color_message" not in item
+
+
+def test_stdout_mode_keeps_uvicorn_native_handlers(clean_logging, tmp_path):
+    """LOG_TO_FILE=0：不接管 uvicorn，开发者控制台格式与 v0.1.10 一致。"""
+    logging_config.setup_logging(to_file=False, log_dir=tmp_path)
+    assert logging_config.uvicorn_log_takeover() is False
+    ems_handler = logging.getLogger("ems").handlers[0]
+    for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
+        assert ems_handler not in logging.getLogger(name).handlers, f"{name} 不该被接管"
+
+
+def test_color_message_is_dropped_from_json():
+    """uvicorn 附带的 ANSI 颜色版 message 不进 JSON（否则 grep 结果里全是转义序列）。"""
+    formatter = logging_config.JsonFormatter()
+    record = logging.LogRecord("uvicorn.error", logging.INFO, __file__, 1, "Started server process [1]", (), None)
+    record.color_message = "Started server process [\x1b[36m%d\x1b[0m]"
+    payload = json.loads(formatter.format(record))
+    assert "color_message" not in payload
+    assert payload["message"] == "Started server process [1]"
+
+
+def test_uvicorn_run_passes_log_config_none_when_taken_over():
+    """入口必须把 log_config 传成「接管时 None」——uvicorn 启动的 dictConfig 会覆盖接管。
+
+    这条是静态守卫：真实后果是「代码看起来接管了、运行时被 uvicorn 重置回 stdout」，
+    只有服务模式下才暴露，且表现是「日志里什么都没有」，极难联想。
+    """
+    import ast
+
+    source = (pathlib.Path(__file__).parent.parent / "main.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    calls = [
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "run"
+        and isinstance(node.func.value, ast.Name)
+        and node.func.value.id == "uvicorn"
+    ]
+    assert len(calls) == 1, "main.py 应当只有一处 uvicorn.run"
+    keywords = {keyword.arg: keyword.value for keyword in calls[0].keywords}
+    assert "log_config" in keywords, "必须显式传 log_config，否则落盘模式下接管会被 dictConfig 覆盖"
+    value = keywords["log_config"]
+    assert isinstance(value, ast.IfExp), "log_config 必须是条件表达式（接管 -> None）"
+    assert isinstance(value.body, ast.Constant) and value.body.value is None
