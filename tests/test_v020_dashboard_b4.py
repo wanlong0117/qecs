@@ -176,6 +176,23 @@ EXPECTED_BACKEND_STATES: frozenset[str] = frozenset(
     {"demo", "disabled", "manual", "never", "offline", "online"}
 )
 
+#: 汇总行里**用户实际看到的那几个字**（`short=true` 时 `stateLabel()` 先试
+#: `link_<state>_n`、没有再退 `link_<state>`）。
+#:
+#: **写死**是有意的：这条验的是文案契约，改文案时就该有人拍一下。
+#: 从 `link.LABELS` 或 `I18N` 派生看着"更不容易过时"，代价是**断言会跟着实现一起改**
+#: ——那是自证，不是验证。
+#:
+#: 五个值里只有 `never` 与 `LABELS` 不同：后端是「从未连通」，汇总行用的是短一档的
+#: `link_never_n`「未连通」。其余四个（断线/已停用/人工录入/演示数据）与 label 同值。
+SUMMARY_WORDING: dict[str, str] = {
+    "offline": "断线",
+    "never": "未连通",
+    "disabled": "已停用",
+    "manual": "人工录入",
+    "demo": "演示数据",
+}
+
 
 def _device(
     device_id: int, state: str, label: str, stale: int | None = None
@@ -209,7 +226,22 @@ def test_backend_state_set_is_pinned() -> None:
         f"后端状态集变了：多出 {sorted(set(link.LABELS) - EXPECTED_BACKEND_STATES)}，"
         f"少了 {sorted(EXPECTED_BACKEND_STATES - set(link.LABELS))}。"
         "请同步复核三处：① 中英 i18n 键 ② index.html 汇总行的 count + parts.push "
-        "③ 本文件的 EXPECTED_BACKEND_STATES。"
+        "③ 本文件的 EXPECTED_BACKEND_STATES ④ 本文件的 SUMMARY_WORDING。"
+    )
+    # 第二个同步点：`SUMMARY_WORDING` 是写死的文案表，它**不会**随后端自动跟。
+    # 刻意放在这里而不是塞进参数化的每条 case 里：塞进去的话，加第 7 个状态会红 6 条
+    # （5 条参数化各撞同一个缺口 + 这里），读者得从 6 条红里猜"有 5 条是同一个原因"。
+    # 一个缺口只报一次。
+    #
+    # 反过来说，因为参数化的枚举源是这张表（不是 `link.LABELS`），**新增状态不会自己
+    # 长出一个 case**——所以这一句不是"防落后的装饰"，它是写死表这个设计里
+    # "后端多了状态"的唯一探测手段。删了它，V8 那类缺口就彻底没人接了。
+    assert set(SUMMARY_WORDING) == set(link.LABELS) - {link.STATE_ONLINE}, (
+        f"SUMMARY_WORDING 与后端状态集不同步：多 "
+        f"{sorted(set(SUMMARY_WORDING) - (set(link.LABELS) - {link.STATE_ONLINE}))}，"
+        f"少 {sorted((set(link.LABELS) - {link.STATE_ONLINE}) - set(SUMMARY_WORDING))}。"
+        "请同步四处：① I18N.zh/en 的 link_<state> 键 ② 汇总行的 count + parts.push "
+        "③ EXPECTED_BACKEND_STATES ④ 本文件的 SUMMARY_WORDING（写用户看到的字）"
     )
 
 
@@ -273,6 +305,68 @@ def test_summary_all_online_still_uses_the_short_form() -> None:
     assert jsunits.run_link(devices)["summary"] == "全部在线"
 
 
+def test_disabled_also_counted() -> None:
+    """`disabled` 的**计数**要准：3 台已停用 + 1 台在线 → 末段是「已停用 3」。
+
+    与 `test_summary_text_names_each_state_correctly[disabled]` 是**互不重叠**的两条
+    （实测过两个方向，各自只红一条）：
+      · 把 state 名抄成 `"demo"` → 只有 `[disabled]` 红，本条**绿**（数字还是 3）；
+      · 把计数写成 `count("online")` → 只有本条红，`[disabled]` **绿**（文案还是「已停用」）。
+
+    所以这里**只断言数字那一段**，不重复断言文案：两条同红的话，其中一条就是噪声
+    ——「一个缺口报两次」会让读者从两条红里去猜是不是两件事。
+    """
+    devices: list[dict[str, object]] = [
+        _device(10 + index, "disabled", "已停用") for index in range(1, 4)
+    ]
+    devices.append(_device(1, link.STATE_ONLINE, "在线", stale=5))
+    observed: dict[str, object] = jsunits.run_link(devices)
+    last_segment: str = str(observed["summary"]).rsplit(" · ", 1)[-1]
+    assert last_segment.endswith(" 3"), (
+        f"disabled 的计数不对（应为 3）：{observed}"
+    )
+
+
+@pytest.mark.parametrize("state", sorted(SUMMARY_WORDING))
+def test_summary_text_names_each_state_correctly(state: str) -> None:
+    """汇总行的**文案**逐状态钉死：`stateLabel("<state>", …)` 抄错一个 state 必须红。
+
+    这条是为了一个实测出来的真空洞：把
+    `if (disabled) parts.push(stateLabel("disabled", …))` 里的 `"disabled"` 抄成
+    `"demo"`，渲染变成 `在线 1 · 演示数据 1`——**停用的设备被写成演示数据，用户看得见**，
+    而当时的 28 条守卫**一条都不红**：
+      · tripwire 只管状态集变没变，不管标签键；
+      · `test_every_backend_state_reaches_the_summary` 只数分隔符个数；
+      · i18n 那条只管键在不在。
+
+    成因是结构性的：汇总行有 5 处**并列的 state 字面量**，而能验文案的只有一条、
+    只盖 `manual` 一个。5 个非在线 state，文案层原来只覆盖了 1 个。
+
+    期望值取自 `SUMMARY_WORDING`（写死的文案契约），**不取自 `link.LABELS` 或 `I18N`**
+    ——派生会让断言跟着实现一起改。
+
+    **为什么是整串精确相等，而不是「含这个字 + 不含别的字」**：后者的检测力弱两条，
+    两条都是实测出来的、且都是"守卫在自己写明的边界上失效"：
+      · `never` 掉了 `short=true`（`未连通`→`从未连通`）：
+        `"未连通" in "在线 1 · 从未连通 1"` → **True**（子串），排除循环也不撞，
+        于是用户看到「从未连通」而守卫全绿。**子串包含看不见"多了字"。**
+      · 某段被 `parts.push()` 两次：`在线 1 · 已停用 1 · 已停用 1`，
+        `in` 成立、排除循环也不撞，同样全绿。
+    整串比对对这两类天然敏感，且比"包含 + 排除循环"更短——原先那个写法是为了
+    绕开精确相等才付的复杂度，而这里不需要付。
+    """
+    devices: list[dict[str, object]] = [
+        _device(1, link.STATE_ONLINE, "在线", stale=5),
+        _device(2, state, link.LABELS[state]),
+    ]
+    observed: str = str(jsunits.run_link(devices)["summary"])
+    expected: str = f"在线 1 · {SUMMARY_WORDING[state]} 1"
+    assert observed == expected, (
+        f"state={state} 的汇总文案不对：{observed!r}，期望 {expected!r}"
+        "（注意 never 用的是短形式「未连通」，不是后端 label「从未连通」）"
+    )
+
+
 @pytest.mark.parametrize("language", ["zh", "en"])
 def test_every_state_has_an_i18n_label(language: str) -> None:
     """中英两套 i18n 都必须给**每个**后端状态一个 `link_<state>` 键。
@@ -301,9 +395,21 @@ def test_every_state_has_an_i18n_label(language: str) -> None:
     assert not missing, f"I18N.{language} 缺少这些状态标签键: {missing}"
 
 
-def test_summary_and_dots_agree_when_a_label_key_is_missing() -> None:
-    """同一屏两条渲染路径必须给出**同一个**标签：删掉 `link_manual` 后，汇总行与圆点
-    都要退回后端权威值「人工录入」，谁也不许露出键名 `link_manual`。
+# ---------------------------------------------------------------------------
+# 4b · 同一屏两条渲染路径（汇总行 / 圆点）必须同源。两条:一条验**兜底可达**、
+#      一条验**i18n 生效**。它们原本是一个函数，拆开的理由是这两件事的
+#      证明方式互斥（见各自 docstring），混在一起时"用哪种语言、删不删键"
+#      这个选择只能满足一半。
+# ---------------------------------------------------------------------------
+_MANUAL_ONLY_DEVICES: list[dict[str, object]] = [
+    {"device_id": 1, "name": "A", "state": "manual", "label": "人工录入",
+     "stale_sec": None, "last_error": None},
+]
+
+
+def test_fallback_reaches_backend_label() -> None:
+    """删掉 `link_manual` 后，汇总行与圆点都要退回后端权威值「人工录入」，
+    谁也不许露出键名 `link_manual`。
 
     这是批次 3 单位口径那个病的第三例（前两例：`unitsOf()` 之前的三份实现、
     `linkSummary` 的 `count()` 与 `parts.push()`），成因一模一样：同一份数据两条渲染
@@ -312,18 +418,17 @@ def test_summary_and_dots_agree_when_a_label_key_is_missing() -> None:
     为什么是**行为**断言：文本断言只能证明"两处都调了 stateLabel"，证明不了
     "两处拿到同一个值"。而这个 bug 的表现恰恰是"两处各自都写着对的代码"。
 
-    ⚠️ 这条刻意用 zh + 删键，因为只有这一组合能把两种实现分开：
+    ⚠️ 这条刻意用 **zh + 删键**，因为只有这一组合能把"兜底"和"命中"分开：
       · zh 不删键 → `人工录入`（i18n 命中）
       · zh 删键   → `人工录入`（回退后端 label）——**前者也是这个值**
-    所以在 zh 下"不删键"验的是巧合，零信息。要证明 i18n 真的生效必须看 `en`
-    （`Manual entry` 才是命中，`人工录入` 就是回退）——见下面第二个断言。
+    所以在 zh 下"不删键"验的是巧合，零信息。**兜底可达**这件事只能在
+    "键不在"语料上验，而 `zh` 是唯一一个"回退值与命中值恰好在人眼里无法区分、
+    但对断言而言必须由回退路径产出"的语言。i18n 是否真的生效见
+    `test_i18n_effective_in_english`——那是另一条，别指望这条兼任。
     """
-    devices: list[dict[str, object]] = [
-        {"device_id": 1, "name": "A", "state": "manual", "label": "人工录入",
-         "stale_sec": None, "last_error": None},
-    ]
-    # 1) 兜底可达：键被删掉时，圆点必须是后端 label，且**任何一处**都不许露出键名
-    dropped: dict[str, object] = jsunits.run_link(devices, lang="zh", drop_key="link_manual")
+    dropped: dict[str, object] = jsunits.run_link(
+        _MANUAL_ONLY_DEVICES, lang="zh", drop_key="link_manual"
+    )
     assert dropped["labels"] == ["人工录入"], dropped
     summary: str = str(dropped["summary"])
     assert "link_" not in summary, (
@@ -334,11 +439,21 @@ def test_summary_and_dots_agree_when_a_label_key_is_missing() -> None:
     # 绑在一起，于是删掉 `parts.push(manual)` 时它跟着红——而那是 G2/文案守卫的职责。
     # 实测过：钉整行时同一次变异 3 条红、其中 2 条指向同一个修法（补 parts.push），
     # 按"每条红必须指到只属于它的缺口"的判据，多出来的那条是噪声。
-    # 2) i18n 真的生效：只能用 en。zh 下"命中"与"回退"同值，验不出东西。
-    english: dict[str, object] = jsunits.run_link(devices, lang="en")
+
+
+def test_i18n_effective_in_english() -> None:
+    """`en` 界面下圆点必须显示 `Manual entry`（i18n **命中**），汇总行不许出现
+    中文后端 label `人工录入`。
+
+    ⚠️ 这条刻意用 **en + 键在**：要证明 i18n 真的生效必须看 `en`——`Manual entry`
+    才是命中，`人工录入` 就是回退。用 `zh` 验，命中和回退同值，验的是巧合。
+    （兜底可达是另一件事，见 `test_fallback_reaches_backend_label`。）
+
+    第二条断言（汇总里不许有中文 label）验的是"两处同源"：同一个 `stateLabel()`
+    出来的值不可能一边英文一边中文，所以一旦两处各自走自己的路径，这里就会分开。
+    """
+    english: dict[str, object] = jsunits.run_link(_MANUAL_ONLY_DEVICES, lang="en")
     assert english["labels"] == ["Manual entry"], english
-    # 英文界面下汇总行也不许出现中文后端 label——两处若不同源，这里就会分开
-    # （同一个 `stateLabel()` 出来的值不可能一边英文一边中文）。
     assert "人工录入" not in str(english["summary"]), english
 
 
@@ -412,14 +527,16 @@ def test_comment_stripper_is_calibrated() -> None:
     断言照样绿——**那条自测当时只是装饰**。
 
     变异验证（拆掉剥注释里的正则分支）：红在
-    `assert len(found) == 1`（本文件 `:427`）——`handler3` 从没被剥掉的注释里泄漏出来，
-    命中数变成 2。**不是**红在下面那条 `fake3` 上。
+    `assert len(found) == 1`（用这串原文去搜，**别用行号**——那次改动在它上方插了 9 行，
+    行号当场就漂了，而断言原文只在断言被改过时才失效，那时"判断依据可能已不成立"
+    正是你想知道的事）——`handler3` 从没被剥掉的注释里泄漏出来，命中数变成 2。
+    **不是**红在下面那条 `fake3` 上。
     那条 `"fake3" not in stripped` 是同一失步的第二道，**单独也承重**（实测该式为
     `False`），只是因为上面先失败而未被执行到。
 
-    写清楚这一点是为了溯源：下一个做同样变异的人看到红在 `:427`，如果 docstring 说的是
-    另一行，他会判定"描述的失步路径不准"，然后去"修"那条 `fake3` 断言或者干脆删掉它——
-    而它是独立承重的第二道。
+    写清楚这一点是为了溯源：下一个做同样变异的人看到红在 `assert len(found) == 1`，
+    如果 docstring 描述的是另一处，他会判定"描述的失步路径不准"，然后去"修"那条
+    `fake3` 断言或者干脆删掉它——而它是独立承重的第二道。
     """
     sample: str = "\n".join(
         [

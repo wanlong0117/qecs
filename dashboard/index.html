@@ -586,7 +586,6 @@ const state = { lang: "zh", authed: false, mode: "simulate", mustChangePassword:
                 refreshing: false,     // 单飞锁：进行中不重入
                 lastLoadedAt: 0,       // 看板数据最后一次成功拉取的时刻（ms）
                 failStreak: 0,         // 连续失败轮数：满 3 才提示
-                pendingCatchup: false, // 「回到前台要补一次」的标记，单飞锁不许吞掉它
                 autoStopped: false };  // 连续失败到上限后停表（用户切页签回来可恢复）
 /* 自动刷新间隔。30 秒对「分钟级」的能耗看板足够，也不会让工控机扛不住；
    改这里只影响轮询频率，不影响「最后更新」的显示（那是本地算的）。 */
@@ -952,9 +951,9 @@ async function doLogin() {
 async function loadDashboard(opts = {}) {
   const silent = opts.silent === true;
   const isAuto = opts.isAuto === true;
-  // 单飞锁：已有请求在飞就跳过本轮。**不动 `state.pendingCatchup`**——
-  // 「回到前台要补一次」的标记不能被一次跳过吞掉，否则用户切回来看到的是更旧的数据，
-  // 而"最后更新 N 秒前"那行小字没人会去读。
+  // 单飞锁：已有请求在飞就跳过本轮。跳过的是**这一轮**，不是"这一轮该做的事"——
+  // 定时器在 finally 里无条件排下一轮（见 autoRefreshTick），所以被跳过的轮次
+  // 下一轮就会补上，不需要额外的"补一次"标记。
   if (state.refreshing) return;
   if (!state.authed) { switchTab("login"); return; }
   state.refreshing = true;
@@ -1116,10 +1115,10 @@ async function autoRefreshTick() {
       // 按 `=== "visible"` 判会永远为假 → 自动刷新在测试里一次都不跑，
       // 而**这个 bug 在真浏览器里永远不出现**（那里永远是 "visible"/"hidden"）。
       // 这种"只在测试环境发作"的形态，下一个人看到只会以为测试写错了。
-      state.pendingCatchup = true;
+      // 不必在这里记「回来要补一次」：跳过的是这一轮，finally 里仍排下一轮，
+      // 而 `visibilitychange` 回到可见时本来就是立刻重排一次（见监听处）。
       return;
     }
-    state.pendingCatchup = false;
     await loadDashboard({ silent: true, isAuto: true });
   } finally {
     // 递归 setTimeout 而不是 setInterval：间隔从**上一次请求结束**开始算，

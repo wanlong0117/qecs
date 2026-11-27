@@ -287,7 +287,6 @@ globalThis.__obs = (async () => {
     state.autoStopped = false;
     state.failStreak = 0;
     state.lastLoadedAt = 0;
-    state.pendingCatchup = false;
     state.refreshTimer = 0;
     state.ageTimer = 0;
     state.daily = []; state.hourly = []; state.latest = [];
