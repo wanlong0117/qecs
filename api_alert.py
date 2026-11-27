@@ -129,6 +129,32 @@ def _attach_warning(item: dict[str, Any]) -> dict[str, Any]:
     return item
 
 
+def _has_enabled_power_anomaly_rule() -> bool:
+    """库里是否存在**启用中**的 `power_anomaly` 规则（列表横幅的与条件）。
+
+    为什么列表横幅要多这一个条件：新装环境一条告警规则都没有，进去就弹
+    「你的功率规则不会命中」是纯噪声——**第一次见就学会忽略横幅的人，
+    第二次真的需要时也不会看**。逐条保存时的提示不需要它（那时规则刚存在）。
+    """
+    row = db.query_one(
+        "SELECT COUNT(*) AS c FROM alert_rule WHERE rule_type='power_anomaly' AND is_enabled=1"
+    )
+    return int((dict(row).get("c") if row is not None else 0) or 0) > 0
+
+
+def _warnings() -> list[str]:
+    """列表页顶层的提示数组。**永远返回 list**（无提示时是 `[]`，不省略键）。
+
+    为什么统一成数组而不是「有没有 `warning` 键」：前端判据只能有一套。
+    两套判据（`length` 与 `key in data`）迟早分叉，而分叉的表现是「某类提示
+    永远不显示」，且只在特定数据组合下才复现。
+    """
+    messages: list[str] = []
+    if _has_enabled_power_anomaly_rule() and not _has_power_role_point():
+        messages.append(_POWER_ROLE_WARNING)
+    return messages
+
+
 def _audit(action: str, rule: dict[str, Any]) -> None:
     """审计：规则变更必须留痕（「昨天谁把断线告警关了」是真实场景）。"""
     db.log_event(
@@ -141,11 +167,20 @@ def _audit(action: str, rule: dict[str, Any]) -> None:
 
 @router.get("/rules")
 def list_rules() -> Any:
-    """GET /api/alert/rules：规则列表（含 target_name，前端不必再联表）。"""
+    """GET /api/alert/rules：规则列表（含 target_name，前端不必再联表）。
+
+    `data` 是 `{items: [...], warnings: [...]}`：`items` 与以前一字不差，
+    `warnings` 是列表级提示（当前只有「启用中的功率规则一条都不会命中」）。
+    放在顶层而不是逐行重复，是因为同一条信息出现在 N 行规则上是噪声，
+    而前端渲染方式一样（顶部 banner），第三方读 API 也能自解释。
+    """
 
     def action() -> dict[str, Any]:
         rows = db.query(_SELECT_RULE + "ORDER BY r.id")
-        return {"items": [_decorate(dict(row)) for row in rows]}
+        return {
+            "items": [_decorate(dict(row)) for row in rows],
+            "warnings": _warnings(),
+        }
 
     return _run(action)
 
