@@ -75,6 +75,12 @@ def test_winsw_config_contract():
     assert log is not None and log.get("mode") == "none", "WinSW 必须关闭 stdout 重定向，避免同一份日志落两遍"
     envs = {item.get("name"): item.get("value") for item in root.findall("env")}
     assert envs.get("EMS_LOG_TO_FILE") == "1", "服务场景必须让应用写日志文件，否则日志无处可查"
+    # 默认**不得**长期开启 access log：大屏/组态秒级轮询一天约 8.6 万条，会把 10MB × 14 份
+    # 轮转刷满、把真正的错误挤出去。XML 注释里给了临时开启的写法，但正式配置必须关着——
+    # 这条断言挡的是「排查完忘了删」被提交回来。
+    assert "EMS_LOG_ACCESS" not in envs, (
+        "服务 XML 默认不得开启 EMS_LOG_ACCESS（秒级轮询会刷满轮转、掩埋真错误）"
+    )
     # 停止要留足时间给应用取消后台任务（stoptimeout 必须存在且 > 10s）
     assert int(root.findtext("stoptimeout").split()[0]) > 10
 
