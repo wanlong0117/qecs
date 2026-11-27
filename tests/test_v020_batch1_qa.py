@@ -548,6 +548,44 @@ def test_token_cannot_mint_another_token(ready_db) -> None:
     run(scenario())
 
 
+def test_bearer_takes_priority_over_cookie_in_both_directions(ready_db) -> None:
+    """显式声明的 Bearer 必须压过浏览器自动带的 Cookie，两个方向都要成立。
+
+    只测「错 Token + 好 Cookie -> 401」不够：反方向（好 Token + 坏 Cookie -> 200）
+    同样是「Bearer 优先」的推论，而且它防止有人把实现改成「Cookie 缺失才看 Bearer」。
+    """
+    async def scenario() -> None:
+        async with _client() as client:
+            await _login(client)
+            created: dict[str, Any] = (
+                await client.post("/api/token", json={"label": "优先性"})
+            ).json()["data"]
+            good_token = _bearer(created["token"])
+
+            # 方向一：Cookie 有效 + Bearer 无效 -> 401（不得静默回落到 Cookie）
+            bad_bearer = await client.get(
+                "/api/daily", headers=_bearer("ems_" + "Q" * 43)
+            )
+            assert bad_bearer.status_code == 401, (
+                f"Bearer 存在但不合法时必须 401，实际 {bad_bearer.status_code}（疑似回落到 Cookie）"
+            )
+
+            # 方向二：Bearer 有效 + 垃圾 Cookie -> 200（Bearer 单独就够用）
+            ok = await client.get(
+                "/api/daily",
+                headers={**good_token, "Cookie": "ems_session=definitely-not-a-session"},
+            )
+            assert ok.status_code == 200, f"有效 Bearer 应放行，实际 {ok.status_code}"
+
+            # 方向三：吊销后即使 Cookie 仍然有效也必须 401
+            await client.delete(f"/api/token/{created['id']}")
+            after_revoke = await client.get("/api/daily", headers=good_token)
+            assert after_revoke.status_code == 401
+            assert (await client.get("/api/daily")).status_code == 200, "Cookie 会话不该被 Token 吊销影响"
+
+    run(scenario())
+
+
 # ======================================================================
 # D. 日志
 # ======================================================================
