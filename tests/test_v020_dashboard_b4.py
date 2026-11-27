@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -42,6 +43,7 @@ import pytest
 
 import jsunits
 import jssource
+import link
 import settings
 
 ROOT: pathlib.Path = jssource.ROOT
@@ -160,61 +162,143 @@ def test_day_start_matches_backend_day_floor(
     )
 
 
-def test_day_start_is_not_just_ts_plus_offset() -> None:
-    """反向守卫：不许退回 `ts + boundary*3600`（少了减偏移与向下取整）。"""
-    body: str = jssource.function_body(jssource.code_text(), "function dayStart(dateText) {")
-    assert "(utcMidnight - offset) / 86400" in body, (
-        "dayStart() 必须走 ((ts - b) // 86400) * 86400 + b，只加偏移会差整整一天"
-    )
-
-
 # ---------------------------------------------------------------------------
-# 4 · 链路汇总与标签兜底
+# 4 · 链路汇总：状态集契约 / 每个 state 都被计入 / 文案口径
 # ---------------------------------------------------------------------------
-def test_link_summary_counts_every_state() -> None:
-    """`linkSummary` 必须把每一个 state **真正写进汇总**，包括 `disabled` 与 `manual`。
+# 这一节反复吃过同一个亏：**靠人记得去更新清单，漏了照样静默。**
+# 所以拆成三条，各管一件事，谁也不兼任：
+#   · `test_backend_state_set_is_pinned`              —— 契约变了（tripwire，故意写死一份）
+#   · `test_every_backend_state_reaches_the_summary`   —— 真缺陷（从 LABELS 参数化）
+#   · `test_summary_counts_manual_and_disabled` /
+#     `test_summary_all_online_still_uses_the_short_form` —— 文案口径（含对照组）
+# 判据不是"红几条"，而是**每条红能不能指到一个不同的、且只属于它的缺口**。
+EXPECTED_BACKEND_STATES: frozenset[str] = frozenset(
+    {"demo", "disabled", "manual", "never", "offline", "online"}
+)
 
-    漏掉这两个的后果不是"显示不清"，是统计口径丢了：50 台 `protocol='manual'` + 1 台
-    在线 → 汇总显示「全部在线」，而下面圆点里躺着 50 个灰点。
 
-    断言刻意做成「计数 + 拼进 parts」两段，而不是只查 `count("manual")` 在不在：
-    反向验证时只删掉 `parts.push` 那行、保留 `const manual = count("manual")`，
-    只查 count 的写法**照样绿**——那种守卫是装饰。**守卫必须能抓住它自己的变异。**
+def _device(
+    device_id: int, state: str, label: str, stale: int | None = None
+) -> dict[str, object]:
+    """`/api/devices/link` 一行的形状（与 `link.py` 的输出一致）。"""
+    return {
+        "device_id": device_id,
+        "name": f"设备{device_id}",
+        "state": state,
+        "label": label,
+        "stale_sec": stale,
+        "last_error": None,
+    }
+
+
+def test_backend_state_set_is_pinned() -> None:
+    """**契约快照，不是实现清单**：后端状态集变了，必须同步复核三处。
+
+    (a) `I18N.zh/en` 的 `link_<state>` 键
+    (b) `loadDeviceLink()` 汇总行的 `count("<state>")` 与 `parts.push(...)`
+    (c) 本文件的 `EXPECTED_BACKEND_STATES`
+
+    这是**唯一允许写死状态清单的地方**。理由：参数化那条必须从 `link.LABELS` 派生
+    才能自动跟随，而"自动跟随"意味着新增状态**永远不会自己红**——它会安静地多出一个
+    用例、然后那个用例红。tripwire 的作用是把变化说成"契约变了"，而不是让人从
+    `[degraded] 没进汇总` 这句话里去猜发生了什么。
+
+    ⚠️ 这一条红了**不代表实现坏了**，只代表"有人改了状态集"。先看另外两条。
     """
-    body: str = jssource.function_body(jssource.code_text(), "async function loadDeviceLink() {")
-    compact: str = re.sub(r"\s+", " ", body)
-    # 显示名一律走 `stateLabel("<state>", backendLabel(...), true)`——汇总行与圆点
-    # 共用一个入口。这里仍按 state 逐个钉，是为了让"漏掉某个 state"能指名道姓；
-    # 状态集与后端 `link.LABELS` 的同步由下面第 7 节的 tripwire 负责。
-    for state_name in ("offline", "never", "disabled", "manual", "demo"):
-        assert f'count("{state_name}")' in compact, f"汇总没有统计 state={state_name}"
-        assert (
-            f'if ({state_name}) parts.push(stateLabel("{state_name}", '
-            f'backendLabel("{state_name}"), true) + " " + {state_name});' in compact
-        ), f"state={state_name} 计数了却没拼进汇总（用户看不到它）"
-    assert (
-        'const parts = [stateLabel("online", backendLabel("online"), true) + " " + count("online")];'
-        in compact
+    assert set(link.LABELS) == EXPECTED_BACKEND_STATES, (
+        f"后端状态集变了：多出 {sorted(set(link.LABELS) - EXPECTED_BACKEND_STATES)}，"
+        f"少了 {sorted(EXPECTED_BACKEND_STATES - set(link.LABELS))}。"
+        "请同步复核三处：① 中英 i18n 键 ② index.html 汇总行的 count + parts.push "
+        "③ 本文件的 EXPECTED_BACKEND_STATES。"
     )
-    # 「全部在线」的判据必须是 devices.length，不是「几个计数都为 0」——
-    # 后者每加一个 state 就会悄悄失效一次，这次漏 disabled/manual 就是这么来的。
-    assert 'count("online") === devices.length' in compact
 
 
-def test_link_label_fallback_is_reachable() -> None:
-    """`t()` 的兜底必须可到达：`t(...) || backendLabel` 是死代码（`t` 永不返回假值）。
+@pytest.mark.parametrize(
+    "state", sorted(name for name in link.LABELS if name != link.STATE_ONLINE)
+)
+def test_every_backend_state_reaches_the_summary(state: str) -> None:
+    """后端 `link.LABELS` 里的每个非在线状态，都必须被汇总行数进去。
 
-    兜底的判定位置在**唯一入口** `stateLabel()` 里（批次 4 之后 `loadDeviceLink()`
-    不再自己拼标签）。这里钉两件事：判据是"是否未命中"，且返回值真的用到了后端 label。
+    参数化自 `link.LABELS`（**数据源**），不抄清单：后端一加状态，框架自动多出一个
+    用例并红，不需要任何自觉。这正是这一节前半段那个洞的修法——硬编码 5 个 state 时，
+    给后端加第 7 个状态、前端不数它，**全量一条都不红**。
+
+    断言只看分隔符个数，不看文案：`link_offline_n` / `link_never_n` 带 `_n` 后缀，
+    派生不出文本；而"有没有被数进去"完全可以用 `parts` 的条数判定。文案由
+    `test_summary_counts_manual_and_disabled` 负责，两条互不兼任。
+
+    **精度边界（实测过，别高估这条）**：它验的是「是否被计入」，不是「标签键对不对」。
+    把 `if (manual) parts.push(stateLabel("manual", ...))` 改成推 `link_demo`，
+    这条仍然全绿（分隔符还是 1）。
+
+    `count(" · ") == 1` 里的 `==` **不许放宽成 `>=`**：删掉汇总里在线那一段时，
+    正是靠它归零才被抓住的（一台在线 + 一台某状态 → 0 个分隔符）。
     """
-    body: str = jssource.function_body(jssource.code_text(), "function stateLabel(")
-    assert "translated !== key" in body, (
-        "`t()` 未命中时返回键名（真值），所以兜底只能判 `translated !== key`；"
-        "判真假（`t(key) || ...`）的右边永远不会执行"
+    devices: list[dict[str, object]] = [
+        _device(1, link.STATE_ONLINE, "在线", stale=5),
+        _device(2, state, link.LABELS[state]),
+    ]
+    summary: str = str(jsunits.run_link(devices)["summary"])
+    assert summary != "全部在线", f"state={state} 被当成了在线: {summary}"
+    assert summary.count(" · ") == 1, f"state={state} 没进汇总: {summary}"
+
+
+def test_summary_counts_manual_and_disabled() -> None:
+    """文案口径：50 台人工录入 + 1 台在线 → `在线 1 · 人工录入 50`。
+
+    这是用户实际看到的那一行，也是"统计口径丢了"最直观的证据：漏掉 `manual` 时它会
+    变成 `在线 1` 甚至 `全部在线`，而下面圆点里躺着 50 个灰点。
+
+    这条**刻意不删 i18n 键**（它验的是口径，不是 i18n）。真有人删了 `link_manual`
+    它也会红——那是对的，但它不是"i18n 生效"的证据，别让它兼任。
+    """
+    devices: list[dict[str, object]] = [
+        _device(100 + index, "manual", "人工录入") for index in range(1, 51)
+    ]
+    devices.append(_device(999, "online", "在线", stale=30))
+    observed: dict[str, object] = jsunits.run_link(devices)
+    assert observed["summary"] == "在线 1 · 人工录入 50", observed
+    assert list(observed["labels"]).count("人工录入") == 50, observed
+
+
+def test_summary_all_online_still_uses_the_short_form() -> None:
+    """对照组：全部在线时仍走 `全部在线` 这个短形式。
+
+    没有它，上面那条断言 `在线 1 · 人工录入 50` 就不能证明"判据还在"——
+    一个永远输出 `parts.join(" · ")` 的实现也能过。
+    """
+    devices: list[dict[str, object]] = [
+        _device(index, "online", "在线", stale=5) for index in range(1, 4)
+    ]
+    assert jsunits.run_link(devices)["summary"] == "全部在线"
+
+
+@pytest.mark.parametrize("language", ["zh", "en"])
+def test_every_state_has_an_i18n_label(language: str) -> None:
+    """中英两套 i18n 都必须给**每个**后端状态一个 `link_<state>` 键。
+
+    键名从 `link.LABELS` 枚举，**不从调用点反推**：圆点用的是动态键
+    `"link_" + item.state`，按 `t("([A-Za-z0-9_]+)")` 这种只认字面量键的正则根本扫不到它
+    ——实测删掉
+    只被动态键用到的 `link_never`，旧守卫**照样绿**。那个洞的成因是"从使用处找键"，
+    所以修法是换方向：从**数据源**列键。
+
+    按语言参数化而不是在一个函数里断言两次：缺 `en` 的键时，失败的名字自己就写着
+    `[en]`；同一函数里堆两条断言，先红的会盖住后面的。
+
+    ⚠️ 这一条**不**验 i18n 在页面上真的生效（那只在 en 下看得见，zh 的 i18n 值与
+    后端 label 同值），也不验兜底可达——见
+    `test_summary_and_dots_agree_when_a_label_key_is_missing`。
+    """
+    source: str = jssource.code_text()
+    defined: set[str] = jssource.i18n_keys(source, language)
+    # 阳性对照：解析器坏了会返回空集合，那时"缺键"的断言红得似是而非
+    assert "link_manual" in defined, (
+        f"I18N.{language} 里连 link_manual 都没扫到，i18n_keys() 解析器坏了"
     )
-    assert "return translated" in body and "backendLabel || stateName" in body, (
-        "兜底链必须是「i18n 命中 → 后端 label → 状态名」，不许中途丢掉后端权威值"
-    )
+    required: list[str] = [f"link_{name}" for name in sorted(link.LABELS)]
+    missing: list[str] = [key for key in required if key not in defined]
+    assert not missing, f"I18N.{language} 缺少这些状态标签键: {missing}"
 
 
 def test_summary_and_dots_agree_when_a_label_key_is_missing() -> None:
@@ -238,17 +322,24 @@ def test_summary_and_dots_agree_when_a_label_key_is_missing() -> None:
         {"device_id": 1, "name": "A", "state": "manual", "label": "人工录入",
          "stale_sec": None, "last_error": None},
     ]
-    # 1) 兜底可达：键被删掉时，汇总与圆点都必须是后端 label，且都不许出现键名
+    # 1) 兜底可达：键被删掉时，圆点必须是后端 label，且**任何一处**都不许露出键名
     dropped: dict[str, object] = jsunits.run_link(devices, lang="zh", drop_key="link_manual")
-    assert dropped["summary"] == "在线 0 · 人工录入 1", dropped
     assert dropped["labels"] == ["人工录入"], dropped
-    assert "link_manual" not in str(dropped["summary"]), (
-        "汇总行露出了 i18n 键名——它没走 stateLabel()，而是裸调了 t()"
+    summary: str = str(dropped["summary"])
+    assert "link_" not in summary, (
+        f"汇总行露出了 i18n 键名：{summary!r} —— 它没走 stateLabel()，而是裸调了 t()。"
+        "同一屏上圆点显示的会是后端 label，两处不一致"
     )
+    # 刻意**不**钉整行文案（`在线 0 · 人工录入 1`）：那会把这条守卫和"汇总里拼了哪几段"
+    # 绑在一起，于是删掉 `parts.push(manual)` 时它跟着红——而那是 G2/文案守卫的职责。
+    # 实测过：钉整行时同一次变异 3 条红、其中 2 条指向同一个修法（补 parts.push），
+    # 按"每条红必须指到只属于它的缺口"的判据，多出来的那条是噪声。
     # 2) i18n 真的生效：只能用 en。zh 下"命中"与"回退"同值，验不出东西。
     english: dict[str, object] = jsunits.run_link(devices, lang="en")
     assert english["labels"] == ["Manual entry"], english
-    assert english["summary"] == "Online 0 · Manual entry 1", english
+    # 英文界面下汇总行也不许出现中文后端 label——两处若不同源，这里就会分开
+    # （同一个 `stateLabel()` 出来的值不可能一边英文一边中文）。
+    assert "人工录入" not in str(english["summary"]), english
 
 
 def test_dashboard_has_no_external_resources() -> None:
@@ -543,6 +634,35 @@ console.log(JSON.stringify({
 """
 
 
+def _node_binary() -> str:
+    """本仓库 CI 有 node；没有 node 时跨层守卫会**静默 skip**，视为失败。
+
+    为什么默认 fail 而不是 skip：删掉静态反向守卫之后，`dayStart()` 的同构性只剩
+    node 这一条路。node 一不在（换机器 / CI 镜像改 / PATH 变），`[0]/[8]/[22]` 三条会
+    **全部 skip**——报告是绿的、覆盖是零。**误报会有人来吵架，弃权不会。**
+
+    `jsunits.require_node()` 当初写 skip 的理由（"整批红会让人把守卫删掉"）没错，
+    但它假设了"没 node 是常态"。现在改成显式声明：真在无 node 环境的人设一次
+    `EMS_ALLOW_NO_NODE=1`，一次性把话说清，而不是让它安静地跳过。
+
+    `tests/jsunits.py::require_node()` 是同一策略的另一份，**两处必须同步**：
+    同一个"没 node"在两条路径上有两种结局，比两处都错更难查。
+    """
+    node: str | None = shutil.which("node")
+    if node:
+        return node
+    if os.environ.get("EMS_ALLOW_NO_NODE") == "1":
+        pytest.skip(
+            "EMS_ALLOW_NO_NODE=1 → 本机没有 node，桩子忠实度守卫跳过。"
+            "注意它守的是**别的守卫能不能生效**：跳过之后「桩子是否按浏览器语义派发事件」"
+            "这一条没有答案，而下面那批基于 node 的断言也就没有可信的底座。"
+        )
+    pytest.fail(
+        "找不到 node：跨层守卫会静默 skip（报告全绿、覆盖为零），默认视为失败。"
+        "确需在无 node 环境跑，设 EMS_ALLOW_NO_NODE=1。"
+    )
+
+
 def test_harness_stub_dispatches_click_like_a_browser(tmp_path: pathlib.Path) -> None:
     """`__mkEl().click()` 必须像浏览器一样把 Event 交给 `onclick`。
 
@@ -554,9 +674,7 @@ def test_harness_stub_dispatches_click_like_a_browser(tmp_path: pathlib.Path) ->
       3. 包成 `() => fn()` 后必须收不到参数（`silent` 保持 false）。
     2 与 3 是一对：只有 2 成立时，3 才是"修好了"而不是"碰巧没参数"。
     """
-    node: str | None = shutil.which("node")
-    if not node:
-        pytest.skip("未找到 node，跳过桩子忠实度守卫")
+    node: str = _node_binary()
     probe: pathlib.Path = tmp_path / "probe.cjs"
     probe.write_text(_STUB_PROBE_JS, encoding="utf-8")
     completed: subprocess.CompletedProcess[str] = subprocess.run(

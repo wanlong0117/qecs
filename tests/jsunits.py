@@ -34,15 +34,39 @@ _CACHE: dict[tuple[str, float, str], dict[str, Any]] = {}
 
 
 def require_node() -> None:
-    """node 不可用则 skip（不是 fail）。"""
+    """node 或 harness 不可用时 **fail**；只有 `EMS_ALLOW_NO_NODE=1` 才允许 skip。
+
+    早先这里是 skip，理由是「因为没装 node 就整批红，会让人直接把这条守卫删掉——
+    守卫的寿命以第一次误报为限」。那条理由本身没错，但它假设了"没 node 是常态"。
+
+    实际风险是反过来的：node 不在时跨层守卫**静默弃权**，报告全绿、覆盖为零——
+    **误报会有人来吵架，弃权不会。** 所以改成显式声明：真在无 node 环境的人设一次
+    `EMS_ALLOW_NO_NODE=1`，跳过时自己打一行说明，让那个数字出现在他眼前，
+    而不是埋进 "N skipped"。
+
+    `tests/test_v020_dashboard_b4.py::_node_binary()` 是同一策略的另一份，
+    **两处必须同步**：同一个"没 node"在两条路径上有两种结局，比两处都错更难查。
+    """
+    import pytest
+
+    problems: list[str] = []
     if not NODE:
-        import pytest
-
-        pytest.skip("未找到 node，跳过看板跨层守卫（不是失败：CI 某条腿没装 node 属常态）")
+        problems.append("PATH 里找不到 node（可用 EMS_NODE 指定绝对路径）")
     if not HARNESS.exists():
-        import pytest
-
-        pytest.skip(f"缺 harness: {HARNESS}")
+        problems.append(f"缺 harness: {HARNESS}")
+    if not problems:
+        return
+    detail: str = "；".join(problems)
+    if os.environ.get("EMS_ALLOW_NO_NODE") == "1":
+        pytest.skip(
+            f"EMS_ALLOW_NO_NODE=1 → 跨层守卫**整批跳过**（{detail}）。"
+            "本轮看板的单位口径、dayStart 同构性、自动刷新行为一条都没执行，"
+            "报告上那些绿点不代表它们通过。"
+        )
+    pytest.fail(
+        f"跨层守卫无法执行：{detail}。默认视为**失败**——静默 skip 会让报告全绿而"
+        "覆盖为零。确需在无 node 环境跑，设 EMS_ALLOW_NO_NODE=1。"
+    )
 
 
 def _run(html: pathlib.Path, args: list[str], cache_key: str) -> dict[str, Any]:
