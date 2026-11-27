@@ -276,6 +276,14 @@
      这个错在 375 和 800 上都不出现，只在同时命中两档的宽度上出现。 */
   @media (max-width: 560px) {
     .cards { grid-template-columns: 1fr; }
+    /* 必须写 minmax(0, 1fr) 而不是 1fr：1fr 的下限是 auto，等于子元素的最小内容宽，
+       而 svg 有 620px 的 min-width ⇒ 轨道压不下去 ⇒ 整页被撑宽，横滚跑到 body 上。
+       minmax(0, …) 才让卡片真正能收窄，把横滚关在 .chartscroll 里面。 */
+    .charts { grid-template-columns: minmax(0, 1fr); }
+    /* 横滚必须落在这档里：只有这一档会把 svg 撑到 620，也只需要这一档能滚。
+       写进基础区等于桌面上也多一层可滚动容器，白拿一个层叠源。 */
+    .chartscroll { overflow-x: auto; }
+    .chartscroll svg { min-width: 620px; }
     .kpi-value { font-size: 20px; }
     .tablewrap, .tablewrap.tall { max-height: none; }
     .toast { left: 12px; right: 12px; max-width: none; }
@@ -390,11 +398,11 @@
     <div class="grid charts">
       <div class="card">
         <div class="card-head"><h3 data-i18n="trend_hour">小时电量趋势</h3><span class="chip">kWh · 48H</span></div>
-        <svg id="lineChart" viewBox="0 0 620 260"></svg>
+        <div class="chartscroll"><svg id="lineChart" viewBox="0 0 620 260"></svg></div>
       </div>
       <div class="card">
         <div class="card-head"><h3 data-i18n="trend_purpose">按用途日汇总</h3><span class="chip">kWh · BY PURPOSE</span></div>
-        <svg id="barChart" viewBox="0 0 620 260"></svg>
+        <div class="chartscroll"><svg id="barChart" viewBox="0 0 620 260"></svg></div>
       </div>
     </div>
     <div class="card">

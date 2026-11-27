@@ -511,7 +511,6 @@ def test_touch_targets_are_declared_in_the_phone_breakpoint() -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason="预登记：图表 min-width 尚未实现；实现落地后须撤销本标记")
 def test_chart_min_width_matches_its_viewbox() -> None:
     """第 4 条：`#lineChart` / `#barChart` 的 `min-width` **等于** `viewBox` 宽，
     且空态文案仍画在 viewBox 的水平中点上。
@@ -624,7 +623,6 @@ def test_chart_min_width_matches_its_viewbox() -> None:
         )
 
 
-@pytest.mark.xfail(strict=True, reason="预登记：`.chartscroll` 尚未实现；实现落地后须撤销本标记")
 def test_charts_scroll_inside_their_own_container() -> None:
     """第 5 条：每张图都要有 `overflow-x` 的滚动容器，且它就是 svg 的**直接父级**。
 
@@ -778,8 +776,6 @@ SNAPSHOT_HANDWRITTEN: bool = True
 #: 名字登记的好处：报错直接说「谁多标了 / 谁漏标了」，不用人去数；总数报错只会说两个数字。
 PENDING_GUARDS: frozenset[str] = frozenset(
     {
-        "test_chart_min_width_matches_its_viewbox",
-        "test_charts_scroll_inside_their_own_container",
         "test_snapshot_table_is_generated_not_handwritten",
     }
 )
