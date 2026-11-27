@@ -2,10 +2,11 @@
 
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0/lang/zh-CN/)。
 
-## [0.2.0] - 未发布（批次 1/5 已完成）
+## [0.2.0] - 未发布（批次 1~2/5 已完成）
 
 **主题：从「能看」到「能托管」。批次 1 打地基——日志落盘、schema v11、只读 API Token、
-保留策略可配。告警通道、看板自动刷新、单位解耦、Windows 服务化收口在后续批次。**
+保留策略可配；批次 2 接上告警引擎与告警配置 API。看板自动刷新、单位解耦、Windows
+服务化收口在后续批次。**
 
 这一批全部是「出事时能不能查、能不能接、能不能调」的问题，不涉及任何业务口径变化：
 升级后日报、看板、报表的数字与 v0.1.10 逐位一致（保留策略表为空时回落原常量）。
@@ -46,11 +47,38 @@
     8.6 万条 access 行，10MB × 14 份的轮转会在一天内被刷满，把真正的错误挤出去。
     关闭时同时置 `propagate=False`，否则 record 会经父 logger 绕进文件、开关形同虚设。
 - **schema v11**：新增 `alert_rule` / `alert_state` / `api_token` / `retention_policy`
-  四张表（告警两张本批只建表，引擎在批次 2）。一次进全，避免 0.2.0 之后再加表就是 v12、
+  四张表（告警两张的引擎见下）。一次进全，避免 0.2.0 之后再加表就是 v12、
   现场升级要连跳两版。
+- **告警引擎**（`alert.py` + `/api/alert/*`）：四类规则——设备断线、功率异常
+  （窗口内 `quality=2` 计数）、日结缺失（昨日缺行或未定稿）、采集连续失败。
+  - **采集侧零接触通知**：`collector.py` 只维护一个「连续失败轮数」int，不 import alert、
+    不碰 `asyncio.Queue`。队列非线程安全，从线程池入队会丢事件循环唤醒，表现是
+    「告警有时延迟有时不延迟」——不可复现、日志里也看不出来。判定与入队全部在事件循环线程。
+  - **有界队列 + 重试上限 + 熔断**：队列满丢最旧（折叠日志 60s 一条）；每条消息最多 3 次
+    （1s→2s→4s）；连续 5 条失败静默 300s 且期间不排队不补发。三者合起来保证「一个断网的
+    通道不会把队列堵死、把真实告警挤掉」。
+  - **抑制窗口落库**（`alert_state.last_notified_at + suppress_sec`），重启后继续生效；
+    窗口内重复触发只累加 `suppressed_count`，下次发送时正文写「此前 N 次已折叠」。
+    `normal` 态**不写库**——200 条规则 × 每 30 秒一次 UPDATE = 每天 57.6 万次写。
+  - **通道凭据不进库**：webhook 走 `EMS_ALERT_WEBHOOK` / `EMS_ALERT_CHANNEL`（wecom|dingtalk）/
+    `EMS_ALERT_SECRET`。URL 带 `key=`，和 `energy.db` 一起进备份就会被拷走。
+    没配 webhook 时引擎照常评估、照常写状态（看板要看得到），只是不推送、不重试、零网络请求。
+  - 钉钉必须实现加签（`HMAC-SHA256(secret, f"{ts}\n{secret}")` 再 base64+urlencode），
+    现场多数机器人开了加签，不做直接 400。
+  - **不自动创建默认规则**：升级后不会突然开始报警。
+- **告警配置 API**：`GET/POST /api/alert/rules`、`PUT/DELETE /api/alert/rules/{id}`、
+  `POST /api/alert/rules/{id}/reset`、`GET /api/alert/state`、`POST /api/alert/test`。
+  维度组合在保存时校验（`settle_missing` 不许带目标、`power_anomaly` 只认点位），
+  否则会「建得进去、永远不命中」。禁用规则时把 `firing` 状态一次性置 `resolved` 且不发
+  恢复通知（规则没了就不再谈恢复）。
 
 ### 变更
 
+- **删设备/表/点位时会报出具体规则名**：`alert_rule` 的外键会让 `DELETE /api/config/device/{id}`
+  失败，`delete()` 现在先查一次并按规则名报 400。只回「请先解除关联」的话，现场会去
+  `meter_point` 里翻，永远找不到那条告警规则。
+- **保留策略追加清理 `alert_state`**：只清 30 天前已收尾的 `normal`/`resolved`，
+  `firing` 绝不动（删了正在响的告警会让下一 tick 重新发一条通知，现场会以为在重复报）。
 - **WinSW 配置改为 `<log mode="none"/>`** + `<env EMS_LOG_TO_FILE="1"/>`：应用自己落盘，
   WinSW 不再重定向 stdout。取舍明确——牺牲「WinSW 文件里的解释器级崩溃栈」，换来单一
   真源；解释器级崩溃改用 `Get-WinEvent -ProviderName energy-ems` 查 Windows 事件日志。
