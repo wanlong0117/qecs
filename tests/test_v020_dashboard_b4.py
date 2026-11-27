@@ -321,6 +321,13 @@ def test_disabled_also_counted() -> None:
     `test_every_backend_state_reaches_the_summary` 的 `count(" · ") == 1` 承接。
     之所以记下来：万一哪天有人把那条数分隔符的守卫放宽成 `>= 1` 或改成"只数状态段"，
     push 两次就会同时失去两个接住者——这件事现在只存在于对话里，写进代码才留得住。
+
+    **报错消息分两种世界写**（照 team-lead 的规格）：`rsplit(" · ", 1)` 在 **disabled
+    段整个消失**时会退化成在线段，于是"段没了"被报成"计数不对"，读者会去改
+    `count("disabled")` —— 而那个函数一行没错，改法是补 `parts.push`。
+    所以消息里必须同时列出"段丢了"和"数字错了"两条分支，各自指向谁。
+    这一段**不能**靠加断言解决：先断言"末段是已停用"会把本条从数字守卫变成文案守卫，
+    `link_disabled` 被抄成 `demo` 时它就会红——而它必须绿（见上面那段互补性）。
     """
     devices: list[dict[str, object]] = [
         _device(10 + index, "disabled", "已停用") for index in range(1, 4)
@@ -329,7 +336,12 @@ def test_disabled_also_counted() -> None:
     observed: dict[str, object] = jsunits.run_link(devices)
     last_segment: str = str(observed["summary"]).rsplit(" · ", 1)[-1]
     assert last_segment.endswith(" 3"), (
-        f"disabled 的计数不对（应为 3）：{observed}"
+        f"末段不是「已停用 3」：{observed}\n"
+        f"  末段实为 {last_segment!r}。\n"
+        f"  · 若它压根不是「已停用」段 → 整段丢失，归 "
+        f"test_summary_text_names_each_state_correctly[disabled] 与 "
+        f"test_every_backend_state_reaches_the_summary，不是计数错；\n"
+        f"  · 若它是「已停用 N」而 N≠3 → 才是本条唯一职责。"
     )
 
 
