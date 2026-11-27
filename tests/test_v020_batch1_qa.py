@@ -363,11 +363,17 @@ def test_apply_migrations_is_idempotent_and_survives_version_row_loss(isolated_d
 
 
 def test_init_db_on_empty_file_reaches_v11_with_17_business_tables(tmp_path, monkeypatch) -> None:
-    """空库路径：没有 schema_version、没有任何表，init_db() 一次建全。"""
+    """空库路径：没有 schema_version、没有任何表，init_db() 一次建全。
+
+    `db._conn` 由本用例**手动**置空与复原，不用 `monkeypatch.setattr(db, "_conn", ...)`：
+    monkeypatch 的还原发生在用例函数返回之后，会把先前保存的**连接对象**（可能已被 close）
+    重新塞回 `db._conn`，于是后续用例 `get_conn()` 拿到一个已关闭的连接、只在特定用例
+    顺序下炸。这类「偶发、换顺序才出现」的失败最难查，所以宁可自己管。
+    """
     if db._conn is not None:
         db._conn.close()
+    db._conn = None
     monkeypatch.setattr(db, "DB_PATH", tmp_path / "fresh.db")
-    monkeypatch.setattr(db, "_conn", None)
     try:
         db.init_db()
         connection = db.get_conn()
