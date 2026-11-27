@@ -335,6 +335,11 @@
           <label><span data-i18n="node_filter">节点</span><select id="dashNode"></select></label>
           <label><span data-i18n="purpose_filter">用途</span><select id="dashPurpose"></select></label>
           <button id="dashRefresh" class="ghost small" type="button" data-i18n="refresh">刷新</button>
+          <span class="chip" id="dashFresh"></span>
+          <!-- 失败角标用内联 display 控制，不用 hidden 属性：hidden 靠 UA 的
+               `[hidden]{display:none}`，任何一条给 .chip 加 display 的规则都会让它失效，
+               而那种失效是"角标一直在屏幕上"——看起来像后端一直坏。 -->
+          <span class="chip" id="dashFreshFail" style="display:none"></span>
         </div>
       </div>
       <div class="grid cards">
@@ -515,6 +520,8 @@ const I18N = {
     unit_kwh_only: "仅 kWh",
     unit_only_kwh_empty: "含多种计量单位，且今日没有 kWh 数据，图表留空",
     unit_unknown: "未知单位",
+    updated_prefix: "最后更新 ", fresh_seconds: " 秒前", fresh_minutes: " 分钟前",
+    update_failed: "更新失败", auto_stopped: "自动刷新已停止",
     pw_change_title: "修改密码", pw_old: "原密码", pw_new: "新密码", pw_confirm: "确认新密码",
     pw_submit: "设置新密码", pw_rule: "默认密码仅用于首次登录，请设置至少 8 位新密码。",
     pw_mismatch: "两次输入的新密码不一致", pw_changed: "密码已修改，请重新登录",
@@ -552,6 +559,8 @@ const I18N = {
     unit_kwh_only: "kWh only",
     unit_only_kwh_empty: "Mixed units and no kWh data today — charts left empty",
     unit_unknown: "Unknown unit",
+    updated_prefix: "Updated ", fresh_seconds: "s ago", fresh_minutes: "m ago",
+    update_failed: "Update failed", auto_stopped: "Auto-refresh stopped",
     pw_change_title: "Change Password", pw_old: "Current password", pw_new: "New password",
     pw_confirm: "Confirm new password", pw_submit: "Set new password",
     pw_rule: "The default password is for first sign-in only. Use at least 8 characters.",
@@ -576,7 +585,9 @@ const state = { lang: "zh", authed: false, mode: "simulate", mustChangePassword:
                 ageTimer: 0,           // 「N 秒前」这个纯本地重算的句柄
                 refreshing: false,     // 单飞锁：进行中不重入
                 lastLoadedAt: 0,       // 看板数据最后一次成功拉取的时刻（ms）
-                failStreak: 0 };       // 连续失败轮数：满 3 才提示
+                failStreak: 0,         // 连续失败轮数：满 3 才提示
+                pendingCatchup: false, // 「回到前台要补一次」的标记，单飞锁不许吞掉它
+                autoStopped: false };  // 连续失败到上限后停表（用户切页签回来可恢复）
 /* 自动刷新间隔。30 秒对「分钟级」的能耗看板足够，也不会让工控机扛不住；
    改这里只影响轮询频率，不影响「最后更新」的显示（那是本地算的）。 */
 const REFRESH_SEC = 30;
@@ -584,6 +595,9 @@ const REFRESH_SEC = 30;
    成本最低的办法，也是唯一能让人发现「刷新停了」的办法——数字不变但时间在走是
    正常的，时间也不走了就是出事了。 */
 const REFRESH_TICK_MS = 5000;
+/* 连续失败几轮停表。3 轮 ≈ 90 秒：一次弱网抖动不该让看板停更，
+   而连续 90 秒拉不到数据就值得让人看见一次——但只看见一次，不要每轮弹。 */
+const MAX_AUTO_FAILURES = 3;
 const $ = (id) => document.getElementById(id);
 const t = (key) => (I18N[state.lang] && I18N[state.lang][key]) || key;
 const ALL = "\u5168\u90e8 / ALL";
@@ -717,7 +731,14 @@ function switchTab(name) {
   const section = $("tab-" + name);
   if (section) section.classList.add("active");
   state.activeTab = name;
-  if (name === "dashboard") loadDashboard();
+  /* 自动刷新只服务看板页签。三层结构（详见 loadDashboard 上方注释）：
+       · dashRefresh()     —— 手动入口，UI 挂它
+       · autoRefreshTick() —— 自动入口，定时器调它
+     切到别的页签立刻停表（不在看板外打接口）。**告警配置页签永不自动刷新**：
+     那里有用户正在填、还没保存的表单，刷新会把输入冲掉——这是"刷新覆盖用户输入"的
+     唯一防线，也是这一批最容易犯的错。 */
+  if (name === "dashboard") { dashRefresh(); startAutoRefresh(); }
+  else { stopAutoRefresh(); }
   if (name === "config") loadConfig();
   if (name === "report") loadReport();
   if (name === "manual") loadManualPage();
@@ -918,8 +939,25 @@ async function doLogin() {
     }
   } catch (e) { toast(t("login_fail") + ": " + e.message, true); }
 }
-async function loadDashboard() {
+/* ===== 自动刷新（批次 4-2）：三层结构，缺一层就退回"靠每个调用点把参数写对" =====
+     · loadDashboard(opts)  —— 内部实现，`silent` / `isAuto` **只在这里读**，一律 `=== true`
+     · dashRefresh()        —— 手动入口，UI 只许挂它（`onclick` 上出现 loadDashboard 就是违规）
+     · autoRefreshTick()    —— 自动入口，定时器只调它
+   为什么非要分成三个函数：只靠参数区分时，「手动刷新被静默」这件事的防线就是"每一处调用
+   都记得传 silent:false"，漏一处就中；分成两个命名入口之后，这种错在结构上不可能发生。
+   布尔参数一律 `=== true`：`opts` 收到 MouseEvent 时 `opts.silent` 是 undefined，
+   `=== true` 让它落回非静默；若写成真值判断 `if (!opts.silent)`，一次裸引用就变成
+   「点刷新没反应」——不报错、不抛异常，最难查的那一类。两层防线都留着：命名入口防结构，
+   `=== true` 防实参。 */
+async function loadDashboard(opts = {}) {
+  const silent = opts.silent === true;
+  const isAuto = opts.isAuto === true;
+  // 单飞锁：已有请求在飞就跳过本轮。**不动 `state.pendingCatchup`**——
+  // 「回到前台要补一次」的标记不能被一次跳过吞掉，否则用户切回来看到的是更旧的数据，
+  // 而"最后更新 N 秒前"那行小字没人会去读。
+  if (state.refreshing) return;
   if (!state.authed) { switchTab("login"); return; }
+  state.refreshing = true;
   try {
     const node = $("dashNode").value, purpose = $("dashPurpose").value;
     const now = Math.floor(Date.now() / 1000);
@@ -1015,7 +1053,105 @@ async function loadDashboard() {
         "</td><td>" + esc(row.unit || "") + "</td><td>" + qualityTag(row.quality) + "</td><td>" + esc(fmtTime(row.ts)) + "</td></tr>"
       ).join("") : '<tr><td colspan="6">' + esc(t("no_data")) + "</td></tr>") + "</tbody>";
     await loadDeviceLink();
-  } catch (e) { toast(e.message, true); }
+    state.lastLoadedAt = Date.now();
+    state.failStreak = 0;
+    /* 停表之后又成功了：必须把表重新上起来，**不能只清标记**。
+       只清 `autoStopped` 不上表的后果是「角标消失、『N 秒前』还在走、数据再也不更新」——
+       正是这一批要消灭的静默死亡形态，只是换了个触发点（用户点一次刷新把它"治好了"）。
+       自动成功时这里通常不进（`autoStopped` 已为假），所以不会重复排定时器。 */
+    if (state.autoStopped) {
+      state.autoStopped = false;
+      if (state.activeTab === "dashboard" && state.authed) startAutoRefresh();
+    }
+    setFreshFailure(false);
+    renderFreshness();
+  } catch (e) {
+    if (!silent) { toast(e.message, true); return; }
+    // 自动刷新失败**静默**：弱网抖一下弹个红条，用户会去关机重启。
+    // 只累加计数，连续满 MAX_AUTO_FAILURES 才停表并亮一个不刺眼的角标——一次。
+    // `isAuto` 与 `silent` 是两个轴，不合并：将来若多一条「静默但非自动」的入口
+    // （后台预热之类），它不该把自动刷新的失败计数推上去、把表停掉。
+    if (isAuto) {
+      state.failStreak += 1;
+      if (state.failStreak >= MAX_AUTO_FAILURES) {
+        state.autoStopped = true;
+        stopAutoRefresh();
+      }
+    }
+    setFreshFailure(true);
+  } finally {
+    state.refreshing = false;
+  }
+}
+
+/* ---- 手动入口：UI 只挂这个 ---- */
+function dashRefresh() {
+  return loadDashboard({ silent: false, isAuto: false });
+}
+
+/* ---- 自动入口：定时器只调这个 ---- */
+async function autoRefreshTick() {
+  state.refreshTimer = 0;
+  try {
+    // 切走了 / 未登录 / 强制改密 / 已停表 → 本轮不刷。这些判断放在这里而不是只放在
+    // switchTab 里，是因为定时器可能已经排上、在切走之后才醒过来。
+    if (state.activeTab !== "dashboard" || !state.authed) return;
+    if (state.mustChangePassword || state.autoStopped) return;
+    if (document.visibilityState === "hidden") {
+      // 不可见 → 跳过本轮，但**仍排下一轮**（见 finally）。停表就再也醒不过来。
+      // 判据写 `=== "hidden"`（等价于 `!== "hidden"` 才继续），**绝不要写成
+      // `=== "visible"`**：测试桩里没有 visibilityState 这个属性，取值是 undefined，
+      // 按 `=== "visible"` 判会永远为假 → 自动刷新在测试里一次都不跑，
+      // 而**这个 bug 在真浏览器里永远不出现**（那里永远是 "visible"/"hidden"）。
+      // 这种"只在测试环境发作"的形态，下一个人看到只会以为测试写错了。
+      state.pendingCatchup = true;
+      return;
+    }
+    state.pendingCatchup = false;
+    await loadDashboard({ silent: true, isAuto: true });
+  } finally {
+    // 递归 setTimeout 而不是 setInterval：间隔从**上一次请求结束**开始算，
+    // 弱网下不会同时挂 5 个请求、也不会乱序覆盖 state.daily。
+    if (state.activeTab === "dashboard" && !state.autoStopped) scheduleNextRefresh();
+  }
+}
+
+function scheduleNextRefresh() {
+  if (state.refreshTimer) window.clearTimeout(state.refreshTimer);
+  state.refreshTimer = window.setTimeout(autoRefreshTick, REFRESH_SEC * 1000);
+}
+
+function startAutoRefresh() {
+  if (state.ageTimer) return;  // 已在跑：重复调用不叠加定时器、不叠加 ageTimer
+  state.ageTimer = window.setInterval(renderFreshness, REFRESH_TICK_MS);
+  scheduleNextRefresh();
+}
+
+function stopAutoRefresh() {
+  if (state.refreshTimer) { window.clearTimeout(state.refreshTimer); state.refreshTimer = 0; }
+  if (state.ageTimer) { window.clearInterval(state.ageTimer); state.ageTimer = 0; }
+}
+
+/* 「最后更新 N 秒前」纯本地重算，**不打接口**。
+   它跟请求解耦：失败时也要继续走，否则"3 秒前"会冻在那儿——而时间冻住正是
+   "刷新已经死了"的唯一可见信号，冻住等于把信号也弄没了。 */
+function renderFreshness() {
+  const target = $("dashFresh");
+  if (!target || !state.lastLoadedAt) return;
+  const seconds = Math.max(0, Math.round((Date.now() - state.lastLoadedAt) / 1000));
+  target.textContent = seconds < 60
+    ? t("updated_prefix") + seconds + t("fresh_seconds")
+    : t("updated_prefix") + Math.round(seconds / 60) + t("fresh_minutes");
+}
+
+/* 「更新失败 / 自动刷新已停止」角标：不刺眼、不弹窗，但必须看得见。
+   用 `style.display` 而不是 `hidden` 属性——`hidden` 靠 UA 的 `[hidden]{display:none}`，
+   任何一条给 .chip 加 display 的规则都会让它失效，而那种失效表现为"角标一直在屏幕上"。 */
+function setFreshFailure(failed) {
+  const badge = $("dashFreshFail");
+  if (!badge) return;
+  badge.textContent = state.autoStopped ? t("auto_stopped") : t("update_failed");
+  badge.style.display = failed ? "" : "none";
 }
 /* 质量码翻译成人话：0 正常 / 1 超时 / 2 越界（含负功率）/ 3 人工录入。
    直接显示数字时，现场看到的是一列 0/1/2，没人会把它和「这块表数据可信吗」联系起来。 */
@@ -1373,10 +1509,11 @@ function bind() {
     // 会话过期那条路径（api() 里）会自己隐藏按钮，主动登出不补这一句就
     // 会在登录页顶部留一个「退出登录」，看着像没退干净
     state.authed = false; state.mustChangePassword = false;
+    stopAutoRefresh();  // 退出登录必须停表：否则看板接口会带着已失效的会话继续打
     $("logoutBtn").style.display = "none";
     switchTab("login");
   };
-  $("dashRefresh").onclick = () => loadDashboard();
+  $("dashRefresh").onclick = () => dashRefresh();
   $("cfgRefresh").onclick = () => loadConfig();
   $("cfgResource").onchange = () => { state.editing = {}; loadConfig(); };
   $("cfgSave").onclick = () => saveConfig();
@@ -1396,6 +1533,19 @@ function bind() {
   $("cpSubmit").onclick = () => submitConfigPassword();
   $("manSubmit").onclick = () => submitManual();
   $("evRefresh").onclick = () => loadEvents();
+  /* 切回前台立刻补拉一次（不等下一个 30 秒）。
+     不补的话用户切回来看到的是最多 30 秒前的数据却以为是最新的——"最后更新 N 秒前"
+     那行小字是唯一提示，而没人会去读它。 */
+  if (document.addEventListener) {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") return;
+      if (state.activeTab !== "dashboard" || !state.authed) return;
+      autoRefreshTick();
+    });
+  }
+  /* 关页面/刷新前清表：`beforeunload` 之后页面可能进 bfcache，定时器留着就会在后台
+     继续打接口——工控机上这种"看不见的轮询"极难查（日志里只有一串 GET）。 */
+  if (window.addEventListener) window.addEventListener("beforeunload", () => stopAutoRefresh());
 }
 async function init() {
   // 侧栏版本号取自后端 /healthz，避免每次发版都改前端静态文案（改漏就是文档漂移）

@@ -114,19 +114,77 @@ def code_text(path: pathlib.Path | None = None) -> str:
     return strip_comments(script_text(path))
 
 
-def declaration_block(source: str, signature: str) -> str:
-    """从 `const X = {` / `function f() {` 之类的签名起做花括号配平，取出整块（含签名）。"""
-    start: int = source.index(signature)
-    brace: int = source.index("{", start)
-    depth: int = 0
-    for index in range(brace, len(source)):
+def _body_brace(source: str, start: int) -> int:
+    """从 `signature` 的起点往后找**函数体**的开花括号。
+
+    不能直接用 `source.index("{", start)`：`function f(opts = {}) {` 这句里
+    第一个 `{` 是**默认参数**的那个空对象字面量。按它配平，`declaration_block()`
+    会在 `= {}` 的 `}` 处收尾，返回的"整块"只有签名加几个字符——
+    于是所有基于它取函数体的断言都变成"在一段被截断的文本里找字符串"，
+    **红的原因与产品无关，绿的时候也没验任何东西**。
+
+    正确判据：括号深度为 0 时的第一个 `{` 才是函数体（`const X = {` 没有括号，
+    第一个 `{` 就是它）。字符串与模板字面量里的花括号不算。
+    """
+    index: int = start
+    parens: int = 0
+    quote: str = ""
+    while index < len(source):
         char: str = source[index]
+        if quote:
+            if char == "\\":
+                index += 2
+                continue
+            if char == quote:
+                quote = ""
+            index += 1
+            continue
+        if char in "\"'`":
+            quote = char
+            index += 1
+            continue
+        if char == "(":
+            parens += 1
+        elif char == ")":
+            parens -= 1
+        elif char == "{" and parens <= 0:
+            return index
+        index += 1
+    raise AssertionError(f"从 {source[start:start + 60]!r} 起找不到函数体的开花括号")
+
+
+def declaration_block(source: str, signature: str) -> str:
+    """从 `const X = {` / `function f() {` 之类的签名起做花括号配平，取出整块（含签名）。
+
+    配平时**跳过字符串与模板字面量**：`"}"` 这种字面量在 UI 文案里是有的，
+    按裸字符数会让配平提前结束、返回半截函数。
+    """
+    start: int = source.index(signature)
+    brace: int = _body_brace(source, start)
+    depth: int = 0
+    index: int = brace
+    quote: str = ""
+    while index < len(source):
+        char: str = source[index]
+        if quote:
+            if char == "\\":
+                index += 2
+                continue
+            if char == quote:
+                quote = ""
+            index += 1
+            continue
+        if char in "\"'`":
+            quote = char
+            index += 1
+            continue
         if char == "{":
             depth += 1
         elif char == "}":
             depth -= 1
             if depth == 0:
                 return source[start : index + 1]
+        index += 1
     raise AssertionError(f"{signature} 的花括号没有配平")
 
 

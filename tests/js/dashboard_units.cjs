@@ -66,7 +66,21 @@ const document = {
   createElement(tag) { return __mkEl(tag); },
   documentElement: {}, body: { appendChild() {}, removeChild() {} }, title: "",
 };
-const window = { setTimeout() { return 0; } };
+/* 定时器桩：必须能返回**数字句柄**，但**永不自己触发**。
+   理由：自动刷新的验收要求「连续失败 3 轮后第 4 轮不再发起」。若用真定时器，
+   一轮就是 REFRESH_SEC=30 秒，这条用例得 sleep 90 秒——带 sleep 的用例迟早会被
+   加超时或标 skip，于是守卫变成摆设（本仓已经因为「误报 / 太慢」删过守卫了）。
+   改成「排上了但不跑」，每一轮就变成一次函数调用，测试瞬间完成且完全确定。
+   句柄必须非 0：产品代码里有 "if (state.refreshTimer)" 这种真值判断，
+   返回 0 会让「已排上」与「没排」不可区分。
+   （本段在模板字符串里，注释中一律不许出现反引号。） */
+const __clock = { next: 1, pending: {} };
+const window = {
+  setTimeout(fn) { const id = __clock.next; __clock.next += 1; __clock.pending[id] = fn; return id; },
+  clearTimeout(id) { if (id) { delete __clock.pending[id]; } },
+  setInterval(fn) { const id = __clock.next; __clock.next += 1; __clock.pending[id] = fn; return id; },
+  clearInterval(id) { if (id) { delete __clock.pending[id]; } },
+};
 const fetch = async () => ({ ok: true, json: async () => ({ ok: true, data: [] }) });
 const URL = { createObjectURL() { return "blob:x"; }, revokeObjectURL() {} };
 `;
@@ -212,6 +226,116 @@ globalThis.__obs = Array.from(unitsOf(${rowsJson})).map(String);
 }
 
 /* ------------------------------------------------------------------ */
+/* --refresh：行为层验收「手动刷新不静默」「连续失败停表」                 */
+/*                                                                    */
+/* 为什么必须在真身里跑而不是按文本断言：这两条都是**行为**。             */
+/* 「函数体里出现 silent: false 字符串」那种断言，改个变量名就红、真出     */
+/* bug 却可能不红——它测的是实现细节，而缺陷长在调用链上。               */
+/* 这里走完整条链：bind() 真实接线 -> 桩子按浏览器语义派发 click ->        */
+/* dashRefresh() -> loadDashboard({silent:false}) -> catch -> toast()。   */
+/* 任何一环被改坏（接线改成静默入口、catch 里判断写反、静默路径提前        */
+/* return 掉），toasts 数组就不动了 —— 这才是能抓住 bug 的断言。          */
+/* ------------------------------------------------------------------ */
+function refreshDriver() {
+  return `
+globalThis.__obs = (async () => {
+  const obs = { manual: {}, auto: {} };
+
+  /* toast 是失败路径唯一可观测的出口：静默分支一条都不该走到它。 */
+  const toasts = [];
+  const origToast = toast;
+  toast = (message, isError) => {
+    toasts.push({ message: String(message), isError: isError === true });
+    return origToast(message, isError);
+  };
+
+  function resetState() {
+    for (const key of Object.keys(__els)) { delete __els[key]; }
+    state.lang = "zh";
+    state.authed = true;
+    state.mustChangePassword = false;
+    state.activeTab = "dashboard";
+    state.refreshing = false;
+    state.autoStopped = false;
+    state.failStreak = 0;
+    state.lastLoadedAt = 0;
+    state.pendingCatchup = false;
+    state.refreshTimer = 0;
+    state.ageTimer = 0;
+    state.daily = []; state.hourly = []; state.latest = [];
+    toasts.length = 0;
+  }
+
+  /* dashRefresh() 的返回值没有被 onclick 持有，是 fire-and-forget。
+     必须自己让出宏任务让它落地，否则读到的还是"还没失败"的中间态。 */
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  /* ---- (1) 手动路径：点按钮，失败必须被**看见** ---- */
+  resetState();
+  let manualCalls = 0;
+  api = async () => { manualCalls += 1; throw new Error("BOOM"); };
+  bind();                      // 用真实接线，不手工赋 onclick
+  $("dashRefresh").click();    // 桩子按浏览器语义派发 {type:"click"}
+  await settle(); await settle();
+  obs.manual = {
+    /* 一次 loadDashboard 并发打 3 个接口（latest/hourly/daily），
+       所以这里数的是**请求数**而不是轮数；断言只看"有没有"，不看具体值。 */
+    apiCalls: manualCalls,
+    toastCount: toasts.length,
+    toasts: toasts.slice(),
+    refreshing: state.refreshing === true,
+  };
+
+  /* ---- (2) 自动路径：连续失败 3 轮停表，第 4 轮不再发起 ---- */
+  resetState();
+  let autoCalls = 0;
+  api = async () => { autoCalls += 1; throw new Error("BOOM"); };
+  const perTick = [];
+  for (let i = 0; i < 6; i += 1) {
+    const before = autoCalls;
+    await autoRefreshTick();
+    /* 记「这一轮有没有发起请求」而不是请求条数：条数会随 loadDashboard
+       内部接口个数变化，那种数字一改就红，是伪精确。 */
+    perTick.push(autoCalls > before ? 1 : 0);
+  }
+  obs.auto = {
+    perTick: perTick,
+    apiCalls: autoCalls,
+    autoStopped: state.autoStopped === true,
+    failStreak: state.failStreak,
+    refreshTimer: state.refreshTimer,
+    ageTimer: state.ageTimer,
+    /* 自动失败必须**静默**：弱网抖一下就弹红条，用户会去关机重启。 */
+    toastCount: toasts.length,
+    /* 桩子里没有 visibilityState（取值 undefined）。自动轮询能跑起来这件事
+       本身就是判据 "!== hidden" 的证据：若写成 === "visible"，这里是 0 轮。 */
+    visibilityState: String(document.visibilityState),
+  };
+
+  /* ---- (3) 停表之后手动刷新成功：必须把表**重新上起来** ---- */
+  /* 只清 autoStopped 不上表的后果是「角标消失、『N 秒前』还在走、数据再也不更新」——
+     跟这一批要消灭的静默死亡是同一个形态，只是换了个触发点（用户点一次刷新把它
+     "治好"了，然后以为好了）。 */
+  resetState();
+  state.autoStopped = true;
+  state.failStreak = MAX_AUTO_FAILURES;
+  api = async () => [];
+  bind();
+  $("dashRefresh").click();
+  await settle(); await settle();
+  obs.recovered = {
+    autoStopped: state.autoStopped === true,
+    refreshTimer: state.refreshTimer,
+    ageTimer: state.ageTimer,
+    loaded: state.lastLoadedAt > 0,
+    toastCount: toasts.length,
+  };
+  return obs;
+})();
+`;
+}
+
+/* ------------------------------------------------------------------ */
 /* main                                                                */
 /* ------------------------------------------------------------------ */
 function main(argv) {
@@ -249,6 +373,12 @@ function main(argv) {
     // 消费者看到的是红，不是 skip：这一条恰恰不能靠「取不到就跳过」蒙混过去。
     eval(STUBS + src + unitsetDriver(JSON.stringify(rows)));
     console.log(JSON.stringify(globalThis.__obs));
+    return;
+  }
+  if (rest[0] === "--refresh") {
+    // 自动刷新是**异步**的，观测值要等 promise；与 --units 同一种收尾方式。
+    eval(STUBS + src + refreshDriver());
+    globalThis.__obs.then((obs) => console.log(JSON.stringify(obs)));
     return;
   }
   console.error("未知模式: " + rest[0]);

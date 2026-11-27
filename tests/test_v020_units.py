@@ -276,10 +276,16 @@ def test_weekly_and_monthly_rows_also_carry_unit(isolated_db):
 # 5 · 看板：单单位走原表达式，多单位不相加
 # ---------------------------------------------------------------------------
 def _dashboard_body() -> str:
-    """截出 `loadDashboard()` 的函数体（到下一个顶层注释块为止）。"""
-    text: str = (ROOT / "dashboard" / "index.html").read_text(encoding="utf-8")
-    assert "async function loadDashboard()" in text
-    return text.split("async function loadDashboard()", 1)[1].split("/* 质量码翻译成人话", 1)[0]
+    """截出 `loadDashboard()` 的整块函数体（含签名）。
+
+    这里原先自己按「到下一个顶层注释块为止」切片，是**同一件事的第二份实现**：
+    签名一改（`loadDashboard()` → `loadDashboard(opts = {})`）它就整条红，
+    而红的原因是切片的锚点过期，不是产品坏了。现在统一走 `jssource.function_body()`
+    ——按花括号配平取块，不依赖任何注释锚点。
+    """
+    # 签名只写到函数名：把参数表一起写死，等于让这条守卫在"改了参数"时红，
+    # 而那跟它要守的东西（单位分支有没有分叉）毫无关系。批次 4-2 就撞过一次。
+    return jssource.function_body(jssource.code_text(), "async function loadDashboard")
 
 
 def test_dashboard_kpi_has_single_and_mixed_branches():

@@ -27,6 +27,14 @@ import os
 import pathlib
 
 # 仓库根上"不该出现"的产物。`logs` 是目录，单独处理。
+#
+# 本清单只列**我们自己会写出来**的数据产物（`config.json` / `energy.db` / `logs`），
+# 不列工具自己的缓存（`.pytest_cache/`、`__pycache__/`）。判据是「这东西**是不是数据的
+# 落点**」，不是「是不是多出来的文件」。
+#
+# 为什么这条区分值得写下来：把工具缓存也算脏，**第一次误报**就会有人加豁免名单；加了
+# 豁免名单，下一步就是往里塞业务产物——豁免名单是守卫开始腐烂的第一站。
+# 误报是守卫的杀手，这条我们早就定过（见 docstring 约束 1）。
 ARTIFACTS: tuple[str, ...] = ("config.json", "energy.db", "logs")
 
 ENV_FLAG: str = "EMS_TEST_ARTIFACT_GUARD"

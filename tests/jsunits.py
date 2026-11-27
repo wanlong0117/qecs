@@ -100,5 +100,20 @@ def run_unitset(rows: list[dict[str, Any]], html: pathlib.Path | None = None) ->
     return _run(html or DEFAULT_HTML, ["--unitset", payload], f"unitset:{payload}")
 
 
+def run_refresh(html: pathlib.Path | None = None) -> dict[str, Any]:
+    """走一遍刷新链路，返回**行为**观测值（不是源码文本）。
+
+    两次观测：
+      · `manual`：调真实 `bind()` 接线后**点一次刷新按钮**（桩子按浏览器语义派发
+        click），让 `api` 抛错，看这一轮有没有走到 `toast`。
+        ——静默分支没走到 toast 就是"点刷新没反应"。
+      · `auto`：让 `api` 连续抛错，连调 6 次 `autoRefreshTick()`，看每轮有没有发起
+        请求、第几轮停表、停表后还有没有排定时器。
+
+    字段见 `tests/js/dashboard_units.cjs` 的 `refreshDriver()`，本层不解读、不加工。
+    """
+    return _run(html or DEFAULT_HTML, ["--refresh"], "refresh")
+
+
 def clear_cache() -> None:
     _CACHE.clear()

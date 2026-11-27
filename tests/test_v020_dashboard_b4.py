@@ -5,7 +5,7 @@
 函数，`node --check` 照样 PASS（那是运行时错，不是语法错）。这类错误上线后的表现是
 "登录成功、除看板外每个页签点得动但内容全空"，看着像后端 403，比白屏更难查。
 
-所以这一批的守卫分五类，各堵一个盲区：
+所以这一批的守卫分七类，各堵一个盲区：
 
   1. **裸调用必须已声明**（`test_function_bodies_only_call_declared_names`）：
      堵"引用了不存在的函数"。只扫指定函数的函数体，不做全文启发式——全文扫会把
@@ -15,7 +15,11 @@
      `settings.day_floor` 必须同构。-1 天的偏差在默认日切点下完全不可见。
   3. **口径不漏**（链路汇总 / 标签兜底）与 **i18n 齐**。
   4. **事件处理器不许是裸函数引用**（`test_no_bare_event_handler_references`）。
-  5. **桩子忠实度**（`test_harness_stub_dispatches_click_like_a_browser`）：
+  5. **自动刷新三层结构**（`test_dashboard_ui_never_binds_internal_loader` 静态 +
+     `test_manual_refresh_is_not_silent` / `test_autorefresh_stops_after_three_consecutive_failures` /
+     `test_manual_recovery_restarts_the_clock` 行为）。这一类的**行为断言不是可选项**：
+     静默化与停表都是链路上的缺陷，按文本断言只能证明"代码里写着这句话"。
+  6. **桩子忠实度**（`test_harness_stub_dispatches_click_like_a_browser`）：
      它守的不是产品代码，是上面几条守卫**能生效的前提**。
 
 **三台机器，三个职责，各只有一份实现**（这条是批次 4 中途吃过亏才定下来的）：
@@ -81,7 +85,9 @@ def _declared_names(source: str) -> set[str]:
     "signature",
     [
         "function switchTab(name) {",
-        "async function loadDashboard() {",
+        # 只写到函数名：这条守卫验的是"函数体里调用的名字都声明过"，
+        # 把参数表一起写死会让它在"改了参数"时红——那是另一件事。
+        "async function loadDashboard",
         "function dayStart(dateText) {",
         "async function loadDeviceLink() {",
     ],
@@ -218,6 +224,41 @@ def test_dashboard_has_no_external_resources() -> None:
 _BARE_HANDLER = re.compile(r"\.on[a-z]+\s*=\s*[A-Za-z_$][\w$]*\s*;")
 
 
+def test_declaration_block_survives_default_object_params() -> None:
+    """再校准一次仪器：`declaration_block()` 必须跳过**默认参数里的花括号**。
+
+    这不是假想的边界情况——批次 4-2 把签名改成 `loadDashboard(opts = {})` 之后，
+    旧实现用 `source.index("{", start)` 定位函数体，第一个 `{` 恰好是**默认参数**
+    那个空对象，于是返回的"整块"只有 `async function loadDashboard(opts = {}` 这 38 个字符。
+    后果不是红得明显，而是**别的守卫变成了装饰**：
+    `test_v020_units.py` 里"KPI 单单位走原表达式"那些断言，从此是在一段被截断的
+    文本里找字符串——找不到就红（这次是红的），可真要有人顺手把断言放宽，
+    它就会一直绿且一文不值。
+
+    所以这条自测验三件事，缺一条就等于没验：
+      1. 默认参数里的 `{}` 不能让结果提前收尾（函数体必须取全）
+      2. 字符串里的 `}` 不能让配平提前结束
+      3. `const X = {`（无括号）这种最普通的形态仍然正确
+    """
+    sample: str = "\n".join(
+        [
+            "async function f(opts = {}, other = {}) {",
+            '  const label = "}";',
+            "  if (opts.silent === true) { return 1; }",
+            "  return 2;",
+            "}",
+            "const tail = 0;",
+        ]
+    )
+    block: str = jssource.declaration_block(sample, "async function f(opts = {}, other = {}) {")
+    assert block.rstrip().endswith("}"), f"取到的不是完整函数块: {block!r}"
+    assert "return 2;" in block, "默认参数里的 {} 让配平提前收尾了 —— 只取到签名"
+    assert "const tail = 0;" not in block, "配平越界，把后面的顶层语句也算进来了"
+
+    const_block: str = jssource.declaration_block("const MAP = {\n  a: 1,\n};\nconst b = 2;", "const MAP = {")
+    assert const_block == "const MAP = {\n  a: 1,\n}", f"无括号形态取错了: {const_block!r}"
+
+
 def test_comment_stripper_is_calibrated() -> None:
     """先校准仪器：`jssource.strip_comments()` 自己的自测。
 
@@ -285,7 +326,140 @@ def test_no_bare_event_handler_references() -> None:
 
 
 # ===========================================================================
-# 6 · 桩子忠实度：测试替身的接口面必须跟真实浏览器一致
+# 6 · 自动刷新（批次 4-2）：三层结构的行为验收
+# ===========================================================================
+# 这一节的三条守卫合起来钉住一件事：**手动刷新永远不是静默的，自动刷新一定会停**。
+#
+# 为什么非要分成「内部实现 / 手动入口 / 自动入口」三个函数：只靠参数区分时，
+# 「手动刷新被静默」的防线就是"每个调用点都记得传 silent:false"，漏一处就中；
+# 而这种错不报错、不抛异常，表现只是"点刷新没反应"——最难查的那一类。
+# 分成两个命名入口之后，同样的错在结构上不可能发生，再由下面第 1 条守卫把结构钉死。
+def test_dashboard_ui_never_binds_internal_loader() -> None:
+    """UI 只许挂手动入口 `dashRefresh`，**不许**直接挂内部实现 `loadDashboard`。
+
+    这是三层结构的静态那一半：`bind()` 与 `switchTab()` 里只要出现内部实现名，
+    "某个入口悄悄绕开手动入口"就重新成为可能，而后面那条行为断言只能覆盖"刷新按钮"
+    这一条路径，覆盖不了新增的入口。
+
+    `loadDashboard(opts = {})` 收的是**对象**，所以真发生裸引用时
+    `opts` 会收到一个 MouseEvent、`opts.silent` 是 undefined、`=== true` 判假，
+    行为上**恰好**落回非静默——也就是说这个错现在不会立刻表现为故障。
+    正因为如此，光靠行为断言守不住它（不会红），必须有一条结构守卫。
+    """
+    source: str = jssource.code_text()
+    bind_body: str = jssource.function_body(source, "function bind() {")
+    # 阳性对照：接线本身必须在，否则下面那句「不出现 loadDashboard」是空过
+    assert '$("dashRefresh").onclick = () => dashRefresh();' in bind_body, (
+        "刷新按钮没有接到手动入口 dashRefresh() 上"
+    )
+    assert "loadDashboard" not in bind_body, (
+        "bind() 里出现了内部实现 loadDashboard —— UI 必须只挂手动入口 dashRefresh()"
+    )
+    switch_body: str = jssource.function_body(source, "function switchTab(name) {")
+    assert "dashRefresh()" in switch_body, "switchTab() 进入看板时必须走手动入口"
+    assert "loadDashboard" not in switch_body, (
+        "switchTab() 里出现了内部实现 loadDashboard —— 切页签也必须走手动入口"
+    )
+
+
+def test_manual_refresh_is_not_silent() -> None:
+    """**行为**断言：点一次刷新按钮、接口失败，这一轮必须走到 `toast`。
+
+    刻意不写成"断言 `dashRefresh` 函数体里出现 `silent: false`"：那是文本断言，
+    改个变量名就红、真出 bug 却可能不红——它测的是实现细节，而缺陷长在调用链上。
+
+    这里走的是完整链路：真实 `bind()` 接线 → 桩子按浏览器语义派发 click →
+    `dashRefresh()` → `loadDashboard({silent:false})` → catch → `toast()`。
+    链路任何一环被改坏（接线改成静默入口、catch 里判断写反、静默路径提前 return），
+    `toastCount` 就停在 0。
+
+    这个 bug 的形态值得单独写下来：`onclick = loadDashboard` 那种写法下，
+    `silent` 会收到一个 MouseEvent（真值）→ 手动刷新走静默分支 →
+    **不报错、不抛异常、不写日志**，唯一表现是"点了没反应"，而所有人的第一反应
+    是"网络问题"或"后端挂了"。
+    """
+    payload: dict[str, object] = jsunits.run_refresh()
+    manual: dict[str, object] = payload["manual"]  # type: ignore[assignment]
+    assert manual["apiCalls"] > 0, (
+        "点刷新后一个接口都没打 —— 接线断了，这条用例此刻没验任何东西"
+    )
+    assert manual["toastCount"] == 1, (
+        f"手动刷新失败必须弹一次提示，实际弹了 {manual['toastCount']} 次"
+        f"（toasts={manual['toasts']}）—— 0 次就是「点刷新没反应」"
+    )
+    toasts: list[dict[str, object]] = manual["toasts"]  # type: ignore[assignment]
+    assert toasts[0]["isError"] is True, "手动刷新失败必须是错误提示，不是普通提示"
+    assert manual["refreshing"] is False, (
+        "请求结束后单飞锁没释放 —— 之后所有刷新都会被静默跳过"
+    )
+
+
+def test_autorefresh_stops_after_three_consecutive_failures() -> None:
+    """连续失败 3 轮停表：第 4 轮起**不再发起请求**，且不再排定时器。
+
+    为什么要停：一台工控机断网后，定时器会每 30 秒打一次接口打一整晚。日志里是一串
+    GET，没人看得出"这台机器从昨晚 11 点起就没成功了"。停表 + 一个不刺眼的角标，
+    是唯一能让人发现的办法。
+
+    为什么不去测"失败 1 次、2 次还在刷"：那是实现细节。这里只钉两条不变量——
+    **前 3 轮各发起一次、第 4 轮起一次都不发起**，中间怎么计数随便改。
+
+    这条用例能瞬间跑完，靠的是桩子的**手动时钟**（`window.setTimeout` 返回数字句柄
+    但永不触发）。用真定时器的话一轮 30 秒，用例会被加超时标 skip，守卫就废了。
+    """
+    payload: dict[str, object] = jsunits.run_refresh()
+    auto: dict[str, object] = payload["auto"]  # type: ignore[assignment]
+    per_tick: list[int] = auto["perTick"]  # type: ignore[assignment]
+    assert per_tick[:3] == [1, 1, 1], (
+        f"前 3 轮都必须真的发起请求，实际 {per_tick[:3]}"
+        f"（0 说明自动刷新根本没跑起来——检查 visibilityState 判法）"
+    )
+    assert per_tick[3:] == [0, 0, 0], f"第 4 轮起必须停止发起请求，实际 {per_tick[3:]}"
+    assert auto["autoStopped"] is True, "停表标记没置上，角标不会亮"
+    assert auto["refreshTimer"] == 0, (
+        f"停表后仍排着定时器（refreshTimer={auto['refreshTimer']}）——"
+        "「停」只停了一半，下一轮还会醒过来"
+    )
+    assert auto["ageTimer"] == 0, "停表后「N 秒前」的重算定时器还在跑"
+    assert auto["toastCount"] == 0, (
+        f"自动失败弹了 {auto['toastCount']} 次提示 —— 自动刷新必须静默，"
+        "弱网抖一下就弹红条，用户会去关机重启"
+    )
+    # 桩子里没有 visibilityState（undefined）。这条断言把「测试环境的前置条件」
+    # 显式写出来：判据必须是 `!== "hidden"`，写成 `=== "visible"` 会让自动刷新
+    # 在测试里永远不跑，**而这个 bug 在真浏览器里永远不出现**。
+    # 哪天有人"顺手"给桩子补上 visibilityState: "visible"，这里会红，
+    # 逼他重新想一遍这条用例到底在验什么。
+    assert auto["visibilityState"] == "undefined", (
+        f"桩子现在有 document.visibilityState={auto['visibilityState']} 了 —— "
+        "本用例对 `!== \"hidden\"` 这个判法的覆盖前提已变，请重新评估"
+    )
+
+
+def test_manual_recovery_restarts_the_clock() -> None:
+    """停表之后手动刷新成功：**必须把定时器重新排上**，不能只清标记。
+
+    这是我自己在这个批次里新加的一条行为，加守卫的理由和别处一样：
+    **没验过的代码等于没写过。** 只清 `autoStopped` 不上表的后果是
+    「角标消失、『N 秒前』还在走、数据再也不更新」——正好是这一批要消灭的
+    静默死亡形态换了个触发点：用户点一次刷新把状态"治好了"，然后以为它一直在更新。
+
+    断言只看"有没有"，不看具体句柄值：`refreshTimer`/`ageTimer` 都是内部编号，
+    绑死具体数字等于把定时器的实现细节写进测试。
+    """
+    payload: dict[str, object] = jsunits.run_refresh()
+    recovered: dict[str, object] = payload["recovered"]  # type: ignore[assignment]
+    assert recovered["loaded"] is True, "这一轮其实没成功加载 —— 用例前提没成立"
+    assert recovered["autoStopped"] is False, "成功后停表标记没清，角标会一直亮着"
+    assert recovered["refreshTimer"] not in (0, None), (
+        "停表标记清了但定时器没重新排上 —— 数据以后不会再自动更新，"
+        "而界面上看起来一切正常"
+    )
+    assert recovered["ageTimer"] not in (0, None), "「N 秒前」的重算定时器没重新上起来"
+
+
+# ===========================================================================
+# 7 · 桩子忠实度：测试替身的接口面必须跟真实浏览器一致
 # ===========================================================================
 # 为什么这条守卫本身值得存在：它守的不是产品代码，是**上面几条守卫生效的前提**。
 # `__mkEl()` 曾经没有 click()、也不派发 onclick，于是「on* 参数错位」这一整类 bug
