@@ -14,6 +14,8 @@ build/
 
 config.json
 .tmp_*/
+# pytest 的临时根目录（沙箱下必须显式定向，见 CONTRIBUTING 的测试命令）
+.pytest_tmp/
 .coverage
 htmlcov/
 .ruff_cache/
