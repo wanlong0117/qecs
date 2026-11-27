@@ -1,4 +1,4 @@
-"""db.py / schema.sql 验证：幂等建库、13 张业务表 + 版本表、默认值与迁移。"""
+"""db.py / schema.sql 验证：幂等建库、17 张业务表 + 版本表、默认值与迁移。"""
 from __future__ import annotations
 
 import db
@@ -10,6 +10,8 @@ EXPECTED_TABLES = {
     "node", "device", "point", "energy_category", "meter", "meter_point",
     "reading", "reading_latest", "hourly", "daily", "tariff", "event_log",
     "manual_reading",  # v2 第 13 张表
+    # v11（0.2.0 批次 1）：告警规则/状态、只读 API Token、保留策略
+    "alert_rule", "alert_state", "api_token", "retention_policy",
 }
 VERSION_TABLE = "schema_version"
 
@@ -22,10 +24,10 @@ def test_init_db_is_idempotent_and_creates_tables(isolated_db):
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
     )
 
-    # Assert：13 张业务表 + 迁移版本表
+    # Assert：17 张业务表 + 迁移版本表
     names = {row["name"] for row in rows}
     assert names == EXPECTED_TABLES | {VERSION_TABLE}
-    assert len(names) == 14
+    assert len(names) == 18
 
 
 def test_migrations_record_latest_version_once(isolated_db):

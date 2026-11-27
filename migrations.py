@@ -270,6 +270,96 @@ def _v10_device_parity(conn: sqlite3.Connection) -> None:
     _add_column(conn, "device", "parity", "TEXT NOT NULL DEFAULT 'N'")
 
 
+# v11 新增的 4 张表与索引：与 schema.sql 第 14~17 段逐字相同。
+# 为什么是「一句一个元素」而不是一个 executescript 字符串：
+# `sqlite3.executescript()` 执行前会隐式 COMMIT 掉 apply_migrations 里的
+# `BEGIN IMMEDIATE`，失败时 rollback() 会抛 "cannot rollback - no transaction is
+# active"，已建的表留在库里——「迁移失败整体回滚」就成了一句空话。
+# 逐条 conn.execute 才能真正落在同一个事务里（SQLite 的 DDL 是事务性的）。
+_V11_DDL: tuple[str, ...] = (
+    """
+CREATE TABLE IF NOT EXISTS alert_rule (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  rule_type       TEXT    NOT NULL,
+  name            TEXT    NOT NULL,
+  device_id       INTEGER REFERENCES device(id),
+  meter_id        INTEGER REFERENCES meter(id),
+  point_id        INTEGER REFERENCES point(id),
+  severity        TEXT    NOT NULL DEFAULT 'warn'
+                  CHECK (severity IN ('info','warn','error')),
+  threshold_sec   INTEGER,
+  fail_count      INTEGER,
+  window_sec      INTEGER,
+  min_occurrences INTEGER,
+  suppress_sec    INTEGER NOT NULL DEFAULT 1800,
+  notify_recovery INTEGER NOT NULL DEFAULT 1,
+  is_enabled      INTEGER NOT NULL DEFAULT 1,
+  is_demo         INTEGER NOT NULL DEFAULT 0,
+  remark          TEXT,
+  created_at      INTEGER NOT NULL,
+  updated_at      INTEGER NOT NULL
+)""",
+    """
+CREATE UNIQUE INDEX IF NOT EXISTS uq_alert_rule_target
+  ON alert_rule (rule_type, IFNULL(device_id,0), IFNULL(meter_id,0), IFNULL(point_id,0))""",
+    "CREATE INDEX IF NOT EXISTS idx_alert_rule_enabled ON alert_rule(is_enabled)",
+    """
+CREATE TABLE IF NOT EXISTS alert_state (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  rule_id         INTEGER NOT NULL REFERENCES alert_rule(id) ON DELETE CASCADE,
+  target_key      TEXT    NOT NULL,
+  state           TEXT    NOT NULL DEFAULT 'normal'
+                  CHECK (state IN ('normal','firing','resolved')),
+  first_fired_at  INTEGER,
+  last_fired_at   INTEGER,
+  last_notified_at INTEGER,
+  resolved_at     INTEGER,
+  fire_count      INTEGER NOT NULL DEFAULT 0,
+  suppressed_count INTEGER NOT NULL DEFAULT 0,
+  last_value      TEXT,
+  notify_fail_count INTEGER NOT NULL DEFAULT 0,
+  updated_at      INTEGER NOT NULL,
+  UNIQUE (rule_id, target_key)
+)""",
+    "CREATE INDEX IF NOT EXISTS idx_alert_state_state ON alert_state(state, updated_at)",
+    """
+CREATE TABLE IF NOT EXISTS api_token (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  label         TEXT    NOT NULL,
+  token_hash    TEXT    NOT NULL UNIQUE,
+  prefix        TEXT    NOT NULL,
+  created_at    INTEGER NOT NULL,
+  created_ip    TEXT,
+  last_used_at  INTEGER,
+  last_used_ip  TEXT,
+  revoked_at    INTEGER,
+  expires_at    INTEGER,
+  remark        TEXT
+)""",
+    "CREATE INDEX IF NOT EXISTS idx_api_token_revoked ON api_token(revoked_at)",
+    """
+CREATE TABLE IF NOT EXISTS retention_policy (
+  id                 INTEGER PRIMARY KEY CHECK (id = 1),
+  reading_days       INTEGER NOT NULL DEFAULT 90,
+  event_log_max_rows INTEGER NOT NULL DEFAULT 20000,
+  updated_at         INTEGER NOT NULL DEFAULT 0
+)""",
+)
+
+
+def _v11_alerts_token_retention(conn: sqlite3.Connection) -> None:
+    """v11：一次建全 4 张表 + 索引（告警规则/状态、只读 Token、保留策略）。
+
+    为什么一次建全：0.2.0 发布后再加表就是 v12，现场升级要连跳两版。
+    全部 `CREATE ... IF NOT EXISTS` —— 新库由 schema.sql 已经建好，本迁移必须是
+    **空操作而不是报错**（与 v3/v4 建索引同一模式）。
+    逐条 execute 而不是 executescript：见 `_V11_DDL` 上方的说明，只有逐条执行才落在
+    apply_migrations 的 BEGIN IMMEDIATE 里，中途失败才能整体回滚、版本号不落库。
+    """
+    for statement in _V11_DDL:
+        conn.execute(statement)
+
+
 MIGRATIONS: list[Migration] = [
     (1, "baseline: 13 张表", _v1_baseline),
     (2, "daily 增加电价与价格快照字段", _v2_daily_price_snapshot),
@@ -281,6 +371,7 @@ MIGRATIONS: list[Migration] = [
     (8, "停机判定：meter.shutdown_power_w 与 daily.shutdown_hours", _v8_shutdown_threshold),
     (9, "电表满量程翻转：meter.max_reading_kwh", _v9_meter_rollover),
     (10, "串口校验位：device.parity", _v10_device_parity),
+    (11, "告警规则/状态、只读 API Token、保留策略（4 张表）", _v11_alerts_token_retention),
 ]
 
 # 需要临时关闭外键的迁移：SQLite 不允许在事务内改 PRAGMA foreign_keys
