@@ -148,10 +148,37 @@ if SHUTDOWN_POWER_W < 0:
 SHUTDOWN_GAP_MAX_HOURS: int = max(0, _env_int("EMS_SHUTDOWN_GAP_MAX_HOURS", 3))
 
 # ---------- 数据保留与结算门槛 ----------
+# RETENTION_DAYS / EVENT_LOG_MAX_ROWS 是「库表无配置行时的兜底值」：
+# v0.2.0 起实际生效值来自 retention_policy 单行表（aggregation.load_retention），
+# 表为空时回落到这里，因此升级后行为与 v0.1.10 完全一致，不需要回填迁移。
 RETENTION_DAYS: int = 90             # 原始读数保留天数（超期按批删除）
 RETENTION_BATCH: int = 5000          # 单批删除行数，避免长事务锁库
 EVENT_LOG_MAX_ROWS: int = 20000      # 事件日志保留条数上限
 SETTLE_MIN_COVERAGE: float = 0.9     # 日结算定稿门槛：小时覆盖与表覆盖均需 ≥90%
+
+# 保留策略的合法区间（库表写入与读取共用同一套 clamp，避免「存进去 0 天」这种
+# 把全部原始读数一次删空的配置）：天数 7~3650、事件条数 1000~1000000。
+RETENTION_DAYS_MIN: int = 7
+RETENTION_DAYS_MAX: int = 3650
+RETENTION_EVENT_ROWS_MIN: int = 1000
+RETENTION_EVENT_ROWS_MAX: int = 1_000_000
+
+# ---------- 日志落盘（约定 D：单一真源） ----------
+# LOG_TO_FILE=1（Windows 服务由 WinSW 的 <env> 注入）时只挂文件 handler、不挂 stdout，
+# 否则同一份日志会落两遍（应用一份 + WinSW 一份）。默认 0：源码/桌面裸跑走控制台。
+LOG_TO_FILE: bool = os.environ.get("EMS_LOG_TO_FILE", "") not in ("", "0", "false")
+LOG_DIR: Path = app_dir() / "logs"   # frozen = exe 同级/logs；源码 = 项目根/logs
+LOG_MAX_MB: int = max(1, _env_int("EMS_LOG_MAX_MB", 10))
+LOG_MAX_BYTES: int = LOG_MAX_MB * 1024 * 1024   # 单文件上限，默认 10 MiB
+LOG_BACKUP_COUNT: int = max(1, _env_int("EMS_LOG_KEEP", 14))  # 保留份数（跨日期与序号）
+
+# ---------- 只读 API Token（约定 B） ----------
+TOKEN_PREFIX: str = "ems_"           # 便于在日志与抓包里一眼认出是本系统签发的
+TOKEN_PREFIX_LEN: int = 8            # 明文前 8 位，仅供列表识别（会碰撞，不作唯一键）
+TOKEN_MIN_LEN: int = 40              # 长度预检下限：ems_ + token_urlsafe(32) 共 47 字符
+TOKEN_MAX_LEN: int = 64              # 长度预检上限（挡住超长垃圾头）
+TOKEN_TOUCH_THROTTLE_SEC: int = 60   # last_used_at 写库节流窗口（秒）
+TOKEN_LABEL_MAX_LEN: int = 64        # label 长度上限
 
 # ---------- 查询默认时间窗（无参查询必须收敛，否则整表进内存） ----------
 # 100 块表一年 ≈ 87.6 万行 hourly，单次响应可达 180 MB，浏览器与工控机都撑不住。

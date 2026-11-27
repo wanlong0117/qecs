@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Energy EMS · WinSW 服务配置（v0.1.9）
+  Energy EMS · WinSW 服务配置（v0.2.0）
   用法：把本文件与 install-service.bat / uninstall-service.bat / WinSW.exe
         一起复制到 energy_ems.exe 同级的解压目录，然后以管理员身份运行 install-service.bat。
   %BASE% = 本 XML 所在目录（即 energy_ems.exe 同级），因此可写数据 config.json / energy.db
@@ -27,12 +27,18 @@
   <stoptimeout>20 sec</stoptimeout>
   <sleep>2000</sleep>
 
-  <!-- 应用日志是 stdout 单行 JSON（logging_config.py），由 WinSW 落盘并自动轮转 -->
+  <!--
+    日志单一真源（约定 D）：应用自己写 %BASE%\logs\ems-YYYYMMDD.log（按天 + 单文件
+    10MB 上限 + 保留 14 份，见 logging_config.DailySizeRotatingFileHandler），
+    WinSW **不再重定向 stdout**——否则同一份日志会落两遍，排障时无法判断哪份完整。
+    应用内的 Python 层异常仍由 logging 落到上面那个文件；解释器级崩溃（段错误、
+    DLL 缺失、启动失败、退出码）由 WinSW 写入 Windows 事件日志：
+        Get-WinEvent -ProviderName energy-ems -MaxEvents 50
+    logpath 在 mode="none" 下被忽略，保留无害。
+    TODO(批次 5)：README_DEPLOY.md 与 install-service.bat 的 E06 文案里仍写着
+    service-*.log，统一改成 ems-*.log 由批次 5 收口（避免同批既改脚本又改文档）。
+  -->
+  <env name="EMS_LOG_TO_FILE" value="1"/>
   <logpath>%BASE%\logs</logpath>
-  <log mode="roll-by-size-time">
-    <sizeThreshold>10240</sizeThreshold>
-    <pattern>service-%d{yyyyMMdd}.log</pattern>
-    <autoRollAtTime>00:00:00</autoRollAtTime>
-    <keepFiles>14</keepFiles>
-  </log>
+  <log mode="none"/>
 </service>

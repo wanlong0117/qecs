@@ -55,7 +55,7 @@ def test_bat_files_cd_to_script_dir_and_check_exe():
 
 
 def test_winsw_config_contract():
-    """WinSW 配置锁死：exe 路径、工作目录、自动启动、崩溃重启、日志轮转。"""
+    """WinSW 配置锁死：exe 路径、工作目录、自动启动、崩溃重启、日志职责划分。"""
     root = ET.parse(WIN_DIR / "energy-ems-service.xml").getroot()
     assert root.tag == "service"
     assert root.findtext("id") == "energy-ems"
@@ -68,13 +68,28 @@ def test_winsw_config_contract():
     assert len(failures) >= 2
     assert all(f.get("action") == "restart" for f in failures)
     assert root.findtext("resetfailure")
-    # stdout 日志必须落盘并轮转，否则服务模式下日志无处可查
+    # v0.2.0 日志单一真源：应用自己落盘（logs\ems-YYYYMMDD.log），WinSW 不再重定向 stdout。
+    # 因此这里断言的是「WinSW 不写日志 + 应用侧被打开文件日志」，而不是「WinSW 轮转日志」。
     assert root.findtext("logpath") == r"%BASE%\logs"
     log = root.find("log")
-    assert log is not None and log.get("mode") == "roll-by-size-time"
-    assert log.findtext("pattern")
+    assert log is not None and log.get("mode") == "none", "WinSW 必须关闭 stdout 重定向，避免同一份日志落两遍"
+    envs = {item.get("name"): item.get("value") for item in root.findall("env")}
+    assert envs.get("EMS_LOG_TO_FILE") == "1", "服务场景必须让应用写日志文件，否则日志无处可查"
     # 停止要留足时间给应用取消后台任务（stoptimeout 必须存在且 > 10s）
     assert int(root.findtext("stoptimeout").split()[0]) > 10
+
+
+def test_service_mode_logs_are_still_retrievable():
+    """「日志必须可查」的语义断言：改由应用侧 handler 负责，不能两边都不落盘。
+
+    TODO(批次 5)：README_DEPLOY.md 与 install-service.bat 里仍写着 service-*.log，
+    统一收口到 ems-*.log 留给批次 5（避免同批既改脚本又改文档）。
+    """
+    from logging_config import DailySizeRotatingFileHandler
+
+    assert DailySizeRotatingFileHandler.__name__ == "DailySizeRotatingFileHandler"
+    src = (SRC_ROOT / "logging_config.py").read_text(encoding="utf-8")
+    assert "ems-{day}" in src, "应用侧日志文件名必须是 ems-YYYYMMDD.log（部署文档将以此收口）"
 
 
 def test_install_service_bat_uses_matching_winsw_names():

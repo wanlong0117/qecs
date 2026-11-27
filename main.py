@@ -33,7 +33,13 @@ from api_health import router as health_router
 from api_report import router as report_router
 from auth import ConfigError, require_auth
 from collector import collector
-from logging_config import get_logger, setup_logging
+from logging_config import (
+    get_logger,
+    log_dir_hint,
+    log_file_active,
+    log_file_fallback_reason,
+    setup_logging,
+)
 from settings import (
     APP_VERSION,
     DATA_MODE_DEFAULT,
@@ -50,10 +56,24 @@ setup_logging()
 logger = get_logger("main")
 
 
+def _log_destination() -> None:
+    """启动后记录「日志到底写去哪」：落盘失败必须留一条可查的证据。
+
+    不能在 import 期（setup_logging 之后立刻）写这条事件：那时 db.init_db() 还没跑，
+    event_log 表可能根本不存在。所以由 lifespan 在 init_db() 之后调用。
+    """
+    reason: str = log_file_fallback_reason()
+    if reason:
+        db.log_event("warn", "api", "LOG_FILE_FALLBACK", f"日志文件不可写，已回落 stdout: {reason}")
+    elif log_file_active():
+        logger.info("应用日志写入 %s", log_dir_hint())
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """启动：建库 + 按 data_mode 起后台任务；退出：取消任务并记审计日志。"""
     db.init_db()
+    _log_destination()
     config_broken: bool = False
     try:
         config: dict[str, Any] = auth.load_config()
