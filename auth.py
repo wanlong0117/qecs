@@ -578,7 +578,10 @@ def list_tokens() -> list[dict[str, Any]]:
 
 def revoke_token(token_id: int) -> dict[str, Any]:
     """吊销 Token（软删除，保留审计行）。已吊销的再吊销一次视为成功。"""
-    row = query_one("SELECT id, label, prefix, revoked_at, last_used_at FROM api_token WHERE id=?", (int(token_id),))
+    row = query_one(
+        "SELECT id, label, prefix, revoked_at, last_used_at FROM api_token WHERE id=?",
+        (int(token_id),),
+    )
     if row is None:
         raise LookupError(f"Token {token_id} 不存在")
     if row["revoked_at"] is not None:

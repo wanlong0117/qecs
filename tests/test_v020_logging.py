@@ -12,6 +12,7 @@ import logging
 
 import pytest
 
+import db
 import logging_config
 from logging_config import DailySizeRotatingFileHandler
 
@@ -196,3 +197,83 @@ def test_resume_appends_to_todays_file_instead_of_creating_new_one(clean_logging
     content = (tmp_path / "ems-20260101.log").read_text(encoding="utf-8")
     assert "重启前" in content and "重启后" in content
     assert not (tmp_path / "ems-20260101.1.log").exists()
+
+
+def test_formatter_keeps_business_fields_and_exception():
+    """格式化契约不变：业务字段进 payload，异常栈进 exc（现场靠它定位故障）。"""
+    formatter = logging_config.JsonFormatter()
+    try:
+        raise RuntimeError("采集线程炸了")
+    except RuntimeError:
+        import sys
+
+        exc_info = sys.exc_info()
+        record = logging.LogRecord(
+            "ems.collector", logging.ERROR, __file__, 1, "读取失败 device=%s", (3,), exc_info
+        )
+        record.code = "READ_FAIL"
+        record.device_id = 3
+        record.payload = {"nested": 1}
+    payload = json.loads(formatter.format(record))
+    assert payload["message"] == "读取失败 device=3"
+    assert payload["level"] == "ERROR"
+    assert payload["code"] == "READ_FAIL"
+    assert payload["device_id"] == 3
+    assert "采集线程炸了" in payload["exc"]
+    # 非基本类型转成字符串，保证单行 JSON 永远可解析
+    assert payload["payload"] == "{'nested': 1}"
+
+
+def test_handler_exposes_log_dir(tmp_path):
+    """handler 暴露日志目录，供运维脚本与部署文档对齐（不靠猜路径）。"""
+    handler = DailySizeRotatingFileHandler(tmp_path, max_bytes=1024 * 1024, keep=14)
+    try:
+        assert handler.log_dir == tmp_path
+        assert handler.current_seq == 0
+    finally:
+        handler.close()
+
+
+def test_size_probe_failure_never_rotates_or_raises(clean_logging, tmp_path, monkeypatch):
+    """取文件大小失败（stat 报错）时按 0 处理：宁可少轮转一次，也不抛异常。"""
+
+    def boom(path):
+        raise OSError("stat 失败")
+
+    handler = DailySizeRotatingFileHandler(tmp_path, max_bytes=1024 * 1024, keep=14)
+    monkeypatch.setattr(logging_config.os, "stat", boom)
+    assert handler._current_size() == 0
+    handler.emit(_record("stat 失败也要写"))  # 不抛
+    handler.close()
+
+
+def test_prune_protects_current_file_on_clock_rollback(clean_logging, tmp_path, monkeypatch):
+    """系统时钟回拨产生「未来文件」时，正在写的当前文件仍受保护（不删当前）。"""
+    monkeypatch.setattr(logging_config, "_today", lambda: "20260101")
+    (tmp_path / "ems-20260102.log").write_text("时钟回拨前写的", encoding="utf-8")
+    handler = DailySizeRotatingFileHandler(tmp_path, max_bytes=1024 * 1024, keep=1)
+    handler.emit(_record("当前文件"))
+    handler.close()
+    assert (tmp_path / "ems-20260101.log").is_file(), "正在写的文件必须保住"
+    assert "当前文件" in (tmp_path / "ems-20260101.log").read_text(encoding="utf-8")
+
+
+def test_lifespan_records_log_file_fallback_event(clean_logging, isolated_db, monkeypatch):
+    """回落原因由 lifespan 在 init_db() 之后落库（import 期不能写 event_log）。"""
+    import main
+
+    monkeypatch.setattr(main, "log_file_fallback_reason", lambda: "PermissionError: 拒绝访问")
+    main._log_destination()
+    row = db.query_one("SELECT * FROM event_log WHERE code='LOG_FILE_FALLBACK' ORDER BY id DESC")
+    assert row is not None and row["level"] == "warn"
+    assert "PermissionError" in str(row["message"])
+
+
+def test_lifespan_is_silent_when_logging_to_stdout(clean_logging, isolated_db, monkeypatch):
+    """默认（未落盘）时既不写回落事件也不打 info，避免每次启动多一条噪声审计。"""
+    import main
+
+    monkeypatch.setattr(main, "log_file_fallback_reason", lambda: "")
+    monkeypatch.setattr(main, "log_file_active", lambda: False)
+    main._log_destination()
+    assert db.query_one("SELECT * FROM event_log WHERE code='LOG_FILE_FALLBACK'") is None

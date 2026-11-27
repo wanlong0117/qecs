@@ -330,3 +330,23 @@ def test_token_hash_is_deterministic_and_salted_by_entropy_only(ready_db):
     )["token_hash"]
     assert auth.verify_token(data["token"]) is not None
     assert auth.verify_token(data["token"] + "x") is None
+
+
+def test_token_management_rejects_bearer_even_on_get(ready_db):
+    """纵深防御：带 Bearer 的 GET /api/token 也要被拒（中间件只拦非 GET）。
+
+    一把泄露的只读凭据如果能列出/吊销其它 Token，就能自我续命、无限扩散；
+    这里断言的是 api_token.py 里的显式检查，而不是中间件（中间件放行 GET）。
+    """
+    async def scenario():
+        async with _client() as client:
+            await _login(client)
+            plain: str = (await _create(client))["token"]
+            headers: dict[str, str] = _bearer(plain)
+            for method, path in (("GET", "/api/token"),):
+                response = await client.request(method, path, headers=headers)
+                assert response.status_code == 405, response.text
+                assert "会话登录" in response.json()["error"]
+
+    run(scenario())
+

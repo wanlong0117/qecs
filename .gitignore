@@ -6,6 +6,7 @@ __pycache__/
 *.db-wal
 *.db-shm
 data/
+logs/
 dist/
 build/
 *.egg-info/

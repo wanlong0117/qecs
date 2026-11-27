@@ -83,13 +83,24 @@ class DailySizeRotatingFileHandler(logging.FileHandler):
     def __init__(
         self,
         log_dir: str | Path,
-        max_bytes: int = _settings.LOG_MAX_BYTES,
-        keep: int = _settings.LOG_BACKUP_COUNT,
+        max_bytes: int | None = None,
+        keep: int | None = None,
         encoding: str = "utf-8",
     ) -> None:
+        """Args:
+            log_dir: 日志目录（不存在则创建；不可写会抛 OSError，由调用方回落）。
+            max_bytes: 单文件上限；缺省读 `settings.LOG_MAX_BYTES`（调用时读取，
+                便于用例/部署脚本在运行期调整，而不是 import 期固化）。
+            keep: 保留份数；缺省读 `settings.LOG_BACKUP_COUNT`。
+            encoding: 固定 utf-8（中文 message 必须可读）。
+        """
         self._log_dir: Path = Path(log_dir)
-        self._max_bytes: int = max(_MIN_MAX_BYTES, int(max_bytes))
-        self._keep: int = max(1, int(keep))
+        self._max_bytes: int = max(
+            _MIN_MAX_BYTES, int(max_bytes if max_bytes is not None else _settings.LOG_MAX_BYTES)
+        )
+        self._keep: int = max(
+            1, int(keep if keep is not None else _settings.LOG_BACKUP_COUNT)
+        )
         # 目录不可写时这里直接抛 OSError，由 setup_logging 回落 stdout
         self._log_dir.mkdir(parents=True, exist_ok=True)
         self._day: str = _today()
