@@ -184,6 +184,44 @@ TOKEN_MAX_LEN: int = 64              # 长度预检上限（挡住超长垃圾�
 TOKEN_TOUCH_THROTTLE_SEC: int = 60   # last_used_at 写库节流窗口（秒）
 TOKEN_LABEL_MAX_LEN: int = 64        # label 长度上限
 
+# ---------- 告警引擎（批次 2） ----------
+# 通道凭据一律走环境变量、**不进库**：webhook URL 里带 `key=` / `access_token=`，
+# 属于部署级凭据，和 energy.db 一起进备份就会被整个拷走（见架构文档 §2.1 的取舍）。
+# 单个实例只推一个群，够用且不引入 alert_channel 表。
+ALERT_ENABLED: bool = os.environ.get("EMS_ALERT_ENABLED", "") not in ("", "0", "false")
+ALERT_WEBHOOK: str = (os.environ.get("EMS_ALERT_WEBHOOK", "") or "").strip()
+# wecom（企业微信，URL 自带 key=）| dingtalk（钉钉，多数现场开了加签）
+ALERT_CHANNEL: str = (os.environ.get("EMS_ALERT_CHANNEL", "") or "wecom").strip().lower()
+ALERT_SECRET: str = (os.environ.get("EMS_ALERT_SECRET", "") or "").strip()
+# 评估周期：30s 对「设备断线」这类分钟级故障足够，也让 SQLite 的读放大可忽略。
+ALERT_TICK_SEC: int = max(5, _env_int("EMS_ALERT_TICK_SEC", 30))
+# 有界队列：200 条足够覆盖一次「全厂断线」的突发，再大只会推迟真实告警的发送。
+ALERT_QUEUE_MAX: int = max(1, _env_int("EMS_ALERT_QUEUE_MAX", 200))
+# 每条消息最多试 3 次（1s→2s→4s）。无上限重试 + 有界队列 = 毒丸消息把队列堵死，
+# 比丢一条消息糟得多：后面的真实告警全被挡住。
+ALERT_RETRY_MAX: int = max(1, _env_int("EMS_ALERT_RETRY_MAX", 3))
+ALERT_RETRY_BASE_SEC: float = max(0.1, _env_float("EMS_ALERT_RETRY_BASE_SEC", 1.0))
+# 熔断：连续 5 条失败 → 静默 300s。期间不排队、不补发（补发会瞬间打空队列、挤掉当下
+# 的真实告警，而断网 5 分钟后的补发本身没有信息价值）。
+ALERT_CIRCUIT_FAILS: int = max(1, _env_int("EMS_ALERT_CIRCUIT_FAILS", 5))
+ALERT_CIRCUIT_SEC: int = max(1, _env_int("EMS_ALERT_CIRCUIT_SEC", 300))
+ALERT_HTTP_TIMEOUT_SEC: float = max(1.0, _env_float("EMS_ALERT_HTTP_TIMEOUT_SEC", 5.0))
+# 日结缺失的宽限：日切点后 1 小时内不算缺失（结算本身在日切 +10 分钟跑，留足补算时间）。
+ALERT_SETTLE_GRACE_SEC: int = max(0, _env_int("EMS_ALERT_SETTLE_GRACE_SEC", 3600))
+# 新建规则的默认抑制窗口；库里已有值以库为准（列 NOT NULL DEFAULT 1800）。
+ALERT_SUPPRESS_SEC: int = max(0, _env_int("EMS_ALERT_SUPPRESS_SEC", 1800))
+ALERT_WINDOW_SEC: int = 600          # power_anomaly 默认统计窗口
+ALERT_STATE_KEEP_DAYS: int = 30      # alert_state 里 normal/resolved 行的保留天数
+ALERT_STATE_HISTORY_ROWS: int = 100  # GET /api/alert/state 返回的历史条数
+# 规则枚举：与 schema.sql 里 alert_rule 的 CHECK / 注释保持一致，改一边必须改另一边。
+ALERT_RULE_TYPES: tuple[str, ...] = (
+    "device_offline", "power_anomaly", "settle_missing", "collect_fail",
+)
+ALERT_SEVERITIES: tuple[str, ...] = ("info", "warn", "error")
+ALERT_CHANNELS: tuple[str, ...] = ("wecom", "dingtalk")
+ALERT_NAME_MAX_LEN: int = 64
+ALERT_REMARK_MAX_LEN: int = 200
+
 # ---------- 查询默认时间窗（无参查询必须收敛，否则整表进内存） ----------
 # 100 块表一年 ≈ 87.6 万行 hourly，单次响应可达 180 MB，浏览器与工控机都撑不住。
 QUERY_HOURLY_DEFAULT_DAYS: int = 3   # /api/hourly 未给时间窗时默认最近 3 天

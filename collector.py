@@ -52,6 +52,13 @@ class Collector:
         # 否则 CPU 空转 + 每秒一条日志。device_id -> 允许下次复活的时间（单调时钟）。
         self._revive_hold: dict[int, float] = {}
         self._revive_delay: dict[int, float] = {}
+        # 连续失败轮数：device_id -> 轮数。**只给告警引擎读**，纯内存计数器。
+        # 为什么不查库：device.last_error 只能表达「最近一次报了什么错」，
+        # event_log 的 READ_FAIL 又有 60 秒节流折叠，数出来是「折叠后的条数」而不是
+        # 「连续失败了几轮」——长轮询间隔的设备永远数不够。
+        # 这里不 import alert、不碰队列、不发网络：DB 写在线程池里跑，而 asyncio.Queue
+        # 非线程安全，从线程池 put_nowait 会丢事件循环唤醒（表现为「告警有时延迟」）。
+        self._fail_streak: dict[int, int] = {}
 
     async def start(self) -> None:
         """常驻调度器：监听 reload_event，增删设备采集协程，并定期复活异常退出的任务。"""
@@ -119,6 +126,19 @@ class Collector:
         # 本轮判定要重建的设备必须立即建起来，hold 只拦「下一轮」的重复复活
         self._sync_tasks(forced=revived_ids)
 
+    def failure_streak(self, device_id: int) -> int:
+        """设备连续失败轮数（供告警引擎读取；从不抛异常）。
+
+        读单个键不需要锁：GIL 保证 dict 单键读写不会撕裂，最坏读到上一轮的值——
+        对「连续失败 N 次」这个量级完全够用，而加锁会让采集循环多一个热点。
+        重启后归零可以接受（重启本来就要重新累计，且此时链路已重建）。
+        """
+        return int(self._fail_streak.get(int(device_id), 0))
+
+    def _mark_round(self, device_id: int, ok: bool) -> None:
+        """记一轮采集结果：成功清零，整轮失败 +1。只碰内存，不做 IO、不 await。"""
+        self._fail_streak[int(device_id)] = 0 if ok else self.failure_streak(device_id) + 1
+
     def _clear_revive_backoff(self, device_id: int) -> None:
         """设备恢复正常采集后清掉复活退避，下次真崩了仍能按 1 秒起步重建。"""
         self._revive_hold.pop(device_id, None)
@@ -157,6 +177,10 @@ class Collector:
                     task.cancel()  # 配置变更：旧任务会在下一个 await 处退出
                 del self.tasks[device_id]
                 self._sigs.pop(device_id, None)
+                # 设备被删/停用：失败计数必须一起清掉，否则「删掉后重建成同 ID」会继承
+                # 旧计数——与本项目踩过的「主键复用继承旧读数」是同一类坑，一上线就报
+                # 「连续失败 5 轮」而实际上刚建好。
+                self._fail_streak.pop(device_id, None)
                 continue
             signature: str = self._device_sig(wanted[device_id])
             if signature != self._sigs.get(device_id):
@@ -164,6 +188,8 @@ class Collector:
                 task.cancel()
                 del self.tasks[device_id]
                 self._sigs.pop(device_id, None)
+                # 改配置重建 = 重新开始累计（现场改完 IP 期望看到「失败清零」）
+                self._fail_streak.pop(device_id, None)
                 changed.append(str(device_id))
 
         now: float = time.monotonic()
@@ -338,6 +364,8 @@ class Collector:
                 await asyncio.to_thread(
                     self.write_batch, rows, device_id if any_ok else None
                 )
+                # 告警引擎唯一的数据来源：本轮的成败。同步、无 IO、无 await。
+                self._mark_round(device_id, any_ok)
                 if any_ok:
                     self._clear_revive_backoff(device_id)
                     backoff = RECONNECT_BACKOFF_BASE_SEC
@@ -352,6 +380,9 @@ class Collector:
             except asyncio.CancelledError:
                 raise  # 热生效/关停时正常退出
             except (ModbusError, OSError, ValueError, sqlite3.Error) as exc:
+                # 整轮异常（查点位失败、写库失败、客户端构造失败）也算一轮失败，
+                # 否则「设备一直在抛异常」这条最该报的故障反而永远是 0 轮。
+                self._mark_round(device_id, False)
                 await asyncio.to_thread(
                     db.log_event_throttled,
                     "error", "collector", "READ_FAIL",
