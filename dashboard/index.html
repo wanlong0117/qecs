@@ -630,11 +630,16 @@ function fmtHourLabel(ts) {
 }
 function dayStart(dateText) {
   // 日切点可配（EMS_DAY_START_HOUR / EMS_TZ_OFFSET_HOURS → 后端 day_boundary_utc_hour）。
-  // 写死 "T00:00:00Z" 只在默认 08:00 本地口径下正确；改了日切点，前端筛选窗
-  // 就整体平移，报表会少算/多算一截首尾小时。
+  // 公式必须与后端 `settings.day_floor` **同构**：((ts - b) // 86400) * 86400 + b。
+  // 只加偏移（ts + b）拿到的是「随便某个时刻」，不是「落在 b 点上的日界」：
+  // 取 b=22h、dateText=11-27，旧写法给 11-27 22:00Z，后端给 11-26 22:00Z，**正好差 86400 秒**。
+  // b=0 时两者都退化到 UTC 午夜，所以这个错只在改过日切点的现场才暴露——而那时
+  // 报表筛选窗会整体偏一天，导出的数看着正常、日期全错。
   if (!dateText) return "";
   const boundary = Number(state.dayBoundaryUtcHour) || 0;
-  return String(Math.floor(Date.parse(dateText + "T00:00:00Z") / 1000) + boundary * 3600);
+  const utcMidnight = Math.floor(Date.parse(dateText + "T00:00:00Z") / 1000);
+  const offset = boundary * 3600;
+  return String(Math.floor((utcMidnight - offset) / 86400) * 86400 + offset);
 }
 function fmtTime(ts) {
   if (!ts) return "-";
@@ -1037,16 +1042,30 @@ async function loadDeviceLink() {
     const offline = count("offline");
     const never = count("never");
     const demo = count("demo");
+    const disabled = count("disabled");
+    const manual = count("manual");
+    // 汇总必须把**每一个** state 都数进来。漏掉 disabled/manual 的后果不是「显示不清」，
+    // 是统计口径丢了：50 台 protocol='manual' + 1 台在线会显示「全部在线」，
+    // 而下面圆点里躺着 50 个灰点——两种信息互相打脸，用户只会认为汇总坏了。
     const parts = [t("link_online") + " " + count("online")];
     if (offline) parts.push(t("link_offline_n") + " " + offline);
     if (never) parts.push(t("link_never_n") + " " + never);
+    if (disabled) parts.push(t("link_disabled") + " " + disabled);
+    if (manual) parts.push(t("link_manual") + " " + manual);
     if (demo) parts.push(t("link_demo") + " " + demo);
-    $("linkSummary").textContent = offline || never || demo
-      ? parts.join(" · ") : t("link_all_ok");
+    // 「全部在线」的判据是 devices.length，不是「上面几个计数都为 0」——
+    // 后者每加一个 state 就会悄悄失效一次，这次漏 disabled/manual 就是这么发生的。
+    $("linkSummary").textContent = count("online") === devices.length
+      ? t("link_all_ok") : parts.join(" · ");
     // 只有真的在采集的设备才谈「多久没数据」：演示/人工/停用的设备显示 stale 是噪音
     const timed = new Set(["online", "offline"]);
     list.innerHTML = devices.map((item) => {
-      const label = t("link_" + item.state) || item.label;
+      // `t()` 永不返回假值（未命中时返回键名本身），所以 `t(...) || item.label` 是**死代码**：
+      // 缺一个 link_* 键时页面直接把 `link_manual` 这个键名显示给现场，而后端
+      // `link.py` 的 LABELS 里本来有权威中文。兜底要判「是否未命中」，不是判真假。
+      const labelKey = "link_" + item.state;
+      const translated = t(labelKey);
+      const label = translated === labelKey ? item.label : translated;
       const stale = timed.has(item.state) && item.stale_sec !== null && item.stale_sec !== undefined
         ? " · " + Math.round(item.stale_sec / 60) + "m" : "";
       const title = item.last_error ? esc(item.last_error) : esc(label);
