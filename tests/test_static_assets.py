@@ -60,6 +60,79 @@ def test_dashboard_has_no_hardcoded_mock_data(isolated_db):
         assert endpoint in text, f"看板应读取真实 API: {endpoint}"
     # 周/月报表按 kind 动态拼接成 /api/weekly、/api/monthly，仍是真实 API
     assert '"/api/" + kind' in text, "周/月报表应经 /api/{kind} 读取真实数据"
+    # 告警配置区（批次 4-4）的三个入口同样是真实 API
+    for endpoint in ("/api/alert/rules", "/api/alert/state", "/api/alert/test"):
+        assert endpoint in text, f"告警区应读取真实 API: {endpoint}"
+
+
+def test_dashboard_alert_region_is_wired_and_shows_relative_heartbeat(isolated_db):
+    """批次 4-4：告警配置区在「配置」页签内、四个入口都接线、心跳是相对量。
+
+    这一区最容易犯的三种错，各自长什么样：
+      · **加了按钮没接线**——点了没反应，控制台不报任何错，只有人点过才知道；
+      · **心跳写成裸时间戳**——`1767229215` 要人自己减一次才知道是刚才还是十分钟前，
+        而现场不会算，**偏偏那正是「看起来一切正常」的那段区间**；
+      · **心跳定时器在离开页签时没停**——后台养一个没人看的 interval，
+        表现是「切走很久回来，数字是旧的但还在跳」。
+    """
+    text = _html()
+
+    # ① 区域位置：必须在 tab-config 区块内（不新增第 7 个页签）
+    config_start = text.index('id="tab-config"')
+    next_section = text.find('<section class="tab"', config_start)
+    region = text[config_start:next_section if next_section != -1 else len(text)]
+    for node_id in ("alertRuleTable", "alertHeartbeat", "alertChannel", "alertBanner"):
+        assert f'id="{node_id}"' in region, f"告警区的 {node_id} 必须落在「配置」页签内"
+
+    # ② 四个入口都接到函数上（不是只画了按钮）
+    for pair in (("alertRefresh", "loadAlertConfig"), ("alertTest", "testAlert"),
+                 ("alertSave", "saveAlertRule"), ("alertNew", "buildAlertForm")):
+        button_id, handler = pair
+        # 用 [^\n]* 而不是 [^;]*：处理器体内可以有分号（`{ a(); b(); }`），
+        # 按分号截断会把「接了线但写了两个语句」的按钮判成没接线——假红。
+        assert re.search(rf'\$\("{button_id}"\)\.onclick\s*=[^\n]*{handler}', text), (
+            f"{button_id} 没有接到 {handler} 上——按钮画了但点了没反应"
+        )
+
+    # ③ 心跳必须是相对量。判据落在**渲染函数体内 textContent 的右侧**，不看变量名：
+    #    第一版写成「全文不得出现 last_evaluated_at」，而那是**后端字段名**，
+    #    前端 state 里叫 alertLastEval —— 那条断言永远不会红（变异测试实测：改成
+    #    裸时间戳后它照样通过）。一条不会红的断言比没有断言更坏，因为它占着位置。
+    heart_match = re.search(r"function renderAlertHeartbeat\(\)\s*\{(.*?)\n\}", text, re.S)
+    assert heart_match, "找不到 renderAlertHeartbeat 函数体"
+    heart_body = heart_match.group(1)
+    assigns = re.findall(r"textContent\s*=\s*([^;]+);", heart_body)
+    assert assigns, "renderAlertHeartbeat 应该给 textContent 赋值"
+    assert any("ageText" in expr for expr in assigns), (
+        "心跳必须显示相对量（ageText：「12 秒前」），不能是裸时间戳——"
+        "现场不会自己把 1767229215 换算成「刚刚」"
+    )
+    assert not any("alertLastEval" in expr for expr in assigns), (
+        "textContent 不得直接写 alertLastEval：那是秒级时间戳，不是给人看的"
+    )
+    assert "fresh_seconds" in heart_body and "fresh_minutes" in heart_body, (
+        "相对量要复用已有的 fresh_seconds / fresh_minutes，不要再造一套「N 秒前」文案"
+    )
+
+    # ④ 心跳定时器：config 分支启动，非 config 分支必须停
+    switch_match = re.search(r"function switchTab\(name\)\s*\{(.*?)\n\}", text, re.S)
+    assert switch_match, "找不到 switchTab 函数体"
+    switch_body = switch_match.group(1)
+    assert "startAlertHeart()" in switch_body, "切到「配置」应启动心跳重算"
+    assert "stopAlertHeart()" in switch_body, (
+        "离开「配置」必须停掉心跳定时器，否则后台一直跑一个没人看的 interval"
+    )
+    # 条件与调用之间允许有别的语句（同一行内），否则「先起心跳再加载」这种
+    # 完全正确的写法会被判成没接线。
+    assert re.search(r'name === "config"\)[^\n]*loadAlertConfig\(\)', switch_body), (
+        "切到「配置」应加载告警规则"
+    )
+    # ⑤ 告警区**不得**进自动刷新：那会冲掉用户填了一半的表单
+    dash_branch = re.search(r'if \(name === "dashboard"\)\s*\{([^}]*)\}', switch_body)
+    assert dash_branch is not None
+    assert "loadAlertConfig" not in dash_branch.group(1), (
+        "自动刷新不得覆盖告警配置区——那里有用户正在填、还没保存的表单"
+    )
 
 
 def test_pyinstaller_spec_has_datas_and_hiddenimports(isolated_db):

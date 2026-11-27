@@ -427,6 +427,31 @@
       </div>
     </div>
     <div class="card"><div class="tablewrap"><table id="cfgTable"></table></div></div>
+    <!-- ===== 告警规则（批次 4-4）=====
+         并入「配置」页签，不新增第 7 个页签。本区**永不自动刷新**：
+         这里可能有用户填了一半的表单，刷新会把输入冲掉。
+         通道状态只显示「已配置 / 未配置」，**不显示 webhook 地址**——
+         那个地址带 key=，截图发群里就等于把机器人凭据发出去。 -->
+    <div class="card" id="alertCard">
+      <div class="flexbetween"><h3 data-i18n="alert_title">告警规则</h3>
+        <div class="row" style="margin:0">
+          <button id="alertRefresh" class="ghost small" type="button" data-i18n="refresh">刷新</button>
+          <button id="alertTest" class="ghost small" type="button" data-i18n="alert_test_btn">测试发送</button>
+        </div>
+      </div>
+      <!-- 通道状态 + 引擎心跳。两者必须分开显示：
+           通道坏了 ≠ 引擎停了，判读方式完全不同（见架构文档 §2.5 判读表）。 -->
+      <div class="hint" id="alertChannel">-</div>
+      <div class="hint" id="alertHeartbeat">-</div>
+      <div class="hint" id="alertBanner" hidden></div>
+      <div class="hint" id="alertTestResult" hidden></div>
+      <div class="formgrid" id="alertForm"></div>
+      <div class="row" style="margin-top:12px">
+        <button id="alertSave" class="primary" type="button" data-i18n="alert_save">保存规则</button>
+        <button id="alertNew" class="ghost" type="button" data-i18n="alert_new">新建规则</button>
+      </div>
+      <div class="tablewrap"><table id="alertRuleTable"></table></div>
+    </div>
     <div class="card">
       <h3 data-i18n="trial_title">点位试读</h3>
       <div class="row"><label><span data-i18n="point">点位</span><select id="trialPoint"></select></label>
@@ -553,7 +578,20 @@ const I18N = {
     link_hint: "断线按缺数据计，不算停机豁免：该时段会拖住日结定稿，而不是被当成停产放行。",
     q_ok: "正常", q_timeout: "超时", q_bad: "异常", q_manual: "人工",
     rep_covered: "覆盖小时", rep_shutdown: "停机小时",
-    rep_coverage_hint: "覆盖小时=当日有数据的小时数（满值 24）；停机小时=功率低于停机阈值的时段，不计入完整度分母。周/月汇总没有小时概念，导出 Excel 可看每日明细。"
+    rep_coverage_hint: "覆盖小时=当日有数据的小时数（满值 24）；停机小时=功率低于停机阈值的时段，不计入完整度分母。周/月汇总没有小时概念，导出 Excel 可看每日明细。",
+    alert_title: "告警规则", alert_test_btn: "测试发送", alert_save: "保存规则", alert_new: "新建规则",
+    alert_channel_ok: "告警通道：已配置", alert_channel_missing: "告警通道：未配置（规则照常评估，但不会推送）",
+    alert_heartbeat_ok: "告警引擎：最近评估 ", alert_heartbeat_never: "告警引擎：尚未评估过",
+    alert_heartbeat_stale: "告警引擎：已停更 ", alert_heartbeat_stale_hint: "（停更且无评估失败 = 可能卡死；持续有评估失败 = 在跑但每轮都失败）",
+    alert_test_sending: "正在发送测试消息…", alert_test_ok: "测试消息已送达", alert_test_fail: "测试发送失败",
+    alert_no_rules: "还没有告警规则", alert_enabled: "启用", alert_disabled: "停用",
+    alert_rule_type: "规则类型", alert_rule_name: "名称", alert_severity: "级别",
+    alert_target: "目标（留空=全局）", alert_suppress: "抑制窗口(秒)", alert_recovery: "恢复时通知",
+    alert_col_rule: "规则", alert_col_target: "目标", alert_col_state: "状态", alert_col_since: "起始",
+    alert_state_firing: "告警中", alert_state_resolved: "已恢复",
+    alert_delete_hint: "删除规则会一并清掉它的告警状态",
+    rt_device_offline: "设备断线", rt_power_anomaly: "功率异常", rt_settle_missing: "日结缺失", rt_collect_fail: "采集失败",
+    sev_info: "提示", sev_warn: "警告", sev_error: "严重"
   },
   en: {
     app_title: "Energy EMS", logout_btn: "Logout", tab_login: "Login", tab_dashboard: "Dashboard",
@@ -593,7 +631,20 @@ const I18N = {
     link_hint: "Offline hours count as missing data, not as shutdown: they hold the daily settlement back instead of being exempted.",
     q_ok: "OK", q_timeout: "Timeout", q_bad: "Invalid", q_manual: "Manual",
     rep_covered: "Covered hrs", rep_shutdown: "Shutdown hrs",
-    rep_coverage_hint: "Covered hrs = hours with data that day (max 24). Shutdown hrs = periods below the shutdown threshold, excluded from the completeness denominator. Weekly/monthly buckets have no hourly notion — export Excel for per-day detail."
+    rep_coverage_hint: "Covered hrs = hours with data that day (max 24). Shutdown hrs = periods below the shutdown threshold, excluded from the completeness denominator. Weekly/monthly buckets have no hourly notion — export Excel for per-day detail.",
+    alert_title: "Alert Rules", alert_test_btn: "Send Test", alert_save: "Save Rule", alert_new: "New Rule",
+    alert_channel_ok: "Alert channel: configured", alert_channel_missing: "Alert channel: not configured (rules still evaluate, nothing is pushed)",
+    alert_heartbeat_ok: "Alert engine: last evaluated ", alert_heartbeat_never: "Alert engine: never evaluated",
+    alert_heartbeat_stale: "Alert engine: no update for ", alert_heartbeat_stale_hint: " (stale + no eval failures = likely stuck; repeated eval failures = running but failing every round)",
+    alert_test_sending: "Sending test message…", alert_test_ok: "Test message delivered", alert_test_fail: "Test send failed",
+    alert_no_rules: "No alert rules yet", alert_enabled: "Enabled", alert_disabled: "Disabled",
+    alert_rule_type: "Rule type", alert_rule_name: "Name", alert_severity: "Severity",
+    alert_target: "Target (blank = global)", alert_suppress: "Suppress window (s)", alert_recovery: "Notify on recovery",
+    alert_col_rule: "Rule", alert_col_target: "Target", alert_col_state: "State", alert_col_since: "Since",
+    alert_state_firing: "Firing", alert_state_resolved: "Resolved",
+    alert_delete_hint: "Deleting a rule also clears its alert state",
+    rt_device_offline: "Device offline", rt_power_anomaly: "Power anomaly", rt_settle_missing: "Missing settlement", rt_collect_fail: "Collect failure",
+    sev_info: "Info", sev_warn: "Warning", sev_error: "Critical"
   }
 };
 const state = { lang: "zh", authed: false, mode: "simulate", mustChangePassword: false,
@@ -608,7 +659,11 @@ const state = { lang: "zh", authed: false, mode: "simulate", mustChangePassword:
                 refreshing: false,     // 单飞锁：进行中不重入
                 lastLoadedAt: 0,       // 看板数据最后一次成功拉取的时刻（ms）
                 failStreak: 0,         // 连续失败轮数：满 3 才提示
-                autoStopped: false };  // 连续失败到上限后停表（用户切页签回来可恢复）
+                autoStopped: false,    // 连续失败到上限后停表（用户切页签回来可恢复）
+                // ---- 告警配置区状态（批次 4-4）----
+                alertEditing: null,    // 正在编辑的规则 id；null = 新建
+                alertHeartTimer: 0,    // 心跳「N 秒前」的独立重算句柄（与数据刷新分开）
+                alertLastEval: 0 };    // 引擎最近一次评估的时间戳（秒），0 = 尚未评估
 /* 自动刷新间隔。30 秒对「分钟级」的能耗看板足够，也不会让工控机扛不住；
    改这里只影响轮询频率，不影响「最后更新」的显示（那是本地算的）。 */
 const REFRESH_SEC = 30;
@@ -760,7 +815,11 @@ function switchTab(name) {
      唯一防线，也是这一批最容易犯的错。 */
   if (name === "dashboard") { dashRefresh(); startAutoRefresh(); }
   else { stopAutoRefresh(); }
-  if (name === "config") loadConfig();
+  /* 告警心跳只在配置页签走，离开就停：那是个纯本地的相对量重算，
+     留在后台跑等于养一个没人看的 interval。三个离开路径都走 else 分支
+     （切别的页签 / switchTab("login") / logout 后的回登录页），所以一处就够。 */
+  if (name === "config") { startAlertHeart(); loadConfig(); loadAlertConfig(); }
+  else { stopAlertHeart(); }
   if (name === "report") loadReport();
   if (name === "manual") loadManualPage();
   if (name === "events") loadEvents();
@@ -1396,6 +1455,252 @@ async function saveConfig() {
     toast(t("saved"));
   } catch (e) { toast(e.message, true); }
 }
+
+/* ===== 告警配置区（批次 4-4）=====
+
+   三组容易混的判读，写在这里免得下一个人重新踩：
+
+   · 通道「未配置」≠ 通道「坏了」。前者是 EMS_ALERT_WEBHOOK 没设（规则照常评估、
+     只是没有出口），后者是配了但发不出去。两者的处置完全不同。
+   · 引擎「停更」≠ 引擎「卡死」。停更且 event_log 无 ALERT_EVAL_FAIL 才是卡死；
+     停更但持续有 ALERT_EVAL_FAIL 是「在跑、每轮都失败」。只按前者提示会把后者误报成
+     卡死，现场照着「重启服务」折腾半天。
+   · 心跳必须显示成相对量（「12 秒前」），不能显示裸时间戳：1767229215 要人自己减一次
+     才知道是刚才还是十分钟前，而现场不会算——**而那正好是「看起来一切正常」的那段区间**。
+
+   本区**永不自动刷新**（自动刷新只挂在看板页签上）：这里有用户填了一半、还没保存的
+   表单，刷新会把输入冲掉。心跳的相对量由独立 timer 重算，不依赖数据请求——
+   数据拉失败时它也要继续走，否则「3 秒前」会冻在那儿，而冻住的时间正是最像正常的一种坏。 */
+
+/* 心跳「停更」的显示阈值（秒）。**这是显示阈值，不是判据**：
+   判据是「停更 + event_log 有没有 ALERT_EVAL_FAIL」，前端看不到 event_log，
+   所以这里只负责「看起来不太对」，把判断留给运维。
+   取 180 是因为 ALERT_TICK_SEC 默认 30，三分钟已是它的 6 倍，足够排除一次抖动。 */
+const ALERT_STALE_SEC = 180;
+
+const ALERT_RULE_TYPES = ["device_offline", "power_anomaly", "settle_missing", "collect_fail"];
+const ALERT_SEVERITIES = ["info", "warn", "error"];
+/* 这三个是「至多填一列」的目标维度；留空 = 全局规则（settle_missing 只能全局）。 */
+const ALERT_INT_FIELDS = new Set(["device_id", "meter_id", "point_id", "suppress_sec", "notify_recovery"]);
+
+function buildAlertForm(rule) {
+  const form = $("alertForm");
+  if (!form) return;
+  const cur = rule || {};
+  const rows = [
+    ["rule_type", t("alert_rule_type"),
+      '<select data-af="rule_type">' +
+      ALERT_RULE_TYPES.map((value) => '<option value="' + value + '"' +
+        ((cur.rule_type || "device_offline") === value ? " selected" : "") + ">" +
+        esc(t("rt_" + value)) + "</option>").join("") + "</select>"],
+    ["name", t("alert_rule_name"),
+      '<input data-af="name" type="text" value="' + esc(cur.name || "") + '">'],
+    ["severity", t("alert_severity"),
+      '<select data-af="severity">' +
+      ALERT_SEVERITIES.map((value) => '<option value="' + value + '"' +
+        ((cur.severity || "warn") === value ? " selected" : "") + ">" +
+        esc(t("sev_" + value)) + "</option>").join("") + "</select>"],
+    ["target", t("alert_target"),
+      '<div class="row" style="margin:0;gap:6px">' +
+      ["device_id", "meter_id", "point_id"].map((field) =>
+        '<input data-af="' + field + '" type="number" min="1" style="width:88px" placeholder="' +
+        field.replace("_id", "") + '" value="' + (cur[field] === null || cur[field] === undefined ? "" : esc(cur[field])) + '">'
+      ).join("") + "</div>"],
+    ["suppress_sec", t("alert_suppress"),
+      '<input data-af="suppress_sec" type="number" min="0" value="' +
+      (cur.suppress_sec === null || cur.suppress_sec === undefined ? "1800" : esc(cur.suppress_sec)) + '">'],
+    ["notify_recovery", t("alert_recovery"),
+      '<select data-af="notify_recovery">' +
+      '<option value="1"' + (Number(cur.notify_recovery === undefined ? 1 : cur.notify_recovery) ? " selected" : "") + ">" + esc(t("yes")) + "</option>" +
+      '<option value="0"' + (Number(cur.notify_recovery === undefined ? 1 : cur.notify_recovery) ? "" : " selected") + ">" + esc(t("no")) + "</option></select>"],
+    ["is_enabled", t("alert_enabled"),
+      '<select data-af="is_enabled">' +
+      '<option value="1"' + (Number(cur.is_enabled === undefined ? 1 : cur.is_enabled) ? " selected" : "") + ">" + esc(t("alert_enabled")) + "</option>" +
+      '<option value="0"' + (Number(cur.is_enabled === undefined ? 1 : cur.is_enabled) ? "" : " selected") + ">" + esc(t("alert_disabled")) + "</option></select>"]
+  ];
+  form.innerHTML = rows.map(([field, label, control]) =>
+    '<label data-afl="' + field + '"><span>' + esc(label) + "</span>" + control + "</label>").join("");
+}
+
+function readAlertForm() {
+  const body = {};
+  $("alertForm").querySelectorAll("[data-af]").forEach((input) => {
+    const field = input.dataset.af;
+    const raw = String(input.value).trim();
+    if (ALERT_INT_FIELDS.has(field)) body[field] = raw === "" ? null : Number.parseInt(raw, 10);
+    else body[field] = raw === "" ? null : raw;
+  });
+  return body;
+}
+
+/* 心跳的相对量重算。**只读 state.alertLastEval，不打接口**——
+   跟数据请求解耦，请求失败时它仍然要走。 */
+function renderAlertHeartbeat() {
+  const node = $("alertHeartbeat");
+  if (!node) return;
+  const ts = Number(state.alertLastEval) || 0;
+  if (!ts) { node.textContent = t("alert_heartbeat_never"); return; }
+  const age = Math.max(0, Math.floor(Date.now() / 1000) - ts);
+  const ageText = age < 60
+    ? age + t("fresh_seconds")
+    : Math.floor(age / 60) + t("fresh_minutes");
+  if (age >= ALERT_STALE_SEC) {
+    node.textContent = t("alert_heartbeat_stale") + ageText + t("alert_heartbeat_stale_hint");
+  } else {
+    node.textContent = t("alert_heartbeat_ok") + ageText;
+  }
+}
+
+function startAlertHeart() {
+  if (state.alertHeartTimer) return;
+  renderAlertHeartbeat();
+  state.alertHeartTimer = window.setInterval(renderAlertHeartbeat, REFRESH_TICK_MS);
+}
+
+function stopAlertHeart() {
+  if (state.alertHeartTimer) {
+    window.clearInterval(state.alertHeartTimer);
+    state.alertHeartTimer = 0;
+  }
+}
+
+async function loadAlertConfig() {
+  if (!state.authed) return;
+  try {
+    /* 两个接口一起打：规则列表带主数据，state 带「有几条在响 + 通道 + 引擎心跳」。
+       渠道状态只能从 state 拿到（rules 里没有），所以不能只打一个。 */
+    const [rulesData, stateData] = await Promise.all([
+      api("/api/alert/rules"),
+      api("/api/alert/state")
+    ]);
+    const rules = (rulesData && rulesData.items) || [];
+    const warnings = (rulesData && rulesData.warnings) || [];
+    const live = stateData || {};
+
+    /* 顶层提示。**判据只有一套**：只看 warnings.length——后端保证无提示时是 `[]`
+       而不是省略键。曾经两套判据（length 与 key in data）并存，结果是某类提示
+       永远不显示，且只在特定数据组合下复现。 */
+    const banner = $("alertBanner");
+    if (banner) {
+      if (warnings.length) { banner.hidden = false; banner.textContent = warnings.join("；"); }
+      else { banner.hidden = true; banner.textContent = ""; }
+    }
+
+    /* 通道：显示「已配置 / 未配置」，**绝不显示地址**——那个地址带 key=，
+       截图发群里就等于把机器人凭据发出去。 */
+    const channel = live.channel || {};
+    const channelNode = $("alertChannel");
+    if (channelNode) {
+      const firing = Number(live.firing) || 0;
+      const channelText = channel.configured ? t("alert_channel_ok") : t("alert_channel_missing");
+      channelNode.textContent = channelText + (firing ? "　·　" + t("alert_state_firing") + " " + firing : "");
+    }
+
+    /* 心跳的**数值**存进 state，渲染交给 renderAlertHeartbeat()。
+       不在这里拼字符串：这个函数只在拉到数据时跑一次，而相对量要每秒自己走。 */
+    state.alertLastEval = Number((live.engine || {}).last_evaluated_at) || 0;
+    renderAlertHeartbeat();
+
+    await renderAlertRuleTable(rules);
+  } catch (e) { toast(e.message, true); }
+}
+
+async function renderAlertRuleTable(rules) {
+  const table = $("alertRuleTable");
+  if (!table) return;
+  const head = "<thead><tr><th>id</th><th>" + esc(t("alert_col_rule")) + "</th><th>" +
+    esc(t("alert_severity")) + "</th><th>" + esc(t("alert_col_target")) + "</th><th>" +
+    esc(t("alert_col_state")) + "</th><th>op</th></tr></thead>";
+  if (!rules.length) {
+    table.innerHTML = head + '<tbody><tr><td colspan="6">' + esc(t("alert_no_rules")) + "</td></tr></tbody>";
+    return;
+  }
+  const targetOf = (row) => {
+    if (row.device_id) return "device " + row.device_id;
+    if (row.meter_id) return "meter " + row.meter_id;
+    if (row.point_id) return "point " + row.point_id;
+    return "global";
+  };
+  table.innerHTML = head + "<tbody>" + rules.map((row) => {
+    const enabled = Number(row.is_enabled) === 1;
+    return "<tr><td>" + esc(row.id) + "</td>" +
+      "<td>" + esc(t("rt_" + row.rule_type)) + " · " + esc(row.name) + "</td>" +
+      "<td>" + esc(t("sev_" + row.severity)) + "</td>" +
+      "<td>" + esc(targetOf(row)) + "</td>" +
+      "<td>" + esc(enabled ? t("alert_enabled") : t("alert_disabled")) + "</td>" +
+      '<td><button class="ghost small" data-aedit="' + esc(row.id) + '">' + esc(t("edit")) + "</button> " +
+      '<button class="ghost small" data-atoggle="' + esc(row.id) + '" data-on="' + (enabled ? "0" : "1") + '">' +
+      esc(enabled ? t("alert_disabled") : t("alert_enabled")) + "</button> " +
+      '<button class="ghost small danger" data-adel="' + esc(row.id) + '">' + esc(t("delete")) + "</button></td></tr>";
+  }).join("") + "</tbody>";
+
+  table.querySelectorAll("[data-aedit]").forEach((button) => button.onclick = () => {
+    const row = rules.find((item) => String(item.id) === button.dataset.aedit);
+    if (!row) return;
+    state.alertEditing = row.id;
+    buildAlertForm(row);
+  });
+  table.querySelectorAll("[data-atoggle]").forEach((button) => button.onclick = async () => {
+    const row = rules.find((item) => String(item.id) === button.dataset.atoggle);
+    if (!row) return;
+    try {
+      /* PUT 走「合并后整体校验」，但 `rule_type` 与 `name` 在请求模型里没有默认值，
+         所以必须连它们一起带上——只发 `{is_enabled}` 会被 422 挡回来。 */
+      await api("/api/alert/rules/" + button.dataset.atoggle, {
+        method: "PUT",
+        body: { rule_type: row.rule_type, name: row.name, is_enabled: Number(button.dataset.on) }
+      });
+      await loadAlertConfig();
+      toast(t("saved"));
+    } catch (e) { toast(e.message, true); }
+  });
+  table.querySelectorAll("[data-adel]").forEach((button) => button.onclick = async () => {
+    if (!window.confirm(t("confirm_delete"))) return;
+    try {
+      await api("/api/alert/rules/" + button.dataset.adel, { method: "DELETE" });
+      state.alertEditing = null;
+      buildAlertForm(null);
+      await loadAlertConfig();
+      toast(t("saved"));
+    } catch (e) { toast(e.message, true); }
+  });
+}
+
+async function saveAlertRule() {
+  const body = readAlertForm();
+  const id = state.alertEditing;
+  try {
+    if (id) await api("/api/alert/rules/" + id, { method: "PUT", body: body });
+    else await api("/api/alert/rules", { method: "POST", body: body });
+    state.alertEditing = null;
+    buildAlertForm(null);
+    await loadAlertConfig();
+    toast(t("saved"));
+  } catch (e) { toast(e.message, true); }
+}
+
+async function testAlert() {
+  const node = $("alertTestResult");
+  if (node) { node.hidden = false; node.textContent = t("alert_test_sending"); }
+  try {
+    /* 三个坑（架构文档 §2.5）：
+       ① 字段在 data 里，外面有统一信封——写成 resp.delivered 拿到的是 undefined；
+       ② **发送失败也是 HTTP 200**，只能看 data.delivered，不能看状态码；
+       ③ /test 不动 notify_fail_count，所以能放心多点几次，不污染看板统计。 */
+    const data = await api("/api/alert/test", { method: "POST" });
+    const delivered = !!(data && data.delivered);
+    const elapsed = data && data.elapsed_ms !== undefined ? "（" + data.elapsed_ms + "ms）" : "";
+    const text = (delivered ? t("alert_test_ok") : t("alert_test_fail")) + elapsed +
+      (data && data.error ? "：" + data.error : "");
+    if (node) node.textContent = text;
+    toast(text, !delivered);
+  } catch (e) {
+    /* 未配置通道时后端回 400 + 明确文案（不是 500）：那是现场最常见的问题，
+       直接展示后端那句话，不要另写一句。 */
+    if (node) node.textContent = t("alert_test_fail") + "：" + e.message;
+    toast(e.message, true);
+  }
+}
 async function trialRead() {
   const id = $("trialPoint").value;
   if (!id) { toast(t("select_point"), true); return; }
@@ -1596,6 +1901,12 @@ function bind() {
     buildForm(res, null);
   };
   $("trialBtn").onclick = () => trialRead();
+  /* 告警区四个入口。绑定和上面同一段，避免「加了个按钮但没接线」——
+     那种错在页面上表现为点了没反应，而控制台不报任何错。 */
+  $("alertRefresh").onclick = () => { loadAlertConfig(); };
+  $("alertTest").onclick = () => testAlert();
+  $("alertSave").onclick = () => saveAlertRule();
+  $("alertNew").onclick = () => { state.alertEditing = null; buildAlertForm(null); };
   $("modeSwitchBtn").onclick = () => doSwitchMode();
   $("repLoad").onclick = () => loadReport();
   $("repXlsx").onclick = () => exportReport("xlsx");
