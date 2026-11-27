@@ -87,6 +87,12 @@
 
 ### 修复（顺手堵掉的坑）
 
+- **`threshold_sec` 不再把「没有链路概念」的设备报成断线**：`device_offline` 配了显式
+  阈值时，原实现无条件用 `stale_sec` 重算命中，绕过了 `link.classify` 的
+  `disabled`/`manual`/`demo`/`never` 判定。于是一台「在跑的设备因检修改成 `is_enabled=0`、
+  `last_ok_at` 保留原值」的设备，从停用那一刻起**每 30 秒报一次断线**，直到有人去删规则；
+  而「轮询 60s 但要求 10 分钟才报」恰恰是阈值的设计用法。现在阈值只覆盖「窗口多长」，
+  不覆盖「这类设备有没有链路」。
 - **迁移失败不再留半张表**：`sqlite3.executescript()` 执行前会隐式 COMMIT 掉
   `apply_migrations` 的 `BEGIN IMMEDIATE`，失败时 `rollback()` 抛
   `cannot rollback - no transaction is active`，已建的表留在库里。迁移 11 改为逐条

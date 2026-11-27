@@ -20,7 +20,7 @@
 
 1. **队列有界 + 丢最旧**：全厂断线时告警会瞬间堆满，宁可丢最旧的也要保证最新的能进来；
    丢弃计数用 `log_event_throttled(window_sec=60)` 折叠，避免「队列满」把审计日志刷爆。
-2. **每条消息最多试 3 次**（1s→2s→4s）。无上限重试 + 有界队列 = 毒丸消息把队列堵死，
+2. **每条消息最多试 3 次**（即 2 次退避：1s、2s，最坏总共等 3 秒）。无上限重试 + 有界队列 = 毒丸消息把队列堵死，
    比丢一条消息糟得多：后面的真实告警全被挡住，而且看日志只会看到「一直在重试」。
 3. **熔断**：连续 5 条失败静默 300s。断网 5 分钟后的补发没有信息价值，而补发会瞬间
    打空一个 200 容量的队列、挤掉当下的真实告警。
@@ -63,7 +63,7 @@ from typing import Any
 import db
 import settings as _settings
 from collector import collector
-from link import STATE_OFFLINE, classify, stale_after_sec
+from link import STATE_OFFLINE, STATE_ONLINE, classify, stale_after_sec
 from logging_config import get_logger
 from settings import SECONDS_PER_DAY, SECONDS_PER_MINUTE, day_floor
 
@@ -165,7 +165,7 @@ class ChannelTemplate:
         """判定响应：返回 (成功, 可重试, 错误描述)。
 
         「可重试」与「失败」必须分开：关键词不匹配（钉钉 310000）是配置错误，重试 100 次
-        也还是失败，白占 3 次退避 7 秒；限流（45009 / 130101）则应该退避后再试。
+        也还是失败，白占 2 次退避、白白多等 3 秒；限流（45009 / 130101）则应该退避后再试。
         """
         raise NotImplementedError
 
@@ -318,7 +318,7 @@ class Notifier:
             template: 通道模板（决定报文与成功判定）。
             url: webhook 地址；空串表示未配置（引擎照常评估，只是不发送）。
             retry_max / retry_base_sec / circuit_fails / circuit_sec / timeout_sec:
-                缺省读 settings，用例可注入极小值避免真的等 7 秒。
+                缺省读 settings，用例可注入极小值避免真的等满退避（默认最坏 3 秒）。
             opener: 发送函数，缺省 `urllib.request.urlopen`；用例注入假 opener 计调用次数。
         """
         self.template: ChannelTemplate = template
@@ -640,8 +640,14 @@ class AlertEngine:
             state: str = str(info["state"])
             hit: bool = state == STATE_OFFLINE
             stale: Any = info.get("stale_sec")
-            if threshold is not None and stale is not None:
-                # 显式阈值覆盖 link 的 ×3 窗口：现场常有「轮询 60s 但要求 10 分钟才报」的需求
+            # 显式阈值只覆盖「窗口多长」，**不覆盖「这类设备有没有链路概念」**。
+            #
+            # 只在 online / offline 两种真正有链路的状态上重算：disabled（检修停用）、
+            # manual（人工录入）、demo（演示数据）、never（从未连通）必须保持
+            # `link.classify` 的结论。否则一台「在跑的设备被停用、last_ok_at 保留原值」的
+            # 设备会从停用那一刻起每 tick 都报断线，直到有人去删规则——而这类规则配
+            # threshold_sec 恰恰是文档推荐用法（「轮询 60s 但要求 10 分钟才报」）。
+            if threshold is not None and stale is not None and state in (STATE_ONLINE, STATE_OFFLINE):
                 hit = int(stale) > int(threshold)
             window: int = int(threshold) if threshold is not None else stale_after_sec(
                 device.get("poll_interval")

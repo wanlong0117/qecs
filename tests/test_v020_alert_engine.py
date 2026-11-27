@@ -704,3 +704,61 @@ def test_lifespan_starts_and_stops_the_alert_engine(ready_db):
         names = {task.get_name() for task in alert_engine._tasks}
         assert names == {"ems-alert-evaluate", "ems-alert-send"}, names
     assert alert_engine._tasks == [], "关停后必须清空，否则下一个事件循环会 await 到死"
+
+
+# ---------------------------------------------------------------------------
+# threshold_sec 的边界：只改「窗口多长」，不改「这类设备有没有链路概念」
+# ---------------------------------------------------------------------------
+def test_threshold_override_narrows_window_for_linkable_devices(isolated_db):
+    """阈值确实生效（这是功能本身），但只在 online/offline 两种状态上重算。
+
+    背景：QA 报的缺陷是 `hit = int(stale) > int(threshold)` **无条件**覆盖成功，
+    于是 `disabled`（检修停用、`last_ok_at` 保留原值）与 `manual`（人工录入）设备
+    只要配了阈值就每 tick 都报断线。修法是让它只覆盖窗口、不覆盖「有没有链路」。
+    这条用例同时守住两个方向：阈值**不能被吃掉**，也不能**越权**。
+    """
+    now: int = int(time.time())
+    # 三种「有链路」的设备，stale 都是 400 秒；默认窗口 = poll_interval(60) × 3 = 180 秒
+    wide: int = create_device(name="阈值 600")
+    narrow: int = create_device(name="阈值 300")
+    default: int = create_device(name="不配阈值")
+    for device_id in (wide, narrow, default):
+        _silence_device(device_id, now, offline_sec=400)
+    _create_rule(device_id=wide, name="阈值 600", threshold_sec=600)   # 400 < 600 → 不报
+    _create_rule(device_id=narrow, name="阈值 300", threshold_sec=300)  # 400 > 300 → 报
+    _create_rule(device_id=default, name="不配阈值")                    # 400 > 180 → 报
+
+    hit_targets = {message.target_key for message in _engine(_notifier()).evaluate_once(now)}
+    assert hit_targets == {f"device:{narrow}", f"device:{default}"}, (
+        f"阈值要么没生效、要么把不该报的报了：{hit_targets}"
+    )
+
+
+def test_threshold_override_never_alarms_devices_without_a_link(isolated_db):
+    """停用 / 人工录入 / 演示 / 从未连通：配了阈值也一律不报（by design）。
+
+    现场最典型的触发路径：一台在跑的设备因检修改成 `is_enabled=0`，`last_ok_at`
+    不会清空。若阈值分支只看 `stale_sec`，这台「已经停用」的设备会从那一刻起每 tick
+    都报断线，直到有人去删规则——而且只报这一台，最难联想到是阈值分支。
+    """
+    now: int = int(time.time())
+    disabled: int = create_device(name="检修停用", is_enabled=0)
+    _silence_device(disabled, now, offline_sec=7200)
+    manual_id: int = int(db.execute(
+        "INSERT INTO device (name, protocol, host, port, poll_interval, is_enabled, last_ok_at)"
+        " VALUES ('人工表','manual','-',502,60,1,?)",
+        (now - 7200,),
+    ))
+    demo_id: int = int(db.execute(
+        "INSERT INTO device (name, protocol, host, port, poll_interval, is_enabled, is_demo,"
+        " last_ok_at) VALUES ('演示网关','modbus_tcp','127.0.0.1',502,60,1,1,?)",
+        (now - 7200,),
+    ))
+    never_id: int = create_device(name="从未连通")  # last_ok_at 为 NULL
+    for device_id in (disabled, manual_id, demo_id, never_id):
+        _create_rule(
+            device_id=device_id, name=f"规则-{device_id}", threshold_sec=600
+        )
+    assert _engine(_notifier()).evaluate_once(now) == [], (
+        "没有链路概念的设备（停用/人工/演示/从未连通）不该被报断线"
+    )

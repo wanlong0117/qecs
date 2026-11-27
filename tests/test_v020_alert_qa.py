@@ -747,14 +747,8 @@ def test_b15_collector_stays_decoupled_from_alert_engine():
 # ---------------------------------------------------------------------------
 # 附加发现（不在 lead 的 19 条清单内，但属于「现场会被误报叫醒」一类）
 # ---------------------------------------------------------------------------
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "已确认缺陷：device_offline 配了 threshold_sec 时，"
-        "`hit = int(stale) > int(threshold)` 会绕过 link.classify 的 disabled/manual/demo 判定，"
-        "把「已停用/人工录入」的设备报成断线。见 alert.py::_eval_device_offline 第 643-645 行。"
-    ),
-)
+# 已修复（alert.py::_eval_device_offline 只在 online/offline 上重算阈值）：
+# 原来这里是 @pytest.mark.xfail(strict=True)，修复后按 QA 的要求摘掉标记，转为正向守卫。
 def test_x1_threshold_override_must_not_alarm_disabled_devices(isolated_db):
     """停用的设备不该因为配了 threshold_sec 就被报断线。"""
     now: int = 1_767_225_600
@@ -767,13 +761,7 @@ def test_x1_threshold_override_must_not_alarm_disabled_devices(isolated_db):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "已确认缺陷：同上，manual（人工录入）设备没有链路概念，"
-        "但 threshold_sec 覆盖分支只看 stale_sec，不看 protocol。"
-    ),
-)
+# 已修复：同 x1，摘掉 xfail 标记转为正向守卫。
 def test_x2_threshold_override_must_not_alarm_manual_devices(isolated_db):
     """人工录入设备没有链路概念，配了阈值也不该报断线。"""
     now: int = 1_767_225_600
