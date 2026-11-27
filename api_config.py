@@ -54,6 +54,15 @@ MODEL_MAP: dict[str, type[BaseModel]] = {
     "tariff": TariffIn,
 }
 
+# 哪些资源会被 alert_rule 的外键引用（资源名 -> alert_rule 里对应的列）。
+# v0.2.0 批次 2 之后 `DELETE /api/config/device/{id}` 会因为这张表而失败，
+# 所以删除前必须先查一次、把规则名报给现场（见 ConfigService._check_alert_refs）。
+_ALERT_REF_COLUMNS: dict[str, str] = {
+    "device": "device_id",
+    "meter": "meter_id",
+    "point": "point_id",
+}
+
 
 class ConfigService:
     """配置资源服务层：通用 CRUD + 点位校验 + 设备连接测试。"""
@@ -281,6 +290,28 @@ class ConfigService:
             self._audit("修改", resource, item_id, self._diff_text(old, updated))
         return updated
 
+    def _check_alert_refs(self, resource: str, item_id: int) -> None:
+        """删除前预检：被告警规则引用时给出**具体规则名**，而不是「请先解除关联」。
+
+        为什么不能只靠外键报错：`alert_rule` 的 FK 让删除必然失败，但 `_conflict_text`
+        只能看到一句 `FOREIGN KEY constraint failed`，回给现场的是「该记录仍被其它数据
+        引用」——人会在 `meter_point` 里翻半天，永远找不到那条告警规则。
+        """
+        column: str | None = _ALERT_REF_COLUMNS.get(resource)
+        if column is None:
+            return
+        rows = db.query(
+            f"SELECT name FROM alert_rule WHERE {column}=? ORDER BY id", (int(item_id),)
+        )
+        if not rows:
+            return
+        names: list[str] = [str(row["name"]) for row in rows]
+        head: str = "、".join(f"「{name}」" for name in names[:5])
+        more: str = f" 等 {len(names)} 条" if len(names) > 5 else ""
+        raise ValueError(
+            f"该记录仍被告警规则引用：{head}{more}；请先到「告警配置」删除或改绑这些规则"
+        )
+
     def delete(self, resource: str, item_id: int) -> bool:
         """删除记录，并在同事务内清掉挂在它名下的历史数据。
 
@@ -290,6 +321,7 @@ class ConfigService:
         """
         self._check_resource(resource)
         old: dict[str, Any] = self.get(resource, item_id)  # 不存在则抛 LookupError -> 404
+        self._check_alert_refs(resource, item_id)
         cleaned: dict[str, int] = {}
         with db.transaction() as conn:
             for table, column in self.CLEANUP_RULES.get(resource, ()):
@@ -401,7 +433,13 @@ def _conflict_text(exc: sqlite3.IntegrityError) -> tuple[str, str]:
     if "UNIQUE" in text:
         return "DUPLICATE_CONFLICT", "该关联已存在，请勿重复添加"
     if "FOREIGN KEY" in text:
-        return "FK_CONFLICT", "该记录仍被其它数据引用，请先解除关联后再操作"
+        # 「解除关联」这句话本身没错，但没说是哪张表的关联。v0.2.0 起最常见的引用方
+        # 是 alert_rule（删设备/表/点位会遇到），所以把这条提示写进兜底文案里，
+        # 让人第一时间想到去告警配置页看一眼。
+        return (
+            "FK_CONFLICT",
+            "该记录仍被其它数据引用（常见于告警规则、表-点位关联），请先解除关联后再操作",
+        )
     return "CONSTRAINT_CONFLICT", "数据约束冲突，请检查关联关系"
 
 

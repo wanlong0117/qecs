@@ -13,6 +13,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validat
 
 import db
 from settings import (
+    ALERT_NAME_MAX_LEN,
+    ALERT_REMARK_MAX_LEN,
+    ALERT_RULE_TYPES,
+    ALERT_SEVERITIES,
     BYTE_ORDERS,
     DATA_MODES,
     MANUAL_MAX_ABS_VALUE,
@@ -512,3 +516,130 @@ class RetentionIn(_BaseIn):
 
     reading_days: int
     event_log_max_rows: int
+
+
+# ---------------------------------------------------------------------------
+# 告警规则（v0.2.0 批次 2）
+# ---------------------------------------------------------------------------
+# 每个 rule_type 允许填哪些目标维度。放在这里而不是散在 API 里：新建与更新
+# （更新是「合并后的完整规则」再校验）必须用同一张表，否则两条路径会分叉。
+ALERT_TARGET_FIELDS: dict[str, tuple[str, ...]] = {
+    "device_offline": ("device_id",),
+    "collect_fail": ("device_id",),
+    "power_anomaly": ("point_id",),
+    "settle_missing": (),
+}
+
+
+def validate_alert_rule(rule: dict[str, Any]) -> dict[str, Any]:
+    """校验（并规范化）一条告警规则的完整形态；非法抛 ValueError（API 转 400）。
+
+    为什么必须校验「维度组合」而不是只校验字段类型：`settle_missing` 挂上 `device_id`
+    之后，引擎照样每 tick 跑、`alert_state` 照样写，但**永远不会命中**——现场看到的是
+    「规则建好了却不报警」，最难排查。宁可在保存时挡掉。
+    """
+    rule_type: str = str(rule.get("rule_type") or "").strip()
+    if rule_type not in ALERT_RULE_TYPES:
+        raise ValueError(f"rule_type 必须是 {'/'.join(ALERT_RULE_TYPES)} 之一，收到 {rule_type!r}")
+
+    severity: str = str(rule.get("severity") or "warn").strip()
+    if severity not in ALERT_SEVERITIES:
+        raise ValueError(f"severity 必须是 {'/'.join(ALERT_SEVERITIES)} 之一")
+
+    name: str = str(rule.get("name") or "").strip()
+    if not name:
+        raise ValueError("规则名称不能为空（通知标题与列表里都要靠它区分）")
+    if len(name) > ALERT_NAME_MAX_LEN:
+        raise ValueError(f"规则名称最长 {ALERT_NAME_MAX_LEN} 字符")
+    remark: Any = rule.get("remark")
+    if remark is not None and len(str(remark)) > ALERT_REMARK_MAX_LEN:
+        raise ValueError(f"备注最长 {ALERT_REMARK_MAX_LEN} 字符")
+
+    allowed: tuple[str, ...] = ALERT_TARGET_FIELDS[rule_type]
+    filled: dict[str, int] = {}
+    for field_name in ("device_id", "meter_id", "point_id"):
+        value: Any = rule.get(field_name)
+        if value is None or value == "":
+            continue
+        try:
+            number: int = int(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{field_name} 必须是整数") from exc
+        if number <= 0:
+            raise ValueError(f"{field_name} 必须是正整数")
+        filled[field_name] = number
+    if "meter_id" in filled and "meter_id" not in allowed:
+        raise ValueError("当前版本没有按表（meter）维度的告警规则，请按设备或点位配置")
+    for field_name in filled:
+        if field_name not in allowed:
+            raise ValueError(
+                f"{rule_type} 规则不支持 {field_name}（只允许 {', '.join(allowed) or '全局'}）"
+            )
+
+    normalized: dict[str, Any] = dict(rule)
+    normalized["rule_type"] = rule_type
+    normalized["name"] = name
+    normalized["severity"] = severity
+    normalized["remark"] = None if remark is None else str(remark).strip() or None
+    for field_name in ("device_id", "meter_id", "point_id"):
+        normalized[field_name] = filled.get(field_name)
+    normalized["threshold_sec"] = _bounded_int(rule.get("threshold_sec"), "threshold_sec", 0, 86400)
+    normalized["fail_count"] = _bounded_int(rule.get("fail_count"), "fail_count", 1, 1000)
+    normalized["window_sec"] = _bounded_int(rule.get("window_sec"), "window_sec", 60, 86400)
+    normalized["min_occurrences"] = _bounded_int(
+        rule.get("min_occurrences"), "min_occurrences", 1, 100000
+    )
+    suppress_sec: int | None = _bounded_int(rule.get("suppress_sec"), "suppress_sec", 0, 604800)
+    normalized["suppress_sec"] = suppress_sec if suppress_sec is not None else 1800
+    normalized["notify_recovery"] = 1 if _as_flag(rule.get("notify_recovery"), 1) else 0
+    normalized["is_enabled"] = 1 if _as_flag(rule.get("is_enabled"), 1) else 0
+    return normalized
+
+
+def _bounded_int(value: Any, field_name: str, low: int, high: int) -> int | None:
+    """可空整数 + 区间校验；None 表示「用引擎默认值」。"""
+    if value is None or value == "":
+        return None
+    try:
+        number: int = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{field_name} 必须是整数") from exc
+    if number < low or number > high:
+        raise ValueError(f"{field_name} 必须在 {low}~{high} 之间")
+    return number
+
+
+def _as_flag(value: Any, default: int) -> int:
+    """把各种「真」写法归一成 1/0（前端可能传 true / "1" / 1）。"""
+    if value is None or value == "":
+        return default
+    if isinstance(value, str):
+        return 0 if value.strip().lower() in ("0", "false", "no", "off") else 1
+    return 1 if value else 0
+
+
+class AlertRuleIn(_BaseIn):
+    """POST /api/alert/rules 与 PUT /api/alert/rules/{id} 的请求模型。
+
+    全部字段可空：更新走「合并后整体校验」（见 `validate_alert_rule`），
+    这样只改 `is_enabled` 的请求不必把整条规则重传一遍。
+    """
+
+    rule_type: str
+    name: str
+    device_id: int | None = None
+    meter_id: int | None = None
+    point_id: int | None = None
+    severity: str = "warn"
+    threshold_sec: int | None = None
+    fail_count: int | None = None
+    window_sec: int | None = None
+    min_occurrences: int | None = None
+    suppress_sec: int | None = None
+    notify_recovery: int | None = None
+    is_enabled: int | None = None
+    remark: str | None = None
+
+    def normalized(self) -> dict[str, Any]:
+        """校验并返回可直接落库的字段字典（非法抛 ValueError → 400）。"""
+        return validate_alert_rule(self.model_dump())

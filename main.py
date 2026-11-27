@@ -27,6 +27,8 @@ from uvicorn.config import LOGGING_CONFIG
 import auth
 import db
 from aggregation import aggregator
+from alert import alert_engine
+from api_alert import router as alert_router
 from api_auth import router as auth_router
 from api_config import router as config_router
 from api_data import router as data_router
@@ -131,10 +133,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     if not config_broken:
         # 两种模式都启动正式结算循环（日切点 +10 分钟结算昨日 + 补算遗漏日）
         background.append(asyncio.create_task(aggregator.run_loop(), name="ems-aggregator"))
+        # 告警引擎最后启动：它读的是 collector 的失败计数与 aggregation 写好的 daily，
+        # 先起只会让头几轮读到空数据、白记几条「日结缺失」。
+        await alert_engine.start()
 
     try:
         yield
     finally:
+        # 先停告警（停掉评估与发送），再停采集与结算：反过来的话，采集还在写、
+        # 告警已经停了，关停前那几十秒的故障不会被记下来。
+        await alert_engine.shutdown()
         for task in background:
             if not task.done():
                 task.cancel()
@@ -164,6 +172,7 @@ app.middleware("http")(auth.token_guard)
 app.include_router(auth_router)
 app.include_router(health_router)
 app.include_router(token_router)
+app.include_router(alert_router)
 app.include_router(config_router)
 app.include_router(data_router)
 app.include_router(report_router)

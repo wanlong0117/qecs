@@ -22,6 +22,7 @@ import db
 import settings as settings_module
 import tariff
 from settings import (
+    ALERT_STATE_KEEP_DAYS,
     CATCHUP_LOOKBACK_DAYS,
     EVENT_LOG_MAX_ROWS,
     LIVE_ROLLUP_SEC,
@@ -1026,6 +1027,16 @@ class Aggregator:
             db.log_event(
                 "info", "collector", "RETENTION_PURGE",
                 f"清理 {retention_days} 天前原始读数 {removed} 行",
+            )
+        # v0.2.0 批次 2 追加：告警状态里的历史行也要清，否则 settle_missing 每天新增
+        # 一行、device_offline 每台设备一行，永久累积（这张表没人会去手工删）。
+        # 只删已收尾的 normal/resolved：firing 是正在响的告警，删了会让现场以为故障
+        # 自己好了、而且下次 tick 会重新发一条通知。
+        state_cutoff: int = base - ALERT_STATE_KEEP_DAYS * SECONDS_PER_DAY
+        with db.transaction() as conn:
+            conn.execute(
+                "DELETE FROM alert_state WHERE state IN ('normal','resolved') AND updated_at<?",
+                (state_cutoff,),
             )
         return removed
 
