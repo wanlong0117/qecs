@@ -1,0 +1,187 @@
+"""看板源码的**文本侧**工具：读脚本、剥注释、取函数体、取 i18n 键。
+
+为什么单独一个模块：这类"按文本断言源码"的守卫已经出现在两个消费者里
+（`test_v020_units.py` 与 `test_v020_dashboard_b4.py`），而它们各自抄一份剥注释函数
+是**同一类病的复发**——同一条规则多处实现，改一处漏两处。
+
+这里只做文本处理，**不跑 node**。跑 node 的唯一入口是 `tests/jsunits.py`
+（引擎 `tests/js/dashboard_units.cjs`）。两台机器两个职责：
+  · 本模块：把 `index.html` 里的源码**取出来**（纯文本，好读、好测）
+  · `jsunits`：把源码**跑起来**拿 JSON（笨适配层，不做判断）
+
+剥注释这件事的坑（都踩过，写在这里免得下一个人重踩）：
+  · `/*.*?*/` 正则版遇到注释里再出现 `/*` 会配错对，之后整段代码被当注释吃掉；
+    实测把 `async function loadDashboard` 整块吞了，于是"裸调用守卫"报出一个
+    **并不存在**的缺失函数。
+  · 朴素状态机不认**正则字面量**：`esc()` 里的 `.replace(/[&<>"']/g, …)` 那个 `'`
+    会让它误判字符串开始、整份文件失步（实测残留 41 行注释没剥掉）。
+  · 所以这里用最小状态机 + "上一个有效字符是运算符/括号/开头才算正则起始"的经典启发式。
+"""
+from __future__ import annotations
+
+import pathlib
+import re
+
+ROOT: pathlib.Path = pathlib.Path(__file__).resolve().parent.parent
+DASHBOARD: pathlib.Path = ROOT / "dashboard" / "index.html"
+
+
+def dashboard_path() -> pathlib.Path:
+    """看板文件路径（消费者需要读原始 HTML 做"零外链"之类的全文断言）。"""
+    return DASHBOARD
+
+
+def script_text(path: pathlib.Path | None = None) -> str:
+    """看板里唯一的内联 `<script>`（HTML 外壳不含逻辑，不必跟逻辑一起断言）。"""
+    text: str = (path or DASHBOARD).read_text(encoding="utf-8")
+    blocks: list[str] = re.findall(r"<script>(.*?)</script>", text, re.S)
+    assert len(blocks) == 1, f"预期只有一个内联脚本块，实际 {len(blocks)}"
+    return blocks[0]
+
+
+def strip_comments(source: str) -> str:
+    """剥掉 `/* */` 与 `//` 注释，**但不动字符串和正则字面量里的内容**。"""
+    out: list[str] = []
+    index: int = 0
+    length: int = len(source)
+    quote: str = ""
+    previous: str = ""  # 上一个非空白、非注释字符，用于判断 `/` 是否正则起始
+    regex_starters: str = "(,=:[!&|?{};+-*%<>"
+    while index < length:
+        char: str = source[index]
+        nxt: str = source[index + 1] if index + 1 < length else ""
+        if quote:
+            out.append(char)
+            if char == "\\" and index + 1 < length:
+                out.append(nxt)
+                index += 2
+                continue
+            if char == quote:
+                quote = ""
+            index += 1
+            continue
+        if char in "\"'`":
+            quote = char
+            out.append(char)
+            previous = char
+            index += 1
+            continue
+        if char == "/" and nxt == "*":
+            end: int = source.find("*/", index + 2)
+            if end == -1:
+                break
+            # 保留换行数，出错时行号还对得上
+            out.append("\n" * source.count("\n", index, end + 2))
+            index = end + 2
+            continue
+        if char == "/" and nxt == "/":
+            end = source.find("\n", index)
+            if end == -1:
+                break
+            index = end
+            continue
+        if char == "/" and (previous == "" or previous in regex_starters):
+            cursor: int = index + 1
+            in_class: bool = False
+            while cursor < length:
+                inner: str = source[cursor]
+                if inner == "\\":
+                    cursor += 2
+                    continue
+                if inner == "[":
+                    in_class = True
+                elif inner == "]":
+                    in_class = False
+                elif inner == "/" and not in_class:
+                    cursor += 1
+                    break
+                elif inner == "\n":
+                    break
+                cursor += 1
+            out.append(source[index:cursor])
+            previous = "/"
+            index = cursor
+            continue
+        out.append(char)
+        if not char.isspace():
+            previous = char
+        index += 1
+    return "".join(out)
+
+
+def code_text(path: pathlib.Path | None = None) -> str:
+    """剥好注释的脚本源码（文本类断言都基于它）。"""
+    return strip_comments(script_text(path))
+
+
+def declaration_block(source: str, signature: str) -> str:
+    """从 `const X = {` / `function f() {` 之类的签名起做花括号配平，取出整块（含签名）。"""
+    start: int = source.index(signature)
+    brace: int = source.index("{", start)
+    depth: int = 0
+    for index in range(brace, len(source)):
+        char: str = source[index]
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                return source[start : index + 1]
+    raise AssertionError(f"{signature} 的花括号没有配平")
+
+
+def function_body(source: str, signature: str) -> str:
+    """取出整个函数（含签名行）。"""
+    return declaration_block(source, signature)
+
+
+def i18n_keys(source: str, language: str) -> set[str]:
+    """`I18N.<language>` 这一层声明的键名集合。
+
+    为什么不用 `^\\s*(\\w+):` 按行解析：`yes: "是", no: "否",` 一行两个键，按行只能抓到
+    第一个——实测 `no` / `saved` 等 27 个键被误报成缺失。这里按"花括号深度 + 字符串状态"
+    走一遍，取第 1 层里的 `标识符:`。**调用方必须配阳性对照**（断言一个已知存在的键
+    确实被找到），否则解析器坏了会表现为"全部通过"。
+    """
+    block: str = declaration_block(source, "const I18N = {")
+    marker: str = f"\n  {language}: {{"
+    start: int = block.index(marker) + len(marker) - 1
+    keys: set[str] = set()
+    depth: int = 0
+    index: int = start
+    quote: str = ""
+    while index < len(block):
+        char: str = block[index]
+        if quote:
+            if char == "\\":
+                index += 2
+                continue
+            if char == quote:
+                quote = ""
+            index += 1
+            continue
+        if char in "\"'`":
+            quote = char
+            index += 1
+            continue
+        if char == "{":
+            depth += 1
+            index += 1
+            continue
+        if char == "}":
+            depth -= 1
+            if depth == 0:
+                break
+            index += 1
+            continue
+        if depth == 1 and (char.isalpha() or char in "_$"):
+            match = re.match(r"[A-Za-z_$][\w$]*", block[index:])
+            assert match is not None
+            name: str = match.group(0)
+            tail: str = block[index + len(name) :]
+            if tail.lstrip().startswith(":"):
+                keys.add(name)
+            index += len(name)
+            continue
+        index += 1
+    return keys

@@ -107,7 +107,7 @@ def message(changes: list[str]) -> str:
     return (
         "仓库根出现新增/变更产物: "
         + ", ".join(changes)
-        + f" —— 测试把可写数据写到仓库根了。检查子进程是否显式重定向 "
-        f"`db.DB_PATH` 与 `auth.CONFIG_PATH`（`settings.app_dir()` 只认 __file__，"
-        f"改 cwd 或设环境变量都拦不住）。"
+        + " —— 测试把可写数据写到仓库根了。检查子进程是否显式重定向 "
+        "`db.DB_PATH` 与 `auth.CONFIG_PATH`（`settings.app_dir()` 只认 __file__，"
+        "改 cwd 或设环境变量都拦不住）。"
     )
