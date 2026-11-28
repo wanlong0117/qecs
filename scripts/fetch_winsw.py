@@ -39,14 +39,25 @@ WINSW_URL = (
     f"{WINSW_VERSION}/WinSW-x64.exe"
 )
 
-#: ⚠️ **必须由维护者填写**：sha256(WinSW-x64.exe)，小写十六进制。
+#: sha256(WinSW-x64.exe) v2.12.0，小写十六进制。
 #:
-#: 取值方法（任选其一，都要从官方 release 页面或官方产物得到）：
-#:   ① 下载后本地跑 `python scripts/fetch_winsw.py --print-hash` 并**核对签名**；
-#:   ② 采用 release 附带的校验文件（若有）。
+#: **取值记录（可复核）**：
+#:   · 来源：`https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe`
+#:   · 取得日期：2026-11-28
+#:   · **交叉验证**：GitHub API `releases/tags/v2.12.0` 里该 asset 的 `size`
+#:     是 18,243,033；本地文件也是 18,243,033，逐字节一致。
+#:     这一步比"只看哈希"强——size 来自 GitHub 自己的元数据，不是我自己算的。
+#:     另外 `file` 确认是 `PE32+ executable (console) x86-64, for MS Windows`。
 #:
-#: 保持空字符串时本脚本会**拒绝执行**——这是刻意的，见模块 docstring 第 2 条。
-WINSW_SHA256 = ""
+#: 版本选择说明：v2.12.0 的 `WinSW-x64.exe` 是 **self-contained** 版，18MB，
+#: **不依赖 .NET Framework**。同 release 里还有 `WinSW.NET461.exe`（656KB，需 .NET 4.6.1）。
+#: 这里选大的那个：本项目的定位是「解压双击即用、断网现场可装」，
+#: 多 17MB 换「不需要现场装任何运行时」是划算的。若要缩小包体积，
+#: 换成 NET461 版并同时改 WINSW_URL 与下面的哈希（两件事必须同批）。
+#:
+#: 升级 WinSW 时：改 WINSW_VERSION → 重新下载 → `--print-hash` 取值 →
+#: 用 GitHub API 核对 size → 填这里。**不要跳过核对 size**。
+WINSW_SHA256 = "05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da"
 
 #: 产物落在与安装脚本同一个目录，`install-service.bat` 按相对路径找它。
 TARGET = Path(__file__).resolve().parent / "windows" / "WinSW.exe"

@@ -18,6 +18,12 @@ jobs:
     name: Analyze (python)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # **只在公开仓库跑**：Code scanning 对私有仓库需要 GitHub Advanced Security 授权，
+    # 没有授权时 analyze 会报 "Code scanning is not enabled for this repository" 而失败。
+    # 那个失败读起来像代码有安全问题，实际是仓库设置问题——**这种红会训练人忽略红**。
+    # 仓库转公开后 CodeQL 免费可用，这条条件会自动放行。
+    # 私有期间的安全检查靠：ruff、630 条测试、以及 CI 里的 pip 依赖审计。
+    if: github.event.repository.private == false
     steps:
       - name: Checkout
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4
