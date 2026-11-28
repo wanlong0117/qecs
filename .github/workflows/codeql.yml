@@ -2,6 +2,9 @@ name: CodeQL
 
 # 静态安全扫描：本项目处理的是现场计量数据，SQL 拼接与文件路径都要防一手
 on:
+  # 手动触发：把仓库从私有转公开后，需要立刻验证 CodeQL 能跑，
+  # 否则要等到下一次 push 或周一凌晨的定时任务才知道。
+  workflow_dispatch:
   push:
     branches: [main, master]
   pull_request:
