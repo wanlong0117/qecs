@@ -18,7 +18,31 @@
 | [openpyxl](https://foss.heptapod.net/openpyxl/openpyxl) | ==3.1.5 | MIT | Excel 导出 |
 | [ReportLab](https://www.reportlab.com/opensource/) | ==5.1.1 | BSD-3-Clause | PDF 导出 |
 | [pyserial](https://github.com/pyserial/pyserial) | ==3.5 | BSD-3-Clause | Modbus RTU 串口 |
+| [python-snap7](https://github.com/gijzelaerr/python-snap7) | ==1.4.1 | MIT | 西门子 S7 协议的 Python 封装（QECS 2.0 新增） |
+| [Snap7 Core Library (`snap7.dll`)](https://sourceforge.net/projects/snap7/) | 随包动态库 | **LGPL-3.0** | 西门子 S7 底层通信动态链接库（QECS 2.0 新增） |
 | [PyInstaller](https://github.com/pyinstaller/pyinstaller) | ==6.22.3 | GPL-2.0-or-later **with bootloader exception** | Windows onedir 打包（仅构建期） |
+
+## LGPL-3.0 动态链接库合规声明（Snap7）
+
+> **这一节为什么必须存在**：本项目整体以 MIT 分发，但 `snap7.dll` 是 **LGPL-3.0**。
+> LGPL 允许"动态链接 + 可自由替换"的用法，代价是**必须随分发保留本声明并给出源码获取途径**。
+> 缺了这一节，分发二进制包就是许可证违规——而它在 CI 上是不会报错的。
+
+本发行包包含未经修改的 **Snap7** 动态链接库文件（Windows 平台位于 `_internal/snap7/snap7.dll`），
+该组件遵循 **GNU Lesser General Public License v3.0 (LGPL-3.0)** 许可协议：
+
+1. **动态链接与自由替换**：本项目仅在运行时通过动态链接方式调用 `snap7.dll`，未将其静态编译进主程序。
+   使用者可根据 LGPL-3.0 第 4 条款，自由使用自行编译或兼容版本的 `snap7.dll` 替换
+   `_internal/snap7/snap7.dll`。
+2. **对应源码获取**：Snap7 的完整开源代码及 LGPL-3.0 许可全文可从其官方仓库获取：
+   <https://sourceforge.net/projects/snap7/>。
+3. **主项目许可独立性**：在严格保持动态链接且保留本声明文件的前提下，本项目自身源码继续以
+   MIT 许可证分发。
+
+> 补充：若现场不需要 S7 功能，可以不安装 `python-snap7`、也可以删除 `snap7.dll`。
+> 此时 `siemens_s7.ensure_snap7_loaded()` 会抛 `S7Error` 并给出一条 pip 命令，
+> **只有 S7 相关的采集/控制不可用，其余功能一切正常**——这是刻意的降级，
+> 而不是让整个服务起不来。
 
 ## 随二进制分发的运行时
 

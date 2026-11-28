@@ -568,3 +568,29 @@ def test_spec_packs_snap7_and_qecs_workbench() -> None:
     assert "qecs" in spec.lower() or "dashboard" in spec.lower(), (
         "spec 必须让 dashboard/qecs.html 随包分发"
     )
+
+
+def test_third_party_notices_declares_snap7_lgpl() -> None:
+    """THIRD_PARTY_NOTICES 必须声明 snap7.dll 的 LGPL-3.0 与源码获取途径。
+
+    这条是**合规断言**，不是文档洁癖：本项目以 MIT 分发，而 snap7.dll 是 LGPL-3.0。
+    LGPL 允许"动态链接 + 可自由替换"，代价是必须随分发保留声明并给出源码地址。
+    缺了它，发出去的每个二进制包都是许可证违规——**而 CI 不会因此报任何错**。
+
+    合并时真的漏过一次：补丁包里有这段声明，我拷模块时没拷这个文件，
+    grep 出来是 0 条，而 628 条测试全绿。所以补这条断言。
+    """
+    from pathlib import Path
+
+    import settings
+
+    text = (Path(settings.__file__).resolve().parent / "THIRD_PARTY_NOTICES.md").read_text(
+        encoding="utf-8"
+    )
+    assert "python-snap7" in text, "必须列出 python-snap7（MIT）"
+    assert "LGPL-3.0" in text, "snap7.dll 是 LGPL-3.0，必须写明"
+    assert "snap7.dll" in text, "必须点名随包分发的那个 dll"
+    # 源码获取途径：LGPL 的硬性要求，不是可选说明
+    assert "sourceforge.net/projects/snap7" in text, (
+        "必须给出 Snap7 源码获取地址——这是 LGPL-3.0 的强制要求"
+    )
