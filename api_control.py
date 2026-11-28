@@ -1,0 +1,63 @@
+"""设备远程控制 API：POST /api/control/write、GET /api/control/logs。
+
+全部路由挂载 require_auth 依赖，沿用 {ok, data, error} 统一响应格式。
+"""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter, Depends
+from pydantic import BaseModel, ConfigDict
+
+import db
+from auth import require_auth
+from control import execute_control
+from schemas import fail, ok
+
+router = APIRouter(prefix="/api/control", tags=["control"], dependencies=[Depends(require_auth)])
+
+
+class ControlWriteIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    device_id: int
+    point_id: int
+    value: float
+    operator: str = "admin"
+
+
+@router.post("/write")
+async def write_point(body: ControlWriteIn) -> Any:
+    """下发西门子 PLC 远程控制指令（含权限/上下限校验、并发锁与回读确认）。"""
+    try:
+        result = await execute_control(
+            device_id=body.device_id,
+            point_id=body.point_id,
+            value=body.value,
+            operator=body.operator.strip() or "admin",
+        )
+        if result["status"] != "SUCCESS":
+            return fail(result.get("error_msg") or f"控制失败 ({result['status']})", 400)
+        return ok(result)
+    except LookupError as exc:
+        return fail(str(exc), 404)
+    except PermissionError as exc:
+        return fail(str(exc), 403)
+    except (ValueError, TypeError) as exc:
+        return fail(str(exc), 400)
+
+
+@router.get("/logs")
+def list_control_logs(device_id: int | None = None, limit: int = 100) -> Any:
+    """查询最近远程控制指令审计记录。"""
+    safe_limit = max(1, min(int(limit), 500))
+    if device_id is not None:
+        rows = db.query(
+            "SELECT * FROM control_command_log WHERE device_id=? ORDER BY issued_at DESC, id DESC LIMIT ?",
+            (int(device_id), safe_limit),
+        )
+    else:
+        rows = db.query(
+            "SELECT * FROM control_command_log ORDER BY issued_at DESC, id DESC LIMIT ?",
+            (safe_limit,),
+        )
+    return ok([dict(r) for r in rows])

@@ -58,24 +58,40 @@ def _columns(conn: sqlite3.Connection, table: str) -> list[tuple[str, str, int]]
     ]
 
 
-def test_fresh_database_reaches_v11_with_four_new_tables(isolated_db):
-    """全新库：init_db 两次幂等，4 表 + 4 索引齐备，版本 11。"""
+def test_fresh_database_reaches_latest_with_v11_four_tables(isolated_db):
+    """全新库：init_db 两次幂等，v11 的 4 表 + 4 索引齐备，版本到最新（QECS 2.0 起为 14）。"""
     db.init_db()
     db.init_db()
-    assert migrations.current_version(db.get_conn()) == 11
-    assert migrations.SCHEMA_VERSION == 11
+    assert migrations.current_version(db.get_conn()) == migrations.SCHEMA_VERSION
+    # 显式钉住版本号：上面那条只证明「跑到了自己声称的最新」，
+    # 这条证明「最新就是 14」。加版本时它会有意地红一次，那是有用的摩擦。
+    assert migrations.SCHEMA_VERSION == 14
     assert set(V11_TABLES) <= _table_names()
     assert set(V11_INDEXES) <= _index_names()
     # 幂等：重复 init 不会重复登记版本
-    assert int(db.query_one("SELECT COUNT(*) AS c FROM schema_version WHERE version=11")["c"]) == 1
+    assert int(
+        db.query_one(
+            "SELECT COUNT(*) AS c FROM schema_version WHERE version=?",
+            (migrations.SCHEMA_VERSION,),
+        )["c"]
+    ) == 1
 
 
 def test_migration_11_is_noop_on_fresh_database_and_records_version(isolated_db):
-    """新库上迁移 11 是 no-op：删掉版本记录重跑，4 张表已存在也不报错。"""
-    db.execute("DELETE FROM schema_version WHERE version=11")
+    """新库上重跑最新那条迁移是 no-op：删掉它的版本记录再跑，表已存在也不报错。
+
+    ⚠️ 这里删的是**最新**版本（v14），不是 v11。原因：
+    `apply_migrations` 的判据是 `version <= current_version(conn)`，而
+    `current_version` 取的是 `MAX(version)`。所以删掉中间某条（例如 v11）时，
+    MAX 仍是 14，那条**不会被重跑**——这是既有设计，不是本次合并引入的。
+    要验「重跑安全」，必须删当前最高的那一条。
+    """
+    latest: int = migrations.SCHEMA_VERSION
+    db.execute("DELETE FROM schema_version WHERE version=?", (latest,))
+    assert migrations.current_version(db.get_conn()) == latest - 1
     applied: int = migrations.apply_migrations(db.get_conn())
-    assert applied == 1
-    assert migrations.current_version(db.get_conn()) == 11
+    assert applied == 1, f"只该补跑最新那一条，实际 {applied} 条"
+    assert migrations.current_version(db.get_conn()) == latest
     assert set(V11_TABLES) <= _table_names()
 
 
@@ -112,9 +128,10 @@ def test_v10_database_upgrades_and_keeps_existing_data(isolated_db):
     assert migrations.current_version(db.get_conn()) == 10
     assert not (set(V11_TABLES) & _table_names())
 
-    assert migrations.apply_migrations(db.get_conn()) == 1
+    # v10 → 最新：会依次补跑 v11~v14 四条（QECS 2.0 起迁移链到 14）。
+    assert migrations.apply_migrations(db.get_conn()) == migrations.SCHEMA_VERSION - 10
 
-    assert migrations.current_version(db.get_conn()) == 11
+    assert migrations.current_version(db.get_conn()) == migrations.SCHEMA_VERSION
     assert set(V11_TABLES) <= _table_names()
     assert set(V11_INDEXES) <= _index_names()
     for table, count in baseline.items():
@@ -174,8 +191,9 @@ def test_migration_failure_does_not_break_next_attempt(isolated_db, monkeypatch)
         migrations.apply_migrations(db.get_conn())
 
     monkeypatch.setattr(migrations, "_V11_DDL", original)
-    assert migrations.apply_migrations(db.get_conn()) == 1
-    assert migrations.current_version(db.get_conn()) == 11
+    # 失败那轮整体回滚，所以重试时 v11~v14 全部仍未应用。
+    assert migrations.apply_migrations(db.get_conn()) == migrations.SCHEMA_VERSION - 10
+    assert migrations.current_version(db.get_conn()) == migrations.SCHEMA_VERSION
     assert set(V11_TABLES) <= _table_names()
 
 

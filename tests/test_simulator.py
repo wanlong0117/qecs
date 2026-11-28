@@ -26,19 +26,31 @@ def _counts() -> dict[str, int]:
             "SELECT COUNT(*) AS c FROM point WHERE name LIKE '模拟-冷却塔T%-机械排水量'")["c"]),
         "manual_device": int(db.query_one(
             "SELECT COUNT(*) AS c FROM device WHERE protocol='manual' AND name LIKE '模拟-%'")["c"]),
+        # QECS 2.0：S7 演示设备与点位。按**设备协议**关联而不是按名字前缀：
+        # 那 7 个点位的名字是「注塑机01-模温」这类工艺名，不含「模拟-」前缀，
+        # 所以它们不计入上面的 sim_points（220 仍然成立）。
+        "s7_devices": int(db.query_one(
+            "SELECT COUNT(*) AS c FROM device WHERE protocol='siemens_s7'")["c"]),
+        "s7_points": int(db.query_one(
+            "SELECT COUNT(*) AS c FROM point p JOIN device d ON d.id=p.device_id "
+            "WHERE d.protocol='siemens_s7'")["c"]),
     }
 
 
 def test_ensure_baseline_creates_full_inventory_and_is_idempotent(isolated_db):
-    """Arrange: 空库。Act: 两次 ensure_baseline。Assert: 100 表/220 点/电极与手动点齐全且幂等。"""
+    """Arrange: 空库。Act: 两次 ensure_baseline。Assert: 100 表 + 227 点/电极与手动点齐全且幂等。"""
     simulator = Simulator(300, {})
     simulator.ensure_baseline()
 
     counts = _counts()
     assert counts["sim_meters"] == 100  # 4 栋 × 25
-    assert counts["sim_nodes"] == 5     # 4 栋 + 冷却塔
+    # 4 栋 + 冷却塔 = 5；QECS 2.0 的 S7 演示再加一条「模拟-西门子产线」= 6
+    assert counts["sim_nodes"] == 6
     # 100 表 × 2 点 + 5 组电极 × 3 点 + 5 机械排水点 = 220
+    # （S7 的 7 个点位不在此列：它们的名字是工艺名，不含「模拟-」前缀，见下面 s7_points）
     assert counts["sim_points"] == 220
+    assert counts["s7_points"] == 7
+    assert counts["s7_devices"] == 2
     assert counts["elec_points"] == 5
     assert counts["manual_points"] == 5
     assert counts["manual_device"] >= 1
@@ -96,7 +108,9 @@ def test_tick_writes_real_tables_and_accumulation_is_strictly_monotonic(isolated
     # 单次 tick 写入所有 200 电表点 + 15 电极点（不含 5 个手动点）
     written = int(db.query_one(
         "SELECT COUNT(*) AS c FROM reading WHERE ts=?", (base_ts,))["c"])
-    assert written == 215
+    # 215 = 主基线一轮写入的点数；QECS 2.0 的 S7 tick 再加 7 个 = 222。
+    # 两个数分开写：S7 tick 坏掉时差值是 7，主基线坏掉时差值是几十——一眼能分辨。
+    assert written == 222
 
 
 def test_tick_electrode_values_stay_in_defined_ranges(isolated_db):

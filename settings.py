@@ -257,6 +257,10 @@ TYPE_COUNT: dict[str, int] = {
     "u16": 1, "s16": 1,
     "u32": 2, "s32": 2, "f32": 2,
     "u64": 4,
+    # QECS 2.0：S7 的 bool 点位只占**一个字节里的位**，但读写都以字节为单位收发，
+    # 所以字节数记 1。真正的取位在 `siemens_s7.decode_s7_bytes` 里按 `bit_offset` 取。
+    # 别把它写成 0：`STRUCT_FORMAT` 需要按它切片，0 会让读出的 buffer 长度为 0。
+    "bool": 1,
 }
 STRUCT_FORMAT: dict[str, str] = {
     "u16": ">H", "s16": ">h",
@@ -293,7 +297,7 @@ BYTE_ORDER_FACTORS: dict[str, dict[int, tuple[int, ...]]] = {
 
 # ---------- 协议枚举 ----------
 PROTOCOLS: tuple[str, ...] = (
-    "modbus_tcp", "modbus_rtu_tcp", "modbus_rtu_serial", "manual",
+    "modbus_tcp", "modbus_rtu_tcp", "modbus_rtu_serial", "siemens_s7", "manual",
 )
 
 # ---------- API 共享约定 ----------

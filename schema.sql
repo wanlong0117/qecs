@@ -1,7 +1,10 @@
--- 自研能耗管理系统 · 17 张业务表（替代 MyEMS 6.10.0）
+-- QECS 2.0 · 能量与质量管控系统 · 19 张业务表（schema_version = 14）
+-- 前身是「自研能耗管理系统 · 17 张业务表（替代 MyEMS 6.10.0）」，
+-- QECS 2.0 在其上增加：device/point 的西门子 S7 寻址与可写控制字段（v12）、
+-- control_command_log（v13）、qms_batch（v14）。前 17 张表的语义**一字未改**。
 -- 设计约定：主键 INTEGER 自增；时间存 Unix 秒(UTC)；电量存 mWh（毫瓦时）：1 kWh = 1e6，
 --           即 1 个整数单位 = 1e-6 kWh；布尔存 0/1
--- 依据：IMA《自研能耗管理系统-替代MyEMS技术方案》v1.0 + 增量 PRD v2
+-- 依据：IMA《自研能耗管理系统-替代MyEMS技术方案》v1.0 + 增量 PRD v2 + QECS 2.0 融合方案
 -- 全部 CREATE TABLE IF NOT EXISTS：旧库升级重跑本脚本自动补表、原数据不丢
 -- 旧库缺列的升级由 migrations.py 的版本化迁移负责（schema.sql 不 ALTER 已存在的表）
 
@@ -23,14 +26,14 @@ CREATE TABLE IF NOT EXISTS node (
 );
 CREATE INDEX IF NOT EXISTS idx_node_parent ON node(parent_id);
 
--- ============ 2. 数据源（一台网关/一个串口服务器 = 一个数据源） ============
+-- ============ 2. 数据源（一台网关/一个串口服务器/一台 PLC = 一个数据源） ============
 CREATE TABLE IF NOT EXISTS device (
   id            INTEGER PRIMARY KEY AUTOINCREMENT,
   name          TEXT    NOT NULL,
   node_id       INTEGER REFERENCES node(id),
-  protocol      TEXT    NOT NULL,              -- modbus_tcp | modbus_rtu_tcp | modbus_rtu_serial | manual
+  protocol      TEXT    NOT NULL,              -- modbus_tcp | modbus_rtu_tcp | modbus_rtu_serial | siemens_s7 | manual
   host          TEXT    NOT NULL,
-  port          INTEGER NOT NULL DEFAULT 502,  -- TCP=端口；rtu_serial=波特率；manual=占位
+  port          INTEGER NOT NULL DEFAULT 502,  -- TCP=端口；rtu_serial=波特率；manual=占位；s7 默认 102
   timeout_ms    INTEGER NOT NULL DEFAULT 3000,
   retry         INTEGER NOT NULL DEFAULT 2,
   parity        TEXT    NOT NULL DEFAULT 'N',  -- 串口校验位 N/E/O（rtu_serial 用，8E1 现场填 E）
@@ -39,19 +42,28 @@ CREATE TABLE IF NOT EXISTS device (
   is_demo       INTEGER NOT NULL DEFAULT 0,
   last_ok_at    INTEGER,
   last_error    TEXT,
-  remark        TEXT
+  remark        TEXT,
+  -- ---- QECS 2.0：西门子 S7（v12 迁移对应同名列） ----
+  -- 这四列只对 protocol='siemens_s7' 有意义，其余协议留默认值即可。
+  s7_cpu_type     TEXT    NOT NULL DEFAULT 'S71200', -- S71200|S7300|S7400|S71500，决定 TSAP 推导
+  s7_rack         INTEGER NOT NULL DEFAULT 0,        -- 机架号（S7-300/400 用，1200/1500 恒 0）
+  s7_slot         INTEGER NOT NULL DEFAULT 1,        -- 槽号（1200/1500 通常 1）
+  is_controllable INTEGER NOT NULL DEFAULT 0         -- 1=允许远程写入；默认 0，写控制必须显式开启
 );
 
 -- ============ 3. 点位（JSON 拆成结构化列，核心改动） ============
 CREATE TABLE IF NOT EXISTS point (
-  id           INTEGER PRIMARY KEY,
+  -- ⚠️ 主键必须带 AUTOINCREMENT：`migrations.py` 的 v7 重建判据是「DDL 里含 AUTOINCREMENT 就跳过」。
+  -- 写成裸 `INTEGER PRIMARY KEY` 会让新装库在 v7 被重建一次，而 v7 的 DDL 里没有下面的 S7 列，
+  -- 于是那几列先被丢掉、再由 v12 的 ALTER 补回来——最终状态对，但白跑一次重建且绕。
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
   name         TEXT    NOT NULL,
   device_id    INTEGER NOT NULL REFERENCES device(id),
-  slave_id     INTEGER NOT NULL,
+  slave_id     INTEGER NOT NULL,               -- Modbus 站号；S7 协议下无意义，留默认 1
   func_code    INTEGER NOT NULL DEFAULT 3,     -- 3=保持寄存器 4=输入寄存器
-  reg_offset   INTEGER NOT NULL,
+  reg_offset   INTEGER NOT NULL,               -- Modbus 寄存器偏移；S7 协议下复用为**字节偏移**
   reg_count    INTEGER NOT NULL DEFAULT 2,
-  data_type    TEXT    NOT NULL,               -- u16|s16|u32|s32|f32|u64
+  data_type    TEXT    NOT NULL,               -- u16|s16|u32|s32|f32|u64|bool（bool 为 QECS 新增）
   byte_order   TEXT    NOT NULL DEFAULT 'ABCD', -- ABCD|CDAB|BADC|DCBA（4 字符格式）
   scale        REAL    NOT NULL DEFAULT 1,
   offset_const REAL    NOT NULL DEFAULT 0,
@@ -62,7 +74,19 @@ CREATE TABLE IF NOT EXISTS point (
   is_enabled   INTEGER NOT NULL DEFAULT 1,
   is_demo      INTEGER NOT NULL DEFAULT 0,
   remark       TEXT,
-  UNIQUE(device_id, slave_id, func_code, reg_offset)
+  -- ---- QECS 2.0：西门子 S7 寻址与可写控制（v12 迁移对应同名列） ----
+  -- S7 的寻址是「区域 + DB 号 + 字节偏移 + 位偏移」，与 Modbus 的「功能码 + 寄存器偏移」不同构，
+  -- 所以另起三列而不是复用。`reg_offset` 在 S7 下仍表示字节偏移，保持一个名字一种含义。
+  area_code    TEXT    NOT NULL DEFAULT 'DB',  -- DB|M|I|Q：数据块/位存储区/输入/输出
+  db_number    INTEGER NOT NULL DEFAULT 0,     -- area_code='DB' 时有效，其余区域为 0
+  bit_offset   INTEGER NOT NULL DEFAULT 0,     -- bool 点位用（0-7）；非 bool 恒 0
+  is_writable  INTEGER NOT NULL DEFAULT 0,     -- 1=允许写入；默认为 0，写控制必须显式开启
+  write_min_val REAL,                          -- 写入安全下限；NULL=不限制下限
+  write_max_val REAL,                          -- 写入安全上限；NULL=不限制上限
+  -- 唯一性必须把 S7 的三列算进去：同一个 DB 字节上的 8 个 bool 点位共用
+  -- (device_id, slave_id, func_code, reg_offset)，只有 bit_offset 能区分它们。
+  -- 若沿用旧的四列唯一约束，第二条 bool 点位插入就会撞 UNIQUE —— 多 bool 同字节直接不可用。
+  UNIQUE(device_id, slave_id, func_code, reg_offset, area_code, db_number, bit_offset)
 );
 CREATE INDEX IF NOT EXISTS idx_point_device ON point(device_id);
 
@@ -271,3 +295,50 @@ CREATE TABLE IF NOT EXISTS retention_policy (
   event_log_max_rows INTEGER NOT NULL DEFAULT 20000,  -- event_log 保留条数（1000~1000000）
   updated_at         INTEGER NOT NULL DEFAULT 0
 );
+
+-- ============ 18. 远程控制指令审计（QECS 2.0 / v13） ============
+-- 为什么必须先落 PENDING 再执行：写 PLC 是**不可撤销**的动作。指令一旦发出去，
+-- 电网那头已经动了，程序崩在中间也不会回来。所以审计行必须在写之前就存在，
+-- 否则「谁在什么时候把哪个阀门改成了多少」这个问题在最需要答案的时刻没有答案。
+-- 状态四态而不是三态：TIMEOUT 与 FAILED 要分开——超时可能其实写成功了（回读晚到），
+-- FAILED 是明确没成功。二者的现场处置完全不同（前者要人工确认设备状态）。
+CREATE TABLE IF NOT EXISTS control_command_log (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  cmd_uuid       TEXT    NOT NULL UNIQUE,        -- 幂等键，同时写进 event_log 便于串联
+  device_id      INTEGER NOT NULL REFERENCES device(id),
+  point_id       INTEGER NOT NULL REFERENCES point(id),
+  operator       TEXT    NOT NULL,               -- 操作员标识；当前仅 admin，预留
+  target_addr    TEXT    NOT NULL,               -- 人话地址（如 DB1.DBX0.2），便于现场核对
+  write_value    REAL    NOT NULL,               -- 已过上下限校验的目标值
+  readback_value REAL,                           -- 回读值；NULL = 没读到
+  status         TEXT    NOT NULL DEFAULT 'PENDING'
+                 CHECK (status IN ('PENDING', 'SUCCESS', 'FAILED', 'TIMEOUT')),
+  error_msg      TEXT,
+  issued_at      INTEGER NOT NULL,               -- 下发时刻（写之前）
+  verified_at    INTEGER                         -- 回读确认时刻；NULL = 未确认
+);
+-- 按设备+时间查（「这台 PLC 昨天被谁动过」）比按时间单列更常用，所以建复合索引。
+CREATE INDEX IF NOT EXISTS idx_ctrl_log_ts ON control_command_log(issued_at);
+CREATE INDEX IF NOT EXISTS idx_ctrl_log_device ON control_command_log(device_id, issued_at);
+
+-- ============ 19. 生产批次质量追溯（QECS 2.0 / v14） ============
+-- 只记批次头 + 数量，不记工艺曲线：曲线数据量是批次头的一万倍，
+-- 而且它属于「过程数据」，该进时序表而不是这张关系表。这张表的用途是
+-- 「这批货用了多少电、良率多少」，一个批次一行就够。
+CREATE TABLE IF NOT EXISTS qms_batch (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  batch_no     TEXT    NOT NULL UNIQUE,          -- 生产批号，现场唯一
+  product_code TEXT    NOT NULL,
+  node_id      INTEGER NOT NULL REFERENCES node(id),
+  meter_id     INTEGER REFERENCES meter(id),     -- 可空：批次可能还没绑定计量表
+  plan_qty     INTEGER NOT NULL DEFAULT 0,
+  actual_qty   INTEGER NOT NULL DEFAULT 0,
+  defect_qty   INTEGER NOT NULL DEFAULT 0,
+  start_ts     INTEGER NOT NULL,
+  end_ts       INTEGER,                          -- NULL = 仍在生产
+  status       TEXT    NOT NULL DEFAULT 'RUNNING'
+               CHECK (status IN ('RUNNING', 'COMPLETED', 'ABORTED')),
+  remark       TEXT
+);
+-- 按时间窗查（「这周哪些批次」）与按时间窗关联能耗，所以建 (start_ts, end_ts)。
+CREATE INDEX IF NOT EXISTS idx_qms_batch_time ON qms_batch(start_ts, end_ts);

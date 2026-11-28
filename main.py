@@ -31,8 +31,10 @@ from alert import alert_engine
 from api_alert import router as alert_router
 from api_auth import router as auth_router
 from api_config import router as config_router
+from api_control import router as control_router
 from api_data import router as data_router
 from api_health import router as health_router
+from api_qms import router as qms_router
 from api_report import router as report_router
 from api_token import router as token_router
 from auth import ConfigError, require_auth
@@ -209,6 +211,13 @@ app.include_router(alert_router)
 app.include_router(config_router)
 app.include_router(data_router)
 app.include_router(report_router)
+# QECS 2.0：设备控制与生产批次。两个 router 自带 dependencies=[Depends(require_auth)]，
+# 且受上面那层 token_guard 中间件保护——**只读 Token 调 POST /api/control/write 会被 405**，
+# 这是刻意的：写 PLC 是不可撤销动作，只读凭据不该有这个能力。
+# 不在这里加 /qecs.html 的路由：dashboard 目录整体挂在 "/" 且 html=True（见文件末尾），
+# 静态挂载本身就能提供它。加一条重复路由只会让「谁在服务这个路径」变得需要猜。
+app.include_router(control_router)
+app.include_router(qms_router)
 
 
 @app.get("/openapi.json", include_in_schema=False, dependencies=[Depends(require_auth)])

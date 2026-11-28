@@ -1,0 +1,190 @@
+"""生产批次质量追溯（QMS）与单品能耗关联服务。
+
+核心设计：
+- 不在高频表 reading 中冗余 batch_no，而是通过 qms_batch 的 [start_ts, end_ts] 窗口切片关联；
+- 批次耗电量 = 关联计量表 reading 角色点位在窗口内的末读数 - 基准读数（含满量程翻转补偿）；
+- 单品能耗 = 批次耗电量 / 合格品数量（actual_qty - defect_qty）；
+- 工艺曲线回溯：按 [start_ts, end_ts] 拉取同一空间节点下 PLC/传感器点位的历史读数。
+"""
+from __future__ import annotations
+
+import time
+from typing import Any
+
+import db
+
+
+def _compute_meter_energy_kwh(meter_id: int | None, start_ts: int, end_ts: int) -> float | None:
+    """计算计量表在 [start_ts, end_ts] 区间内的耗电量（kWh）。"""
+    if meter_id is None:
+        return None
+    mp = db.query_one(
+        "SELECT mp.point_id, m.max_reading_kwh "
+        "FROM meter_point mp JOIN meter m ON m.id=mp.meter_id "
+        "WHERE mp.meter_id=? AND mp.role='reading' LIMIT 1",
+        (int(meter_id),),
+    )
+    if mp is None:
+        return None
+
+    point_id = int(mp["point_id"])
+    max_kwh = mp["max_reading_kwh"]
+
+    base_row = db.query_one(
+        "SELECT value FROM reading WHERE point_id=? AND ts<=? AND quality IN (0,3) "
+        "ORDER BY ts DESC LIMIT 1",
+        (point_id, int(start_ts)),
+    )
+    if base_row is None:
+        base_row = db.query_one(
+            "SELECT value FROM reading WHERE point_id=? AND ts>=? AND ts<=? AND quality IN (0,3) "
+            "ORDER BY ts ASC LIMIT 1",
+            (point_id, int(start_ts), int(end_ts)),
+        )
+    end_row = db.query_one(
+        "SELECT value FROM reading WHERE point_id=? AND ts<=? AND quality IN (0,3) "
+        "ORDER BY ts DESC LIMIT 1",
+        (point_id, int(end_ts)),
+    )
+    if base_row is None or end_row is None:
+        return None
+
+    start_val = float(base_row["value"])
+    end_val = float(end_row["value"])
+    if end_val >= start_val:
+        delta = end_val - start_val
+    elif max_kwh is not None and float(max_kwh) > 0 and start_val <= float(max_kwh):
+        delta = (float(max_kwh) - start_val) + end_val
+    else:
+        delta = 0.0
+    return round(delta, 4)
+
+
+class QmsService:
+    """生产批次管理与能耗/工艺关联查询。"""
+
+    def create_batch(self, body: dict[str, Any]) -> dict[str, Any]:
+        batch_no = str(body.get("batch_no") or "").strip()
+        product_code = str(body.get("product_code") or "").strip()
+        if not batch_no or not product_code:
+            raise ValueError("batch_no 与 product_code 为必填项")
+
+        node_id = int(body["node_id"])
+        meter_id = int(body["meter_id"]) if body.get("meter_id") is not None else None
+        plan_qty = max(0, int(body.get("plan_qty") or 0))
+        start_ts = int(body.get("start_ts") or int(time.time()))
+        remark = body.get("remark")
+
+        with db.transaction() as conn:
+            cur = conn.execute(
+                "INSERT INTO qms_batch "
+                "(batch_no, product_code, node_id, meter_id, plan_qty, start_ts, status, remark) "
+                "VALUES (?,?,?,?,?,?,'RUNNING',?)",
+                (batch_no, product_code, node_id, meter_id, plan_qty, start_ts, remark),
+            )
+            batch_id = int(cur.lastrowid or 0)
+            db.log_event_on(
+                conn, "info", "user", "QMS_BATCH_START",
+                f"开启生产批次 {batch_no}（产品={product_code}，计划={plan_qty}）",
+                batch_id,
+            )
+        return self.get_batch_summary(batch_id)
+
+    def finish_batch(
+        self,
+        batch_id: int,
+        actual_qty: int,
+        defect_qty: int = 0,
+        end_ts: int | None = None,
+        status: str = "COMPLETED",
+    ) -> dict[str, Any]:
+        if status not in ("COMPLETED", "ABORTED"):
+            raise ValueError("status 仅支持 COMPLETED 或 ABORTED")
+        if actual_qty < 0 or defect_qty < 0 or defect_qty > actual_qty:
+            raise ValueError("产量与不良品数不合法（需满足 0 <= defect_qty <= actual_qty）")
+
+        row = db.query_one("SELECT * FROM qms_batch WHERE id=?", (int(batch_id),))
+        if row is None:
+            raise LookupError(f"批次 id={batch_id} 不存在")
+        ts_end = int(end_ts or int(time.time()))
+        if ts_end < int(row["start_ts"]):
+            raise ValueError("end_ts 不能早于 start_ts")
+
+        with db.transaction() as conn:
+            conn.execute(
+                "UPDATE qms_batch SET actual_qty=?, defect_qty=?, end_ts=?, status=? WHERE id=?",
+                (int(actual_qty), int(defect_qty), ts_end, status, int(batch_id)),
+            )
+            db.log_event_on(
+                conn, "info", "user", "QMS_BATCH_FINISH",
+                f"批次 {row['batch_no']} 结单：{status}（实产={actual_qty}，不良={defect_qty}）",
+                int(batch_id),
+            )
+        return self.get_batch_summary(int(batch_id))
+
+    def get_batch_summary(self, batch_id: int) -> dict[str, Any]:
+        row = db.query_one("SELECT * FROM qms_batch WHERE id=?", (int(batch_id),))
+        if row is None:
+            raise LookupError(f"批次 id={batch_id} 不存在")
+        item = dict(row)
+        effective_end = int(item["end_ts"]) if item["end_ts"] is not None else int(time.time())
+        energy_kwh = _compute_meter_energy_kwh(item.get("meter_id"), int(item["start_ts"]), effective_end)
+        qualified_qty = max(0, int(item["actual_qty"]) - int(item["defect_qty"]))
+        yield_rate = round(qualified_qty / item["actual_qty"] * 100.0, 2) if item["actual_qty"] > 0 else None
+        unit_energy = round(energy_kwh / qualified_qty, 4) if (energy_kwh is not None and qualified_qty > 0) else None
+
+        item["qualified_qty"] = qualified_qty
+        item["yield_rate_pct"] = yield_rate
+        item["energy_kwh"] = energy_kwh
+        item["unit_energy_kwh"] = unit_energy
+        return item
+
+    def list_batches(self, node_id: int | None = None, limit: int = 50) -> list[dict[str, Any]]:
+        safe_limit = max(1, min(int(limit), 200))
+        if node_id is not None:
+            rows = db.query(
+                "SELECT id FROM qms_batch WHERE node_id=? ORDER BY start_ts DESC, id DESC LIMIT ?",
+                (int(node_id), safe_limit),
+            )
+        else:
+            rows = db.query("SELECT id FROM qms_batch ORDER BY start_ts DESC, id DESC LIMIT ?", (safe_limit,))
+        return [self.get_batch_summary(int(r["id"])) for r in rows]
+
+    def process_curve(self, batch_id: int, point_ids: list[int] | None = None) -> dict[str, Any]:
+        """按批次时间窗口拉取关联工艺参数历史曲线。"""
+        summary = self.get_batch_summary(int(batch_id))
+        start_ts = int(summary["start_ts"])
+        end_ts = int(summary["end_ts"]) if summary["end_ts"] is not None else int(time.time())
+
+        if not point_ids:
+            pts = db.query(
+                "SELECT p.id, p.name, p.unit FROM point p "
+                "JOIN device d ON d.id=p.device_id "
+                "WHERE d.node_id=? AND p.is_enabled=1 ORDER BY p.id LIMIT 10",
+                (int(summary["node_id"]),),
+            )
+        else:
+            placeholders = ",".join("?" for _ in point_ids)
+            pts = db.query(
+                f"SELECT id, name, unit FROM point WHERE id IN ({placeholders}) ORDER BY id",
+                tuple(int(pid) for pid in point_ids),
+            )
+
+        series: list[dict[str, Any]] = []
+        for pt in pts:
+            pid = int(pt["id"])
+            samples = db.query(
+                "SELECT ts, value, quality FROM reading "
+                "WHERE point_id=? AND ts>=? AND ts<=? ORDER BY ts ASC LIMIT 2000",
+                (pid, start_ts, end_ts),
+            )
+            series.append({
+                "point_id": pid,
+                "name": str(pt["name"]),
+                "unit": pt["unit"],
+                "samples": [dict(s) for s in samples],
+            })
+        return {"batch": summary, "series": series}
+
+
+qms_service = QmsService()

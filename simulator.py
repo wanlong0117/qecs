@@ -219,6 +219,18 @@ class Simulator:
         )
         self._load_catalogs()
         self._seed_baselines()
+        # QECS 2.0：补齐 S7 演示设备与点位（含一条演示批次），并记住上下文供 tick 使用。
+        # 放在 `_seed_baselines()` 之后：S7 基线要引用已建好的 node，否则会另建一批重复节点。
+        # 幂等：`ensure_s7_baseline()` 内部全部用「不存在才建」，重复调用不会增殖。
+        try:
+            from simulator_s7_addon import ensure_s7_baseline
+
+            self._s7_ctx = ensure_s7_baseline()
+        except Exception as exc:  # noqa: BLE001
+            # 模拟基线缺一块不该让服务起不来：S7 只影响演示数据，
+            # 而 service 起不来的代价是看板整站不可用。记一条事件，让它在事件页可见。
+            self._s7_ctx = None
+            db.log_event("warn", "api", "S7_BASELINE_SKIP", f"S7 演示基线未建立: {exc}")
         db.log_event(
             "info", "api", "BASELINE_READY",
             f"模拟基线就绪：电表 100 / 电极点 {len(self.conductivity_points) * 3} "
@@ -349,6 +361,15 @@ class Simulator:
                 rows.append((current_id, ts, current, QUALITY_OK))
 
         self.write_points(rows)
+        # QECS 2.0：S7 演示点位随机跳动（含 bool 位翻转），让 S7 看板有活数据可看。
+        # 失败静默：模拟数据的价值是「看得见」，不该让它把采集循环带崩。
+        if getattr(self, "_s7_ctx", None):
+            try:
+                from simulator_s7_addon import tick_s7_simulation
+
+                tick_s7_simulation(self._s7_ctx, self._rng, ts)
+            except Exception as exc:  # noqa: BLE001
+                db.log_event("warn", "api", "S7_TICK_SKIP", f"S7 模拟 tick 失败: {exc}")
         self._tick_no += 1
         self._last_ts = ts
 

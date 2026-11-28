@@ -20,6 +20,11 @@ from modbus import (
     ModbusTimeoutError,
     decode,
 )
+# QECS 2.0：S7 采集桥接。放在模块级 import 而不是函数内 import：
+# 函数内 import 会把「模块缺失」的错误从启动时推迟到第一次轮询，
+# 而那时设备已经配好、现场在等数据，报错才出现。
+from collector_s7_bridge import poll_siemens_s7_device, test_siemens_s7_connection
+from siemens_s7 import S7Error
 from settings import (
     BYTE_ORDERS,
     DEFAULT_POLL_INTERVAL,
@@ -275,6 +280,44 @@ class Collector:
 
                 # 一轮采集共用一个时间戳，便于按轮次对齐与缺口判定
                 now_ts: int = int(time.time())
+
+                # ---- QECS 2.0：西门子 S7 走独立采集路径 ----
+                # 为什么不能复用下面的 Modbus 路径：`merge_reads` 按
+                # (slave_id, func_code) 分组再合并**寄存器区间**，而 S7 的寻址是
+                # 「区域+DB号+字节偏移+位偏移」，两者不同构。硬塞进来会让
+                # slave_id/func_code 变成无意义的分组键，合并出的块也读不出正确字节。
+                # 但**退避、连续失败计数、last_ok_at 刷新必须与 Modbus 完全一致**——
+                # 那些是告警引擎与链路判定的输入，两条路径给出的数不一样就会出怪事。
+                if str(device.get("protocol") or "").lower() == "siemens_s7":
+                    try:
+                        count: int = await poll_siemens_s7_device(
+                            device, points, persist=self.write_batch
+                        )
+                        self._mark_round(device_id, True)
+                        self._clear_revive_backoff(device_id)
+                        backoff = RECONNECT_BACKOFF_BASE_SEC
+                        await asyncio.sleep(
+                            max(1, int(device.get("poll_interval") or DEFAULT_POLL_INTERVAL))
+                        )
+                    except (S7Error, OSError, ValueError) as exc:
+                        # 本轮的已读数据在 poll_siemens_s7_device 内部已经落库
+                        # （部分 DB 块超时时会带 quality=1 保底），所以这里只记失败、
+                        # 不重写库，避免把已落的好数据覆盖成超时值。
+                        self._mark_round(device_id, False)
+                        await asyncio.to_thread(
+                            db.log_event_throttled,
+                            "error", "collector", "READ_FAIL",
+                            f"设备 {device_id}({device.get('host')}) S7 采集失败: {exc}",
+                            device_id,
+                        )
+                        await asyncio.to_thread(
+                            db.execute,
+                            "UPDATE device SET last_error=? WHERE id=?", (str(exc), device_id),
+                        )
+                        await asyncio.sleep(backoff)
+                        backoff = min(backoff * 2.0, RECONNECT_BACKOFF_MAX_SEC)
+                    continue
+
                 groups: list[dict[str, Any]] = self.merge_reads(device, points)
                 rows: list[tuple[int, int, float, int]] = []
                 any_ok: bool = False

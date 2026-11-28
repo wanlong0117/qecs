@@ -16,7 +16,9 @@ import db
 from aggregation import load_retention, save_retention
 from auth import require_auth
 from collector import collector
+from collector_s7_bridge import test_siemens_s7_connection
 from modbus import ModbusError
+from siemens_s7 import S7Error
 from schemas import (
     DeviceIn,
     EnergyCategoryIn,
@@ -361,6 +363,36 @@ class ConfigService:
         probe_device: dict[str, Any] = dict(device)
         probe_device["timeout_ms"] = timeout_ms
         probe_device["retry"] = 0
+
+        # ---- QECS 2.0：S7 走独立握手，不能进 _client_for ----
+        # `_client_for` 是 Modbus 客户端工厂，S7 走到那里会抛「不支持的协议」，
+        # 而那个报错看起来像「设备配错了协议」，实际只是分派没接上。
+        # 返回值结构与下面的 Modbus 分支保持一致（device_id / ok / message /
+        # raw_regs / elapsed_ms），前端不需要分辨两种协议。
+        if str(device.get("protocol") or "").lower() == "siemens_s7":
+            started_s7: float = time.monotonic()
+            try:
+                result: dict[str, Any] = await test_siemens_s7_connection(probe_device)
+                db.execute(
+                    "UPDATE device SET last_ok_at=?, last_error=NULL WHERE id=?",
+                    (int(time.time()), int(device_id)),
+                )
+            except (S7Error, OSError, ValueError) as exc:
+                db.execute(
+                    "UPDATE device SET last_error=? WHERE id=?", (str(exc), int(device_id))
+                )
+                db.log_event("error", "api", "DEVICE_TEST_FAIL", str(exc), int(device_id))
+                raise RuntimeError(f"设备连接测试失败: {exc}") from exc
+            return {
+                "device_id": int(device_id),
+                "ok": True,
+                "message": str(result.get("message") or "S7 握手成功"),
+                # S7 没有「寄存器」这个概念，给空列表而不是伪造一个：
+                # 伪造会让前端的「原始寄存器」表格显示一堆看不懂的数。
+                "raw_regs": [],
+                "elapsed_ms": int((time.monotonic() - started_s7) * 1000),
+            }
+
         client = collector._client_for(probe_device)
         is_serial: bool = str(device.get("protocol") or "").lower() == "modbus_rtu_serial"
         started: float = time.monotonic()

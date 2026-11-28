@@ -39,6 +39,9 @@ from settings import SECONDS_PER_DAY, day_floor
 
 ROOT: Path = Path(__file__).resolve().parent.parent
 V11_TABLES: tuple[str, ...] = ("alert_rule", "alert_state", "api_token", "retention_policy")
+#: QECS 2.0 在 v13/v14 新增的两张表。单独一个常量而不是并进 V11_TABLES：
+#: 那张清单是「v11 建了哪 4 张」的历史事实，混进后加的会让「v11 到底建了什么」说不清。
+QECS_TABLES: tuple[str, ...] = ("control_command_log", "qms_batch")
 
 
 # ======================================================================
@@ -205,11 +208,17 @@ def test_real_v0110_database_upgrades_to_v11_without_losing_rows(isolated_db, tm
 
         applied: int = migrations.apply_migrations(conn)
 
-        assert applied == 11, f"老库应从 0 一路迁到 11，实际应用 {applied} 条"
-        assert migrations.current_version(conn) == 11
+        # QECS 2.0 起迁移链到 v14：老库从 0 一路补齐 14 条。
+        assert applied == migrations.SCHEMA_VERSION, (
+            f"老库应从 0 一路迁到 {migrations.SCHEMA_VERSION}，实际应用 {applied} 条"
+        )
+        assert migrations.current_version(conn) == migrations.SCHEMA_VERSION
         names_after = _table_names(conn)
         assert set(V11_TABLES) <= names_after, f"缺表：{set(V11_TABLES) - names_after}"
-        assert len(names_after) == 18, f"应为 13 老表 + 4 新表 + schema_version，实际 {sorted(names_after)}"
+        assert set(QECS_TABLES) <= names_after, f"缺 QECS 表：{set(QECS_TABLES) - names_after}"
+        assert len(names_after) == 20, (
+            f"应为 13 老表 + 4 张 v11 表 + 2 张 QECS 表 + schema_version，实际 {sorted(names_after)}"
+        )
 
         for table, count in before.items():
             after = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
@@ -348,21 +357,27 @@ def test_v11_ddl_and_schema_sql_agree_on_full_definition() -> None:
 
 
 def test_apply_migrations_is_idempotent_and_survives_version_row_loss(isolated_db) -> None:
-    """连续两次返回 0；手工删掉 version=11 的记录后重跑仍然成功（表已存在也不炸）。"""
+    """连续两次返回 0；手工删掉**最新**版本记录后重跑仍然成功（表已存在也不炸）。
+
+    ⚠️ 删的必须是最新那条：`apply_migrations` 用 `version <= MAX(version)` 判是否跳过，
+    所以删中间某条不会让它重跑。既有设计如此，本用例只是要验「重跑安全」。
+    """
     connection = db.get_conn()
-    assert migrations.current_version(connection) == 11
+    latest: int = migrations.SCHEMA_VERSION
+    assert migrations.current_version(connection) == latest
     assert migrations.apply_migrations(connection) == 0
     assert migrations.apply_migrations(connection) == 0
 
-    db.execute("DELETE FROM schema_version WHERE version=11")
-    assert migrations.current_version(connection) == 10
+    db.execute("DELETE FROM schema_version WHERE version=?", (latest,))
+    assert migrations.current_version(connection) == latest - 1
 
     assert migrations.apply_migrations(connection) == 1
-    assert migrations.current_version(connection) == 11
+    assert migrations.current_version(connection) == latest
     assert set(V11_TABLES) <= _table_names(connection)
+    assert set(QECS_TABLES) <= _table_names(connection)
 
 
-def test_init_db_on_empty_file_reaches_v11_with_17_business_tables(tmp_path, monkeypatch) -> None:
+def test_init_db_on_empty_file_reaches_v14_with_19_business_tables(tmp_path, monkeypatch) -> None:
     """空库路径：没有 schema_version、没有任何表，init_db() 一次建全。
 
     `db._conn` 由本用例**手动**置空与复原，不用 `monkeypatch.setattr(db, "_conn", ...)`：
@@ -378,9 +393,10 @@ def test_init_db_on_empty_file_reaches_v11_with_17_business_tables(tmp_path, mon
         db.init_db()
         connection = db.get_conn()
         names = _table_names(connection)
-        assert migrations.current_version(connection) == 11
-        assert len(names) == 18, f"17 张业务表 + schema_version，实际 {sorted(names)}"
+        assert migrations.current_version(connection) == migrations.SCHEMA_VERSION
+        assert len(names) == 20, f"19 张业务表 + schema_version，实际 {sorted(names)}"
         assert set(V11_TABLES) <= names
+        assert set(QECS_TABLES) <= names
     finally:
         if db._conn is not None:
             db._conn.close()

@@ -1,0 +1,342 @@
+"""西门子 S7 PLC 采集与写入驱动（基于 python-snap7 + 动态加载 snap7.dll）。
+
+设计原则（严格对齐 energy-ems 的 modbus.py 风格）：
+1. 惰性导入 snap7：未安装 python-snap7 时不影响 Modbus 设备运行，仅在连接 S7 设备时报错；
+2. 兼容 PyInstaller frozen 打包：通过 settings.resource_dir() 定位 `_internal/snap7/snap7.dll`；
+3. DB 块连续区间合并批量读：避免单点轮询打满 PLC 通信资源；
+4. 所有阻塞 Socket/DLL 调用均通过 `asyncio.to_thread` 移出 FastAPI 主事件循环（BE-07）。
+"""
+from __future__ import annotations
+
+import asyncio
+import math
+import struct
+from dataclasses import dataclass
+from typing import Any
+
+try:
+    from settings import (
+        DEFAULT_TIMEOUT_MS,
+        QUALITY_OK,
+        QUALITY_OUT_OF_RANGE,
+        is_frozen,
+        resource_dir,
+    )
+except ImportError:  # 独立单元测试兜底
+    DEFAULT_TIMEOUT_MS = 3000
+    QUALITY_OK = 0
+    QUALITY_OUT_OF_RANGE = 2
+    def is_frozen() -> bool: return False
+    def resource_dir():
+        from pathlib import Path
+        return Path(__file__).resolve().parent
+
+try:
+    import snap7  # type: ignore[import-untyped]
+    try:
+        from snap7.type import Areas, Parameter  # type: ignore[import-untyped]
+    except ImportError:
+        from snap7.types import Areas, Parameter  # type: ignore[import-untyped]
+except ImportError:  # pragma: no cover
+    snap7 = None  # type: ignore[assignment]
+    Areas = None  # type: ignore[assignment]
+    Parameter = None  # type: ignore[assignment]
+
+
+class S7Error(Exception):
+    """西门子 S7 通信或配置错误。"""
+
+
+class S7TimeoutError(S7Error):
+    """西门子 S7 通信超时（对应 quality=1）。"""
+
+
+# S7 数据类型对应的字节长度与大端 struct 格式（西门子 PLC 原生大端序）
+S7_TYPE_BYTES: dict[str, int] = {
+    "bool": 1,
+    "u16": 2,
+    "s16": 2,
+    "u32": 4,
+    "s32": 4,
+    "f32": 4,
+}
+
+S7_STRUCT_FMT: dict[str, str] = {
+    "u16": ">H",
+    "s16": ">h",
+    "u32": ">I",
+    "s32": ">i",
+    "f32": ">f",
+}
+
+DEFAULT_S7_MAX_GAP_BYTES: int = 16
+DEFAULT_S7_MAX_PDU_BYTES: int = 200  # S7-1200 单次安全读上限（保守值）
+
+_DLL_LOADED: bool = False
+
+
+def ensure_snap7_loaded() -> None:
+    """确保 python-snap7 可用，并在 PyInstaller 环境下显式加载动态库。"""
+    global _DLL_LOADED
+    if snap7 is None:
+        raise S7Error("未安装 python-snap7（请执行 pip install python-snap7==1.4.1）")
+    if _DLL_LOADED:
+        return
+    if is_frozen():
+        res = resource_dir()
+        for dll_path in (res / "snap7" / "snap7.dll", res / "_internal" / "snap7" / "snap7.dll"):
+            if dll_path.exists():
+                snap7.common.load_library(str(dll_path))
+                break
+    _DLL_LOADED = True
+
+
+@dataclass(frozen=True)
+class S7ReadBlock:
+    """合并后的单次 S7 连续字节读取区间。"""
+    area_code: str
+    db_number: int
+    start_byte: int
+    byte_count: int
+    points: tuple[dict[str, Any], ...]
+
+
+def point_byte_size(point: dict[str, Any]) -> int:
+    """返回点位占用的字节长度。"""
+    dt = str(point.get("data_type", "f32")).lower()
+    if dt not in S7_TYPE_BYTES:
+        raise ValueError(f"S7 驱动不支持的数据类型: {dt}")
+    return S7_TYPE_BYTES[dt]
+
+
+def merge_s7_blocks(
+    points: list[dict[str, Any]],
+    max_gap: int = DEFAULT_S7_MAX_GAP_BYTES,
+    max_bytes: int = DEFAULT_S7_MAX_PDU_BYTES,
+) -> list[S7ReadBlock]:
+    """将同一设备的点位按 (area_code, db_number) 分组并合并为连续字节读取块。
+
+    相邻点位间隔 <= max_gap 且总长 <= max_bytes 时合并，大幅减少 PLC 通信帧数。
+    """
+    grouped: dict[tuple[str, int], list[dict[str, Any]]] = {}
+    for pt in points:
+        area = str(pt.get("area_code") or "DB").upper()
+        db_no = int(pt.get("db_number") or 0) if area == "DB" else 0
+        grouped.setdefault((area, db_no), []).append(pt)
+
+    blocks: list[S7ReadBlock] = []
+    for (area, db_no), group_pts in sorted(grouped.items()):
+        sorted_pts = sorted(group_pts, key=lambda p: (int(p["reg_offset"]), int(p.get("bit_offset") or 0)))
+        cur_start: int | None = None
+        cur_end: int = 0
+        cur_pts: list[dict[str, Any]] = []
+
+        for pt in sorted_pts:
+            p_start = int(pt["reg_offset"])
+            p_end = p_start + point_byte_size(pt)
+            if cur_start is None:
+                cur_start, cur_end, cur_pts = p_start, p_end, [pt]
+                continue
+
+            gap = p_start - cur_end
+            new_end = max(cur_end, p_end)
+            if gap <= max_gap and (new_end - cur_start) <= max_bytes:
+                cur_end = new_end
+                cur_pts.append(pt)
+            else:
+                blocks.append(S7ReadBlock(area, db_no, cur_start, cur_end - cur_start, tuple(cur_pts)))
+                cur_start, cur_end, cur_pts = p_start, p_end, [pt]
+
+        if cur_start is not None:
+            blocks.append(S7ReadBlock(area, db_no, cur_start, cur_end - cur_start, tuple(cur_pts)))
+    return blocks
+
+
+def decode_s7_bytes(buf: bytes | bytearray, block_start: int, point: dict[str, Any]) -> tuple[float, int]:
+    """从整块字节数组中按偏移解码单个点位，返回 (工程值, quality)。"""
+    dt = str(point.get("data_type", "f32")).lower()
+    rel_offset = int(point["reg_offset"]) - int(block_start)
+    size = point_byte_size(point)
+    if rel_offset < 0 or rel_offset + size > len(buf):
+        raise S7Error(f"字节切片越界: rel_offset={rel_offset}, size={size}, buf_len={len(buf)}")
+
+    if dt == "bool":
+        bit = int(point.get("bit_offset") or 0)
+        if not 0 <= bit <= 7:
+            raise ValueError(f"BOOL bit_offset 必须在 0~7 之间，当前为 {bit}")
+        raw_val = 1.0 if ((buf[rel_offset] >> bit) & 1) else 0.0
+        return raw_val, QUALITY_OK
+
+    raw_slice = bytes(buf[rel_offset : rel_offset + size])
+    raw_val = float(struct.unpack(S7_STRUCT_FMT[dt], raw_slice)[0])
+    scale = float(point.get("scale") if point.get("scale") is not None else 1.0)
+    offset_const = float(point.get("offset_const") if point.get("offset_const") is not None else 0.0)
+    value = raw_val * scale + offset_const
+
+    if not math.isfinite(value):
+        return 0.0, QUALITY_OUT_OF_RANGE
+    min_val = point.get("min_val")
+    max_val = point.get("max_val")
+    if (min_val is not None and value < float(min_val)) or (max_val is not None and value > float(max_val)):
+        return value, QUALITY_OUT_OF_RANGE
+    return value, QUALITY_OK
+
+
+def encode_s7_value(data_type: str, value: float, bit_offset: int = 0, orig_byte: int = 0) -> bytearray:
+    """将工程写入值编码为西门子大端字节序列。"""
+    dt = str(data_type).lower()
+    if dt == "bool":
+        if not 0 <= bit_offset <= 7:
+            raise ValueError(f"BOOL bit_offset 必须在 0~7 之间，当前为 {bit_offset}")
+        b = (orig_byte | (1 << bit_offset)) if bool(int(round(value))) else (orig_byte & ~(1 << bit_offset))
+        return bytearray([b & 0xFF])
+    if dt not in S7_STRUCT_FMT:
+        raise ValueError(f"不支持写入的数据类型: {dt}")
+    packed = struct.pack(S7_STRUCT_FMT[dt], float(value) if dt == "f32" else int(round(value)))
+    return bytearray(packed)
+
+
+def format_s7_address(point: dict[str, Any]) -> str:
+    """格式化可读的西门子地址，供审计日志与前端展示（如 DB1.DBD4 / DB1.DBX0.2）。"""
+    area = str(point.get("area_code") or "DB").upper()
+    db_no = int(point.get("db_number") or 0)
+    offset = int(point["reg_offset"])
+    dt = str(point.get("data_type", "f32")).lower()
+    prefix = f"DB{db_no}.DB" if area == "DB" else area[0]
+    if dt == "bool":
+        return f"{prefix}X{offset}.{int(point.get('bit_offset') or 0)}"
+    if dt in ("u16", "s16"):
+        return f"{prefix}W{offset}"
+    return f"{prefix}D{offset}"
+
+
+def _resolve_area(area_code: str) -> Any:
+    ensure_snap7_loaded()
+    mapping = {
+        "DB": Areas.DB,
+        "MK": Areas.MK,
+        "M": Areas.MK,
+        "PE": Areas.PE,
+        "I": Areas.PE,
+        "PA": Areas.PA,
+        "Q": Areas.PA,
+    }
+    code = str(area_code or "DB").upper()
+    if code not in mapping:
+        raise S7Error(f"不支持的 S7 存储区: {area_code}")
+    return mapping[code]
+
+
+class SiemensS7Client:
+    """西门子 S7 短连接/按需连接客户端（所有方法均为同步阻塞，供 asyncio.to_thread 调用）。"""
+
+    def __init__(
+        self,
+        host: str,
+        port: int = 102,
+        rack: int = 0,
+        slot: int = 1,
+        timeout_ms: int = DEFAULT_TIMEOUT_MS,
+    ) -> None:
+        self.host = host
+        self.port = int(port or 102)
+        self.rack = int(rack)
+        self.slot = int(slot)
+        self.timeout_ms = int(timeout_ms or DEFAULT_TIMEOUT_MS)
+
+    def _open_client(self) -> Any:
+        ensure_snap7_loaded()
+        client = snap7.client.Client()
+        try:
+            if Parameter is not None:
+                client.set_param(Parameter.SendTimeout, self.timeout_ms)
+                client.set_param(Parameter.RecvTimeout, self.timeout_ms)
+            client.connect(self.host, self.rack, self.slot, self.port)
+            return client
+        except Exception as exc:
+            msg = str(exc)
+            if "timed out" in msg.lower() or "timeout" in msg.lower():
+                raise S7TimeoutError(f"连接 S7 PLC ({self.host}:{self.port}) 超时: {msg}") from exc
+            raise S7Error(f"连接 S7 PLC ({self.host}:{self.port}) 失败: {msg}") from exc
+
+    def test_connect(self) -> None:
+        """真实建立 TCP 102 + S7 握手后关闭（杜绝空实现假成功）。"""
+        client = self._open_client()
+        try:
+            client.get_cpu_state()
+        finally:
+            try:
+                client.disconnect()
+            finally:
+                client.destroy()
+
+    def read_block_sync(self, block: S7ReadBlock) -> list[tuple[int, float, int]]:
+        """同步读取单个合并字节块并解析全部点位，返回 [(point_id, value, quality), ...]。"""
+        client = self._open_client()
+        try:
+            area = _resolve_area(block.area_code)
+            buf = client.read_area(area, block.db_number, block.start_byte, block.byte_count)
+            results: list[tuple[int, float, int]] = []
+            for pt in block.points:
+                val, quality = decode_s7_bytes(buf, block.start_byte, pt)
+                results.append((int(pt["id"]), val, quality))
+            return results
+        except S7Error:
+            raise
+        except Exception as exc:
+            raise S7Error(f"读取 S7 块 {block.area_code}{block.db_number}[{block.start_byte}+{block.byte_count}] 失败: {exc}") from exc
+        finally:
+            try:
+                client.disconnect()
+            finally:
+                client.destroy()
+
+    def write_and_readback_sync(
+        self, point: dict[str, Any], value: float, readback_delay_sec: float = 0.3
+    ) -> float:
+        """写入单个点位并延迟回读，返回 PLC 实际回读值。"""
+        import time
+
+        client = self._open_client()
+        try:
+            area_code = str(point.get("area_code") or "DB").upper()
+            area = _resolve_area(area_code)
+            db_no = int(point.get("db_number") or 0) if area_code == "DB" else 0
+            offset = int(point["reg_offset"])
+            dt = str(point.get("data_type", "f32")).lower()
+            bit_offset = int(point.get("bit_offset") or 0)
+
+            orig_byte = 0
+            if dt == "bool":
+                orig_buf = client.read_area(area, db_no, offset, 1)
+                orig_byte = int(orig_buf[0])
+
+            # 反算工程缩放（写入原始值 = (工程值 - offset_const) / scale）
+            scale = float(point.get("scale") if point.get("scale") is not None else 1.0)
+            offset_const = float(point.get("offset_const") if point.get("offset_const") is not None else 0.0)
+            raw_write = value if dt == "bool" else ((value - offset_const) / scale if scale != 0 else value)
+
+            payload = encode_s7_value(dt, raw_write, bit_offset=bit_offset, orig_byte=orig_byte)
+            client.write_area(area, db_no, offset, payload)
+
+            time.sleep(max(0.05, readback_delay_sec))
+            verify_buf = client.read_area(area, db_no, offset, point_byte_size(point))
+            readback_val, _ = decode_s7_bytes(verify_buf, offset, point)
+            return readback_val
+        except S7Error:
+            raise
+        except Exception as exc:
+            raise S7Error(f"写入 S7 点位 {format_s7_address(point)} 失败: {exc}") from exc
+        finally:
+            try:
+                client.disconnect()
+            finally:
+                client.destroy()
+
+    async def read_block(self, block: S7ReadBlock) -> list[tuple[int, float, int]]:
+        return await asyncio.to_thread(self.read_block_sync, block)
+
+    async def write_and_readback(
+        self, point: dict[str, Any], value: float, readback_delay_sec: float = 0.3
+    ) -> float:
+        return await asyncio.to_thread(self.write_and_readback_sync, point, value, readback_delay_sec)
