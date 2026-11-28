@@ -48,10 +48,19 @@ echo.
 echo [OK] Dashboard: http://127.0.0.1:8000/
 echo      Verify : schtasks /query /tn "%TASK_NAME%"
 echo      Remove : run uninstall-autostart-task.bat as Administrator.
+rem The parentheses in the block below MUST be escaped. cmd.exe parses a whole
+rem `if (` block before running any line of it, so a bare (WinSW) down there
+rem closes the block early; the real closing paren then has nothing left to
+rem close and cmd exits 255 with a syntax error instead of printing the note.
+rem This is independent of the branch actually being taken, so the script also
+rem failed in interactive mode - while the task had already been registered and
+rem triggered. The site reads that as "not installed", reruns, or rolls back a
+rem working install. So: `^(` and `^)` keep them as literal text.
+rem Keep parens out of `rem` lines inside blocks as well - they are parsed too.
 if not defined QUIET (
   echo.
   echo [NOTE] A scheduled task is not a service: it does not restart a crashed
-  echo        process. For 7x24 unattended site use install-service.bat (WinSW).
+  echo        process. For 7x24 unattended site use install-service.bat ^(WinSW^).
 )
 goto :done
 

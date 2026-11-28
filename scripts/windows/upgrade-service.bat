@@ -16,7 +16,7 @@ rem
 rem  Usage:
 rem    upgrade-service.bat                interactive
 rem    upgrade-service.bat /quiet         silent; exit code = E-code
-rem    upgrade-service.bat /src:<folder>  copy from <folder> instead of %~dp0
+rem    upgrade-service.bat /src:<folder>  copy from <folder> instead of HERE
 rem
 
 rem  Exit codes: 0 ok | E01 missing exe | E02 not a service install
@@ -30,10 +30,21 @@ rem
 rem  All messages are ASCII on purpose: cmd.exe misparses UTF-8 batch files.
 rem ============================================================================
 setlocal EnableExtensions
-cd /d "%~dp0"
+
+rem Pin our own location BEFORE the first `shift`.
+rem cmd's `shift` discards %0 as well, and once %0 is gone `%~dp0` no longer
+rem means "this script's folder" - it resolves against whichever argument ends
+rem up in %0, i.e. the LAST one. With `/quiet /src:D:\new` the drive+path part
+rem of that argument is `D:\src:D:\`, so every existence check below failed and
+rem the upgrade reported E02 "not a service install" on a perfectly good install.
+rem Capturing it once into HERE/SELF makes the value independent of the
+rem argument list; %0 is only valid until the first shift.
+set "HERE=%~dp0"
+set "SELF=%~f0"
+cd /d "%HERE%"
 
 set "QUIET="
-set "SRC=%~dp0"
+set "SRC=%HERE%"
 :parse_args
 if "%~1"=="" goto :args_done
 set "ARG=%~1"
@@ -41,13 +52,13 @@ if /i "%ARG%"=="/quiet" set "QUIET=1"
 if /i "%ARG%"=="/q" set "QUIET=1"
 rem Substring, not string substitution: %VAR:/src:=% is ambiguous because '/'
 rem is also the substitution delimiter, and it silently does nothing when the
-rem token does not match - so a typo would leave SRC pointing at %~dp0 and the
+rem token does not match - so a typo would leave SRC pointing at HERE and the
 rem upgrade would "succeed" by copying the old files over themselves.
 if /i "%ARG:~0,5%"=="/src:" set "SRC=%ARG:~5%"
 shift
 goto :parse_args
 :args_done
-if "%SRC%"=="" set "SRC=%~dp0"
+if "%SRC%"=="" set "SRC=%HERE%"
 if not "%SRC:~-1%"=="\" set "SRC=%SRC%\"
 
 rem --- UAC self-elevation -----------------------------------------------------
@@ -55,10 +66,10 @@ net session >nul 2>&1
 if errorlevel 1 (
   echo [energy-ems] requesting administrator privileges ...
   if defined QUIET (
-    powershell -NoProfile -Command "$p = Start-Process -FilePath '%~f0' -ArgumentList '/quiet','/src:%SRC%' -Verb RunAs -Wait -PassThru; if ($p) { exit $p.ExitCode } else { exit 1 }"
+    powershell -NoProfile -Command "$p = Start-Process -FilePath '%SELF%' -ArgumentList '/quiet','/src:%SRC%' -Verb RunAs -Wait -PassThru; if ($p) { exit $p.ExitCode } else { exit 1 }"
     exit /b %ERRORLEVEL%
   )
-  powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -ArgumentList '/src:%SRC%' -Verb RunAs"
+  powershell -NoProfile -Command "Start-Process -FilePath '%SELF%' -ArgumentList '/src:%SRC%' -Verb RunAs"
   exit /b 0
 )
 
@@ -66,7 +77,7 @@ echo [energy-ems] upgrading Windows service ...
 echo.
 
 if not exist "%SRC%energy_ems.exe" goto :no_exe
-if not exist "%~dp0energy-ems-service.exe" goto :no_winsw
+if not exist "%HERE%energy-ems-service.exe" goto :no_winsw
 
 rem --- 1. stop ---------------------------------------------------------------
 rem 'stop' on an already-stopped service returns non-zero in WinSW; that is not
@@ -75,7 +86,7 @@ rem The service id is 'energy-ems' (from the XML) - NOT 'energy-ems-service',
 rem which is only the name of the WinSW copy. Querying the wrong name would
 rem make sc fail, which this block would read as "it stopped" - and then we
 rem would copy files over a running service.
-"%~dp0energy-ems-service.exe" stop >nul 2>&1
+"%HERE%energy-ems-service.exe" stop >nul 2>&1
 timeout /t 3 /nobreak >nul
 set "STATE="
 for /f "tokens=3" %%s in ('sc query energy-ems ^| findstr /i "STATE"') do set "STATE=%%s"
@@ -96,39 +107,39 @@ rem Never overwrite a backup folder: the second upgrade of the day must not
 rem destroy the first one.
 set "STAMP=unknown"
 for /f "usebackq delims=" %%t in (`powershell -NoProfile -Command "Get-Date -Format 'yyyyMMdd-HHmmss'"`) do set "STAMP=%%t"
-if not exist "%~dp0backup" mkdir "%~dp0backup" >nul 2>&1
-set "BKDIR=%~dp0backup\upgrade-%STAMP%"
+if not exist "%HERE%backup" mkdir "%HERE%backup" >nul 2>&1
+set "BKDIR=%HERE%backup\upgrade-%STAMP%"
 if exist "%BKDIR%" set "BKDIR=%BKDIR%-%RANDOM%"
 mkdir "%BKDIR%" >nul 2>&1
 if not exist "%BKDIR%" goto :backup_failed
-if exist "%~dp0energy.db" (
-  copy /y "%~dp0energy.db" "%BKDIR%\energy.db" >nul
+if exist "%HERE%energy.db" (
+  copy /y "%HERE%energy.db" "%BKDIR%\energy.db" >nul
   if errorlevel 1 goto :backup_failed
   rem The backup is verified by SIZE only. A real integrity check needs the
   rem sqlite3 CLI or the System.Data.SQLite assembly, neither of which is
   rem guaranteed on a site machine - and a check that silently degrades to
   rem "skip" is worse than no check, because it reports success.
-  for %%A in ("%~dp0energy.db") do for %%B in ("%BKDIR%\energy.db") do (
+  for %%A in ("%HERE%energy.db") do for %%B in ("%BKDIR%\energy.db") do (
     if not "%%~zA"=="%%~zB" goto :backup_failed
   )
 )
-if exist "%~dp0config.json" copy /y "%~dp0config.json" "%BKDIR%\config.json" >nul
+if exist "%HERE%config.json" copy /y "%HERE%config.json" "%BKDIR%\config.json" >nul
 if not defined QUIET echo [2/5] backed up to %BKDIR%
 
 rem --- 3. replace ------------------------------------------------------------
 rem The service exe is a COPY of WinSW.exe, so it must not be overwritten by
 rem this step - only energy_ems.exe and _internal are new.
-copy /y "%SRC%energy_ems.exe" "%~dp0energy_ems.exe" >nul
+copy /y "%SRC%energy_ems.exe" "%HERE%energy_ems.exe" >nul
 if errorlevel 1 goto :copy_failed
 if exist "%SRC%_internal" (
-  robocopy "%SRC%_internal" "%~dp0_internal" /E /NFL /NDL /NJH /NJS /NP >nul
+  robocopy "%SRC%_internal" "%HERE%_internal" /E /NFL /NDL /NJH /NJS /NP >nul
   rem robocopy: 0-7 are success (bit flags), >=8 is a real error.
   if errorlevel 8 goto :copy_failed
 )
 if not defined QUIET echo [3/5] files replaced.
 
 rem --- 4. start --------------------------------------------------------------
-"%~dp0energy-ems-service.exe" start
+"%HERE%energy-ems-service.exe" start
 if errorlevel 1 goto :start_failed
 if not defined QUIET echo [4/5] service started.
 
@@ -150,7 +161,7 @@ goto :fail
 echo.
 echo [OK] upgrade finished and the service is healthy.
 echo      Backup : %BKDIR%
-echo      Logs   : %~dp0logs\ems-*.log
+echo      Logs   : %HERE%logs\ems-*.log
 goto :done
 
 :no_exe
@@ -184,7 +195,7 @@ goto :fail
 
 :start_failed
 echo [E34] Service failed to start after the upgrade.
-echo       Logs      : %~dp0logs\ems-*.log
+echo       Logs      : %HERE%logs\ems-*.log
 echo       Event log : powershell -NoProfile -Command "Get-WinEvent -ProviderName energy-ems -MaxEvents 20"
 echo       Backup    : %BKDIR%
 goto :fail

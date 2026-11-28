@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -181,18 +182,23 @@ def test_upgrade_script_exists_and_keeps_the_safe_order():
     # 从正文开始找，不从文件头：头部注释里也写着 "stop" 和 "/healthz"，
     # 从 0 开始找会把注释当步骤，顺序断言就失去了意义（它比的是代码先后）。
     body = text.split("echo [energy-ems] upgrading", 1)[1]
-    order = [
-        'energy-ems-service.exe" stop',
-        "copy /y \"%~dp0energy.db\"",
-        'copy /y "%SRC%energy_ems.exe"',
-        'energy-ems-service.exe" start',
-        "/healthz",
+    # 步骤用**正则**匹配而不是写死变量名。第一版写死了 `%~dp0energy.db`，
+    # 修 shift 污染时把正文改成 `%HERE%` 就得跟着改这条断言——
+    # 而「断言跟着实现改字面量」是最容易顺手放宽的一步（改成 `energy.db` 就再也
+    # 看不出拷贝方向）。用 `[^"]*` 只吃掉路径前缀，保住了「copy /y 源 到 备份目录」
+    # 这个结构本身。
+    order: list[re.Pattern[str]] = [
+        re.compile(r'"?energy-ems-service\.exe"?\s+stop'),
+        re.compile(r'copy /y "[^"]*energy\.db"[^>\n]*>nul'),
+        re.compile(r'copy /y "%SRC%energy_ems\.exe"'),
+        re.compile(r'"?energy-ems-service\.exe"?\s+start'),
+        re.compile(r"/healthz"),
     ]
-    positions = []
-    for needle in order:
-        index = body.find(needle)
-        assert index != -1, f"upgrade-service.bat 正文缺少步骤：{needle}"
-        positions.append(index)
+    positions: list[int] = []
+    for pattern in order:
+        match = pattern.search(body)
+        assert match is not None, f"upgrade-service.bat 正文缺少步骤：{pattern.pattern}"
+        positions.append(match.start())
     assert positions == sorted(positions), (
         f"升级步骤顺序错误（实际下标 {positions}）：必须停服务→备份→替换→启动→探活。"
         "顺序反了会留下「服务还活着但文件已半新」的状态。"
@@ -218,7 +224,6 @@ def test_error_codes_are_unique_across_scripts():
 
     判据：一个码能不能复用，看它的**含义**会不会随脚本变，不是看它出现几次。
     """
-    import re
 
     #: 含义与处置在所有脚本里都相同的码。加进来之前先确认「措辞也一致」，
     #: 否则它只是名字相同、内容不同，那就是本断言要挡的东西。
@@ -401,4 +406,215 @@ def test_package_verifier_requires_winsw_at_top_level():
     assert "scripts/windows/upgrade-service" in yml, (
         "Verify package contents 必须校验 upgrade-service.bat："
         "解压后没有它，现场升级只能手搓，而手搓最容易跳过备份"
+    )
+
+
+# ===== rc3：真机报告的三处服务化缺陷 =====
+#
+# 这两条都是**纯字符串/结构断言**，理由与 spec 那条（snap7/lib）相同：
+# 缺陷只在 Windows 上跑才暴露，而 macOS 上跑不了的检查等于没有。
+# 它们守的不是"逻辑对不对"，而是"那个字面量有没有被改回去"——
+# 这两个缺陷的形态恰好就是「一处字面量写错」。
+
+
+def _is_comment(line: str) -> bool:
+    low = line.strip().lower()
+    return low.startswith("rem") or low.startswith("::")
+
+
+def _first_shift_index(lines: list[str]) -> int:
+    """第一处 `shift` 的行号（0 起）；没有则 -1。"""
+    for index, line in enumerate(lines):
+        if line.strip().lower() == "shift":
+            return index
+    return -1
+
+
+def test_upgrade_script_pins_its_own_path_before_shift():
+    """`shift` 之后不得再出现裸 `%~dp0` / `%~f0`。
+
+    cmd 的 `shift` 会把 `%0` 一起移走，之后 `%~dp0` 解析的是**最后一个参数**
+    的盘符+路径。`upgrade-service.bat /quiet /src:D:\\qecs_rc2_new` 时它变成
+    `D:\\src:D:\\`，于是第 69 行的 `if not exist "%~dp0energy-ems-service.exe"`
+    必然失败 → 报 `[E02] not a service install`，而那个安装其实是好的。
+
+    现场证据（Windows 上的截断探针，只跑参数解析 + 存在性检查）：
+
+        不带参数：                  DP0=[D:\\qecs_rc2_svc\\]   → 通过
+        /quiet /src:D:\\qecs_rc2_new： DP0=[D:\\src:D:\\]        → exit 1 [E02]
+
+    这条断言不依赖平台，所以能在 macOS 的 CI 上守住这个只有 Windows 才暴露的缺陷。
+    """
+    lines = _bat("upgrade-service.bat").splitlines()
+    shift_at = _first_shift_index(lines)
+    assert shift_at != -1, "upgrade-service.bat 里找不到 shift，断言失去了意义"
+    offenders: list[tuple[int, str]] = []
+    for index, line in enumerate(lines[shift_at + 1:], start=shift_at + 2):
+        if _is_comment(line):
+            continue
+        if "%~dp0" in line or "%~f0" in line:
+            offenders.append((index, line.strip()))
+    assert not offenders, (
+        "shift 之后仍在用 %~dp0 / %~f0，此时它们已不再指向脚本目录"
+        "（shift 会连 %0 一起移走，之后解析的是最后一个参数的路径）：\n"
+        + "\n".join(f"  第 {lineno} 行: {text}" for lineno, text in offenders)
+        + "\n请改用 shift 之前固定下来的 %HERE% / %SELF%。"
+    )
+
+
+def test_upgrade_script_pins_here_and_self_before_the_first_shift():
+    """`HERE` / `SELF` 必须在**第一个 shift 之前**赋值，且提权重入用 `%SELF%`。
+
+    只检查「shift 之后没有裸 %~dp0」是不够的：把 `set "HERE=%~dp0"` 也挪到
+    shift 之后，上一条断言依然绿，而 HERE 本身已经是脏的。
+
+    提权重入那两行单独点名：`Start-Process -FilePath '%~f0'` 换成脏值时的表现
+    不是报错，是**提权后什么都没发生**（启动了一个不存在的路径，UAC 弹窗后
+    窗口一闪而过）——比报错难查一个量级。
+    """
+    lines = _bat("upgrade-service.bat").splitlines()
+    shift_at = _first_shift_index(lines)
+    assert shift_at != -1
+
+    def _assignment_index(name: str) -> int:
+        needle = f'set "{name}='
+        for index, line in enumerate(lines):
+            if needle in line and not _is_comment(line):
+                return index
+        return -1
+
+    for name in ("HERE", "SELF"):
+        at = _assignment_index(name)
+        assert at != -1, f"upgrade-service.bat 没有固定 {name}（应在 shift 之前 set \"{name}=...\"）"
+        assert at < shift_at, (
+            f'{name} 的赋值在第 {at + 1} 行，晚于第一个 shift（第 {shift_at + 1} 行）。'
+            f"shift 已经把 %0 移走，此时 %~dp0/%~f0 解析的是最后一个参数，"
+            f"{name} 会是脏值。"
+        )
+    assert 'set "HERE=%~dp0"' in "\n".join(lines)
+    assert 'set "SELF=%~f0"' in "\n".join(lines)
+
+    elevation = [
+        line for line in lines
+        if "Start-Process" in line and not _is_comment(line)
+    ]
+    assert elevation, "找不到提权重入的 Start-Process 命令"
+    for line in elevation:
+        assert "'%SELF%'" in line, (
+            "提权重入必须用 %SELF%（shift 之前固定下来的自身路径），"
+            f"否则提权后重新进入的是一个被污染的路径：{line.strip()}"
+        )
+        assert "%~f0" not in line
+
+
+def _unescaped_parens(line: str) -> bool:
+    """行内剥掉 `^x` 转义后，是否仍残留 `(` 或 `)`。"""
+
+    return bool(re.search(r"[()]", re.sub(r"\^.", "", line)))
+
+
+def _paren_block_echo_offenders(text: str) -> list[tuple[int, str]]:
+    """找出「括号块内部的 echo 行里含未转义括号」的位置。
+
+    只扫**括号块内的 echo 行**，不扫全文：注释里出现括号是正常的，
+    全文扫描会把说明文字当成违规（spec 那条断言第一版就是这么误报的）。
+    块的开闭按「行尾是 `(` 就开一层、整行只剩 `)` 就关一层」判定——
+    这是 cmd 自己的判据，`for ... do (` 与 `if ... (` 都吃这一条。
+    """
+    offenders: list[tuple[int, str]] = []
+    depth = 0
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        stripped = raw.strip()
+        if _is_comment(raw):
+            continue
+        if depth == 0:
+            if stripped.endswith("("):
+                depth += 1
+            continue
+        if stripped == ")":
+            depth = max(0, depth - 1)
+            continue
+        if stripped.endswith("("):
+            depth += 1
+            continue
+        if stripped.lower().startswith("echo") and _unescaped_parens(stripped):
+            offenders.append((lineno, stripped))
+    return offenders
+
+
+def test_echo_lines_inside_bracket_blocks_escape_parentheses():
+    """`if (...)` 块内的 echo 不得含未转义的括号。
+
+    `install-autostart-task.bat` 第 54 行原本是：
+
+        echo        process. For 7x24 unattended site use install-service.bat (WinSW).
+
+    cmd.exe **在解析阶段**就算括号，与分支是否执行无关：那个裸 `(` 把第 51 行的
+    `if (` 提前闭合，下一行的 `)` 于是没有东西可闭合 → 语法错误、退出码 255。
+    现场看到的是「脚本失败」，而任务其实**已经注册并已触发**——于是重跑或回滚
+    一个本来装好的东西。
+
+    探针复现（用户在 Windows 上做的）：`(WinSW).` → EXIT=255；`^(WinSW^).` → EXIT=0。
+
+    反向对照：`install-service.bat` 里同一形态已经写成 `^(got: %CODE%^)`，
+    所以这条断言在那个文件上是绿的。没有那个对照，本断言可以被实现成
+    「凡块内 echo 都红」也照样通过。
+    """
+    inspected: dict[str, int] = {}
+    for path in sorted(WIN_DIR.glob("*.bat")):
+        text = path.read_text(encoding="utf-8")
+        offenders = _paren_block_echo_offenders(text)
+        inspected[path.name] = len(text.splitlines())
+        assert not offenders, (
+            f"{path.name} 的括号块内 echo 含未转义括号（cmd 在解析阶段就会闭合块，"
+            "与分支是否执行无关）：\n"
+            + "\n".join(f"  第 {lineno} 行: {text}" for lineno, text in offenders)
+            + "\n请写成 ^(" + " / ^)"
+        )
+    # 断言确实扫到了文件（空 glob 会让上面的循环静默通过）
+    assert inspected, "没有扫到任何 .bat 文件"
+
+
+def test_autostart_note_keeps_its_parentheses_escaped():
+    """点名的具体形态：`install-service.bat ^(WinSW^)` 那一句必须保持转义。
+
+    上面的通用断言才是真正的守卫，这条是它的**证人**：通用断言一旦把
+    扫描范围改窄（比如只扫 if 块却漏了 depth 计算），这条仍会红。
+    没有它，通用断言可能变成一个永远为真的空转。
+    """
+    text = _bat("install-autostart-task.bat")
+    assert "install-service.bat ^(WinSW^)" in text, (
+        "这句提示里的括号必须转义为 ^(WinSW^)：裸括号会让 cmd 在解析阶段"
+        "提前闭合 if 块，脚本退出码 255"
+    )
+    assert "install-service.bat (WinSW)" not in text, "不得退回未转义写法"
+
+
+def test_deploy_doc_explains_the_orphan_process_state():
+    """部署文档必须写清「服务 Stopped 但 healthz 200」= 有孤儿进程。
+
+    这条对应 rc2 真机报告里最难自证的一种状态。现场看到的两个事实互相矛盾
+    （`services.msc` 说停了、`/healthz` 说还活着），而日志里唯一线索是一行
+    `[Errno 10048] bind failed`——它指向「端口被占」，但现场会读成
+    「WinSW 的重启策略没生效」，于是去改 XML，改动方向从一开始就是错的。
+
+    断言的是**归因与处置**同时在场，不是「文章里提到了孤独进程这个词」：
+    只写「可能有孤儿」而不给 `taskkill` 与「卸载不清理孤儿」这两条，
+    现场仍然会在原地打转。
+    """
+    doc = (SRC_ROOT / "README_DEPLOY.md").read_text(encoding="utf-8")
+    assert "孤儿进程" in doc, "部署文档缺少「孤儿进程」这一节"
+    section = doc.split("孤儿进程）", 1)[-1]
+    # 归因：Stopped 只说明宿主没了
+    assert "Stopped" in section and "healthz" in section
+    assert "宿主" in section and "子进程" in section
+    # 处置：先杀进程再启服务，顺序写死在文档里
+    assert "taskkill /f /im energy_ems.exe" in section, (
+        "必须给出可直接复制的 taskkill 命令，否则现场只能去翻进程管理器"
+    )
+    assert "tasklist" in section, "必须先让现场确认有没有孤儿，否则会盲目重启"
+    # 两件最容易漏的事
+    assert "SYSTEM" in section, "孤儿可能跑在 SYSTEM 会话下，普通权限杀不掉——必须写明"
+    assert "不会" in section and "卸载" in section, (
+        "必须写明卸载服务不会清理孤儿：卸完端口仍被占，重装时报端口占用"
     )

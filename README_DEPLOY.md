@@ -454,3 +454,46 @@ schtasks /create /tn "Energy EMS" /tr "\"%CD%\energy_ems.exe\"" ^
 > 脚本内的提示信息是英文：`cmd.exe` 按当前代码页解析批处理，UTF-8 中文在部分机器上会
 > 乱码甚至截断命令。中文说明只放在本文档里，脚本只输出稳定可查的错误码。
 
+### 服务显示「已停止」但 `http://127.0.0.1:8000/` 还能打开（孤儿进程）
+
+这是服务化部署里最难自证的一种状态，先记住一句话：
+
+> **`services.msc` 里的 `Stopped` 只说明 WinSW 宿主没了，不说明应用进程没了。**
+
+WinSW 是「宿主进程 + 子进程」两层：宿主 `energy-ems-service.exe` 负责向 SCM 报到、
+按 `<onfailure>` 重启，真正监听 8000 的是它拉起的 `energy_ems.exe`。
+**宿主被强杀（任务管理器结束进程、`taskkill /im`、宿主自身崩溃）后，子进程不会跟着退出**，
+它会作为孤儿继续占着 8000 端口。此时的现场长这样：
+
+```
+sc query energy-ems        ->  STATE : 4 STOPPED      （SCM 认为服务停了）
+curl http://127.0.0.1:8000/healthz  ->  200           （孤儿还在服务）
+tasklist | findstr energy_ems       ->  有进程，PID 与 SCM 无关
+```
+
+**为什么它值得单独写一条**：SCM 按 `<onfailure>` 15s/30s/60s 重启时，新的子进程
+`bind` 8000 会失败（`[Errno 10048]`），日志里只有一行地址占用，`services.msc` 里
+却始终是 `Stopped` —— 看起来像「重启策略没生效」，实际是「端口被上一代的尸体占着」。
+
+**处置（三步，按顺序）**：
+
+```bat
+rem 1. 先看有没有孤儿（这一步是关键：不要直接重启服务）
+tasklist /fi "imagename eq energy_ems.exe"
+
+rem 2. 有就杀掉全部实例，再确认端口释放
+taskkill /f /im energy_ems.exe
+netstat -ano | findstr :8000
+
+rem 3. 再启动服务
+energy-ems-service.exe start
+```
+
+杀不掉（`拒绝访问`）说明孤儿运行在 `SYSTEM` 会话下，**必须用管理员命令提示符**执行
+`taskkill`；普通用户权限的提升窗口杀不掉它。卸载服务（`uninstall-service.bat`）
+**不会**清理孤儿进程——这是最容易漏的一步：卸完之后端口仍然占着，重装时报
+「8000 被占用」，而 `services.msc` 里已经什么都没有了。
+
+> 归因口诀：**`Stopped` + `healthz 200` = 有孤儿**，与 WinSW 的重启配置无关，
+> 先去杀进程，不要去改 XML。
+
