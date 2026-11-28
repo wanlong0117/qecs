@@ -3,7 +3,11 @@
 > 写给下一次接手的人（很可能是几小时后的你自己）。
 > **本文所有数字都是我在这台 macOS 上实测的，不是推的。** 凡是我没验过的，都标了「未验证」。
 >
-> 生成时间：2026-11-28 09:0x　源机器：macOS　HEAD：`a23157c`
+> 生成时间：2026-11-28　源机器：macOS
+>
+> **HEAD 请自己看 `git log --oneline -1`，本文不写死 hash。**
+> 写死的 hash 一定过期——本文第一次提交时它就从 `a23157c` 变成了 `6b824ba`，
+> 而「提交文档」这个动作本身就会改 HEAD。
 
 ---
 
@@ -18,25 +22,31 @@
 
 ```
 分支 feat/v0.2.0 ── 从未推送 ── 没有 upstream
-比 origin/main 领先 93 个 commit（其中 9 个是本轮做的）
+比 origin/main 领先近 100 个 commit（其中十来条是 v0.2.0 的批次提交）
 ```
+
+> 具体条数用 `git log --oneline origin/main..HEAD | wc -l`（PowerShell：
+> `(git log --oneline origin/main..HEAD).Count`）自己数。**这里不写死数字**，
+> 因为每提交一次它就变——本文第一次提交时就变了。
 
 **这意味着：**
 
 - 在这台 Windows 电脑上 `git clone` 仓库，**只会拿到 v0.1.10 的代码，v0.2.0 一行都不在**
-- 全部 9 个 commit 目前只存在于两处：这台 mac 的磁盘，和你手上那份桌面副本
-- 桌面副本是完整 git 仓库（`git fsck` 无输出，HEAD 一致），**它是目前唯一的异地副本**
+- 全部 v0.2.0 的 commit 目前只存在于两处：这台 mac 的磁盘，和你手上那份桌面副本
+- 桌面副本是完整 git 仓库（`git fsck` 无输出，HEAD 与源一致），**它是目前唯一的异地副本**
 
 **所以在做任何其他事之前，先把分支推上去：**
 
 ```powershell
 cd <你解压/拷贝出来的目录>
 git remote -v                     # 应看到 origin 指向你的 GitHub 仓库
-git log --oneline -3              # 应看到 a23157c docs(v0.2.0): CHANGELOG 补验证进度
+git log --oneline -1              # 应看到 docs(v0.2.0): 交接文档——...
+git log --oneline origin/main..HEAD | measure -Line   # 应有一百以内但不为 0 的条数
 git push -u origin feat/v0.2.0
 ```
 
 **判据**：`git push` 成功且 `git branch -vv` 里出现 `[origin/feat/v0.2.0]`。
+**不用记具体 hash**：你会看到的最新一条就是本文件那次提交（message 以 `docs(v0.2.0): 交接文档` 开头）。
 **失败怎么办**：如果是网络问题，仓库配的 remote 是 `https://gh-proxy.com/https://github.com/...`（走代理）。
 在国内网络下这个前缀通常是必须的，别去掉。
 
