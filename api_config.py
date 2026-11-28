@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 
 import db
+import fk_graph
 from aggregation import load_retention, save_retention
 from auth import require_auth
 from collector import collector
@@ -368,18 +369,42 @@ class ConfigService:
         return updated
 
     def _check_alert_refs(self, resource: str, item_id: int) -> None:
-        """删除前预检**全部**外部引用：报出具体的引用方、名字和清理路径。
+        """删除前预检**全部**外部引用：以 `fk_graph` 自动推导为准，`_REF_RULES` 提供人话元数据。
 
-        为什么不能只靠外键报错：IntegrityError 只给一句 `FOREIGN KEY constraint
-        failed`，`_conflict_text` 回给现场的只能是笼统的「仍被引用」——人会在
-        `meter_point` 里翻半天，永远找不到那条控制记录或生产批次。
+        为什么由 `fk_graph` 驱动（B1-4 单一事实源）：
+        `_REF_RULES` 负责「界面怎么称呼这张表、取哪个标签列、跳哪个路由」；
+        「到底有哪些表引用了当前实体」由 `fk_graph.fk_referrers()` 从 SQLite
+        `PRAGMA foreign_key_list` 实时读取。若未来新增外键表而漏填 `_REF_RULES`，
+        这里仍会自动拦截并报出表名/列名/条数，不会退化成无提示死锁。
 
-        函数名沿用 v0.2.0（当时只查告警规则），避免改动调用点；规则见 `_REF_RULES`。
+        函数名沿用 v0.2.0（当时只查告警规则），避免改动调用点。
         只被告警规则挡住时，文案与 v0.2.0 逐字一致（现场与用例都依赖这句话）。
         """
+        conn = db.get_conn()
+        cleanup_pairs: set[tuple[str, str]] = set(self.CLEANUP_RULES.get(resource, ()))
+        live_fks = fk_graph.fk_referrers(conn, resource, include_self=True)
+        active_pairs: set[tuple[str, str]] = {
+            (tbl, col)
+            for tbl, col, on_del in live_fks
+            if on_del not in ("CASCADE", "SET NULL") and (tbl, col) not in cleanup_pairs
+        }
+        registered: dict[tuple[str, str], RefRule] = {
+            (r.table, r.column): r for r in _REF_RULES.get(resource, ())
+        }
+        # 先按 _REF_RULES 声明顺序检查（保持提示顺序稳定），再追加 PRAGMA 发现但未登记元数据的新外键
+        rules_to_check: list[RefRule] = [
+            r for r in _REF_RULES.get(resource, ()) if (r.table, r.column) in active_pairs
+        ]
+        for tbl, col in sorted(active_pairs - set(registered)):
+            rules_to_check.append(RefRule(
+                tbl, col, None, f"关联数据（{tbl}.{col}）",
+                f"请先清理 {tbl} 表中 {col}={{id}} 的关联记录",
+                "/config", 409,
+            ))
+
         blockers: list[dict[str, Any]] = []
-        for rule in _REF_RULES.get(resource, ()):
-            key: int = int(item_id)
+        key: int = int(item_id)
+        for rule in rules_to_check:
             count_row = db.query_one(
                 f"SELECT COUNT(*) AS c FROM {rule.table} WHERE {rule.column}=?", (key,)
             )
@@ -422,6 +447,19 @@ class ConfigService:
             detail: str = f"{listed}{more}" if listed else f"{item['count']} 条"
             parts.append(f"{item['hint']}：{detail}，{item['action']}")
         raise ReferenceBlocked("该记录仍被引用，处理完才能删除 —— " + "；".join(parts), blockers, status)
+
+    @classmethod
+    def validate_cleanup_rules(cls, conn: sqlite3.Connection) -> None:
+        """校验 `CLEANUP_RULES` 的每一项都属于 `fk_graph.referrers()` 的真实子集。"""
+        for resource, rules in cls.CLEANUP_RULES.items():
+            valid: set[tuple[str, str]] = {
+                (tbl, col) for tbl, col, _ in fk_graph.referrers(conn, resource, include_self=True)
+            }
+            unknown = [f"{tbl}.{col}" for tbl, col in rules if (tbl, col) not in valid]
+            if unknown:
+                raise AssertionError(
+                    f"CLEANUP_RULES[{resource!r}] 含未知引用关系: {', '.join(unknown)}"
+                )
 
     def delete(self, resource: str, item_id: int) -> bool:
         """删除记录，并在同事务内清掉挂在它名下的历史数据。
