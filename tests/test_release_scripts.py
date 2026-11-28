@@ -115,9 +115,59 @@ def test_release_notes_survives_windows_console(tmp_path, console_encoding):
     assert result.returncode == 0, f"{console_encoding} 下失败：{result.stderr}"
     assert "UnicodeEncodeError" not in result.stderr
     body = target.read_text(encoding="utf-8")
-    assert body.startswith("能耗管理系统 energy-ems v0.1.4")
+    assert body.startswith("QECS v0.1.4"), (
+        f"页眉应自称 QECS（本仓库是 QECS 的独立版本线，不是 energy-ems 补丁）：{body[:60]!r}"
+    )
     assert "EMS_ALLOW_LAN=1" in body, "默认只监听本机的提示必须出现在下载页"
     assert "licenses/" in body, "发布包含许可目录这件事要写给下载的人看"
+
+
+def test_release_notes_include_changelog_section_for_prerelease_tag(tmp_path):
+    """预发布 tag（`v2.0.0-rc1`）也必须取到 CHANGELOG 的段落。
+
+    **这是实测发现的一个静默失败**：CHANGELOG 的标题是 `## [2.0.0]`，
+    而 tag 是 `v2.0.0-rc1`。原来直接用 `tag.lstrip("v")` 匹配，`2.0.0-rc1`
+    在 `## [2.0.0]` 里找不到 → 返回空串 → **「本版变更」整节消失**。
+    生成出来的 Markdown 完全合法、退出码 0、日志只说「已写入」，
+    于是 Release 页上只剩页眉和安装说明，最重要的内容不见了。
+
+    这类失败比"报错"危险得多：产物看起来正常，只有人去 Releases 页
+    实际读一遍才会发现。所以这里断言的是**内容在不在**，不是退出码。
+    """
+    target = tmp_path / "release_notes.md"
+    result = _run(
+        "release_notes.py", "--tag", "v2.0.0-rc1", "--out", str(target),
+        console_encoding="utf-8",
+    )
+    assert result.returncode == 0, result.stderr
+    body = target.read_text(encoding="utf-8")
+    assert "## 本版变更" in body, (
+        "预发布 tag 没取到 CHANGELOG 段落——`-rc1` 后缀必须被剥掉再匹配"
+    )
+    # 段落内容必须真的是 2.0.0 那一节，而不是随便抓到的别的版本
+    assert "西门子 S7" in body or "受控写入" in body, "取到的段落不像 2.0.0 的内容"
+    # 预发布声明必须随正文出现（它写在 CHANGELOG 的 2.0.0 节里）
+    assert "预发布" in body, "预发布声明必须在下载页可见——否则下载的人只看得到版本号"
+
+
+def test_release_notes_fail_loudly_when_changelog_section_missing(tmp_path):
+    """CHANGELOG 里没有对应版本时，**必须报错退出**，不能静默生成残缺正文。
+
+    原来取不到段落只是跳过那一节，所以「忘了写 CHANGELOG」会产出一个
+    看起来正常、实际没有变更内容的 Release。宁可这一步红。
+    """
+    changelog = tmp_path / "CHANGELOG.md"
+    changelog.write_text("## [9.9.9] - 2099-01-01\n\n- 只有别的版本\n", encoding="utf-8")
+    target = tmp_path / "release_notes.md"
+    result = _run(
+        "release_notes.py", "--tag", "v1.2.3",
+        "--changelog", str(changelog), "--out", str(target),
+        console_encoding="utf-8",
+    )
+    assert result.returncode != 0, "取不到段落时必须非零退出"
+    combined = result.stdout + result.stderr
+    assert "找不到版本" in combined, f"报错应说明缺哪一节：{combined[:300]!r}"
+    assert not target.exists(), "失败时不该留下半截 release_notes.md"
 
 
 def test_backup_reports_error_instead_of_crashing_on_windows_console(tmp_path):
