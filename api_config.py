@@ -130,16 +130,9 @@ _REF_RULES: dict[str, tuple[RefRule, ...]] = {
 _REF_NAME_LIMIT: int = 5
 
 
-class ReferenceBlocked(ValueError):
-    """删除被其它数据引用挡住：带人话文案 + 结构化阻塞清单 + 应返回的状态码。
-
-    继承 ValueError：没接住它的老调用点仍按 400 处理，不会退化成 500。
-    """
-
-    def __init__(self, message: str, blockers: list[dict[str, Any]], status: int) -> None:
-        super().__init__(message)
-        self.blockers: list[dict[str, Any]] = blockers
-        self.status: int = status
+# ReferenceBlocked 定义在 fk_graph：purge() 也要抛它，而本模块已 import fk_graph，
+# 反向定义会循环。这里重新导出，保持 `api_config.ReferenceBlocked` 这个老引用点可用。
+ReferenceBlocked = fk_graph.ReferenceBlocked
 
 
 class ConfigService:

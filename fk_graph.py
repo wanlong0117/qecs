@@ -38,6 +38,21 @@ ORPHAN_OWNERS: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 
+class ReferenceBlocked(ValueError):
+    """删除/清理被其它数据引用挡住：带人话文案 + 结构化阻塞清单 + 应返回的状态码。
+
+    定义在本模块而不是 `api_config`：`purge()` 在删实体前也要抛同一种异常，
+    而 `api_config` 已经 import 本模块，反向 import 会循环。
+
+    继承 ValueError：没接住它的老调用点仍按 400 处理，不会退化成 500。
+    """
+
+    def __init__(self, message: str, blockers: list[dict[str, Any]], status: int = 409) -> None:
+        super().__init__(message)
+        self.blockers: list[dict[str, Any]] = blockers
+        self.status: int = status
+
+
 def _scan_fk_edges(conn: sqlite3.Connection) -> tuple[tuple[str, str, str, str], ...]:
     """扫描全库外键，返回排序后的 `(child_table, fk_col, parent_table, on_delete)` 元组。"""
     edges: list[tuple[str, str, str, str]] = []
@@ -229,6 +244,98 @@ def downgrade_dangling_alert_rules(
     }
 
 
+# 阻塞提示里用的表的中文叫法。缺省回退成表名（新增表不改这里也不会出错）。
+_TABLE_LABELS: dict[str, str] = {
+    "node": "组织节点",
+    "device": "设备",
+    "point": "点位",
+    "meter": "计量表",
+    "energy_category": "能源分类",
+    "alert_rule": "告警规则",
+    "control_command_log": "控制记录",
+    "qms_batch": "生产批次",
+}
+
+
+def find_blockers(
+    conn: sqlite3.Connection, entity_ids: Mapping[str, Sequence[int]]
+) -> list[dict[str, Any]]:
+    """找出「不在本次清理范围内、却仍引用待删实体」的行（B1-2 前置检查）。
+
+    为什么必须在删实体前跑，而不是等 SQLite 抛异常：
+    `DELETE FROM device` 失败只会给出 `FOREIGN KEY constraint failed`，一句人话都没有——
+    现场既不知道是哪张表挡的，也不知道该去哪个页面清理。这正是 P0 死锁最初的成因。
+
+    两种阻塞来源分开统计：
+      · 非实体引用表（如新增的业务表引用了 device）：只要还有行指向待删实体就算阻塞；
+      · 实体引用表（point 引用 device 这类）：只统计**不在本次清理名单内**的行，
+        名单内的会被一起删掉，不算阻塞。
+    """
+    normalized: dict[str, set[int]] = {
+        table: {int(x) for x in ids} for table, ids in entity_ids.items() if ids
+    }
+    blockers: list[dict[str, Any]] = []
+    seen: set[tuple[str, str]] = set()
+
+    for parent, ids in normalized.items():
+        if parent not in ENTITY_TABLES:
+            continue
+        sorted_ids = sorted(ids)
+        placeholders = ",".join("?" * len(sorted_ids))
+        for child, column, on_delete in referrers(conn, parent, include_self=True):
+            if on_delete == "CASCADE":
+                continue          # 数据库会自己清掉，不构成阻塞
+            if (child, column) in seen:
+                continue
+            seen.add((child, column))
+
+            excluded = normalized.get(child, set()) if child in ENTITY_TABLES else set()
+            where = f"{column} IN ({placeholders})"
+            params: list[Any] = list(sorted_ids)
+            if excluded:
+                ex_ids = sorted(excluded)
+                where += f" AND id NOT IN ({','.join('?' * len(ex_ids))})"
+                params.extend(ex_ids)
+
+            row = conn.execute(f"SELECT COUNT(*) FROM {child} WHERE {where}", tuple(params)).fetchone()
+            count = int(row[0]) if row is not None else 0
+            if not count:
+                continue
+
+            names: list[str] = []
+            if _has_id_column(conn, child) and _has_label_column(conn, child):
+                label_col = _label_column(conn, child)
+                rows = conn.execute(
+                    f"SELECT {label_col} FROM {child} WHERE {where} ORDER BY id LIMIT 5", tuple(params)
+                ).fetchall()
+                names = [str(r[0]) for r in rows if r[0] is not None]
+
+            label = _TABLE_LABELS.get(child, child)
+            blockers.append({
+                "hint": f"{label}（{child}）",
+                "table": child,
+                "count": count,
+                "names": names,
+                "action": f"请先清理这 {count} 条{label}记录",
+            })
+
+    return blockers
+
+
+def _label_column(conn: sqlite3.Connection, table: str) -> str:
+    """挑一个能代表该行的可读列：优先 name，其次 batch_no / target_addr / cmd_uuid。"""
+    cols = {str(row[1]) for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    for candidate in ("name", "batch_no", "target_addr", "cmd_uuid"):
+        if candidate in cols:
+            return candidate
+    return "id"
+
+
+def _has_label_column(conn: sqlite3.Connection, table: str) -> bool:
+    cols = {str(row[1]) for row in conn.execute(f"PRAGMA table_info({table})").fetchall()}
+    return bool(cols & {"name", "batch_no", "target_addr", "cmd_uuid"})
+
+
 def _try_delete(
     conn: sqlite3.Connection, sql: str, params: tuple[Any, ...]
 ) -> tuple[bool, int]:
@@ -317,6 +424,20 @@ def purge(
             placeholders = ",".join("?" * len(ids))
             cur = conn.execute(f"DELETE FROM {table} WHERE id IN ({placeholders})", tuple(ids))
             stats[table] = stats.get(table, 0) + int(cur.rowcount or 0)
+
+        # 删实体前先查「谁还挡着」。从属表此刻已清空，剩下的都是真正的阻塞者：
+        # 抛 ReferenceBlocked 而不是让 SQLite 抛 FK 错误，是为了让调用方和界面
+        # 拿得到「哪张表、多少条、叫什么名字」。外层 SAVEPOINT 会整体回滚，数据不变。
+        blockers = find_blockers(conn, normalized)
+        if blockers:
+            parts = "；".join(
+                f"{b['hint']}：{b['count']} 条"
+                + (f"（{'、'.join(f'「{n}」' for n in b['names'])}）" if b["names"] else "")
+                for b in blockers
+            )
+            raise ReferenceBlocked(
+                f"以下数据仍引用待清理的实体，先处理才能继续 —— {parts}", blockers
+            )
 
         # 实体表严格自底向上删除
         for table in ENTITY_DELETE_ORDER:

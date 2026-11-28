@@ -346,7 +346,11 @@ def test_purge_scenario_b_dedups_and_archives_when_global_rule_already_exists(re
 
 
 def test_purge_rolls_back_atomically_when_blocked(ready_db):
-    """SAVEPOINT 原子性：若某实体仍被未纳入清理集合的真实记录引用，不得出现「删一半」。"""
+    """SAVEPOINT 原子性：若某实体仍被未纳入清理集合的真实记录引用，不得出现「删一半」。
+
+    同时校验阻塞异常是可读的 ReferenceBlocked（而不是裸 IntegrityError）：
+    它必须带 blockers 明细，且仍是 ValueError 子类（老调用点按 400 处理不会退化成 500）。
+    """
     entity_ids = _seed_full_demo_graph()
     # 在演示节点下挂一个未纳入清理名单的真实子节点 -> 删到最后一步 node 时必然触发 FK 失败
     real_child = create_node("现场真实子车间", parent_id=entity_ids["node"][0])
@@ -358,10 +362,16 @@ def test_purge_rolls_back_atomically_when_blocked(ready_db):
     # 直接在裸连接上调用 purge()（不靠外层 db.transaction），也必须靠内部 SAVEPOINT 完整回滚
     raw_conn = sqlite3.connect(db.DB_PATH)
     try:
-        with pytest.raises(sqlite3.IntegrityError):
+        with pytest.raises(fk_graph.ReferenceBlocked) as excinfo:
             fk_graph.purge(raw_conn, entity_ids)
     finally:
         raw_conn.close()
+
+    blocked = excinfo.value
+    assert isinstance(blocked, ValueError), "必须仍是 ValueError 子类，避免老调用点退化成 500"
+    assert blocked.blockers, "阻塞异常必须带结构化明细"
+    assert any(b["table"] == "node" for b in blocked.blockers), "应指出是 node 上的子节点挡着"
+    assert "现场真实子车间" in str(blocked), "文案里要能看见具体是哪条记录"
 
     after = {t: int(db.query_one(f"SELECT COUNT(*) AS c FROM {t}")["c"]) for t in tracked}
     assert after == before, f"purge 失败后发生半删：{before} -> {after}"
