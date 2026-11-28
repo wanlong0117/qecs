@@ -342,3 +342,34 @@ def test_docs_response_points_to_local_assets(isolated_db):
     assert "/vendor/swagger-ui/swagger-ui-bundle.js" in body
     assert "/vendor/swagger-ui/swagger-ui.css" in body
     assert "cdn.jsdelivr.net" not in body
+
+
+def test_app_version_matches_changelog_top_entry(isolated_db):
+    """`settings.APP_VERSION` 必须与 CHANGELOG 顶部那个版本号一致。
+
+    为什么需要这条：这两个地方是**分别手改**的，很容易只改一处。
+    而漂移的后果不是报错，是**两个都自称正确的版本**：
+      · `APP_VERSION` 进 `/openapi.json` 的 `version`、也进看板与日志；
+      · git tag 进 exe 文件属性（CI 用 `make_version_info.py --version <tag>` 生成）。
+    现场排查时如果这一个是 `2.0.0`、那一个是 `0.2.0`，就不知道该信哪个，
+    而「不知道该信哪个」比「版本号写错了」更难处理。
+
+    这条**不校验 tag**：本地没有 tag 时无从比较，而 CI 里 `APP_VERSION`
+    与 tag 的一致性由发布流程保证（tag 是从同一个提交打的）。这里只守住
+    仓库内两个手写处不打架——那是唯一能在本地发现的部分。
+    """
+    import re as _re
+
+    import settings
+
+    changelog = (SRC_ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    # 顶部第一个 `## [x.y.z]` 就是当前版本；后面的历史条目不算。
+    match = _re.search(r"^## \[(\d+\.\d+\.\d+)\]", changelog, _re.MULTILINE)
+    assert match, "CHANGELOG 顶部找不到形如 `## [2.0.0]` 的版本标题"
+    top = match.group(1)
+    assert settings.APP_VERSION == top, (
+        f"版本号不一致：settings.APP_VERSION={settings.APP_VERSION!r}，"
+        f"CHANGELOG 顶部={top!r}。\n"
+        "两处必须同批改——它们分别进 API 的 version 字段与 exe 文件属性，"
+        "漂移后现场会看到两个都自称正确的版本号。"
+    )

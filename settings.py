@@ -330,4 +330,13 @@ HTTP_PORT: int = _env_int("EMS_PORT", 8000)
 
 # ---------- 版本 ----------
 # 单一事实源：FastAPI 元信息、/healthz、看板侧栏都读它，避免三处各写一个版本号
-APP_VERSION: str = "0.2.0"
+#: 应用版本，同时作为 FastAPI 的 `/openapi.json` 里的 version 字段。
+#:
+#: **这里的值必须与 git tag 一致**，否则 exe 文件属性里的版本（由 CI 的
+#: `make_version_info.py --version <tag>` 生成）会与 API 自报的版本对不上，
+#: 现场排查时不知道该信哪个。
+#:
+#: 版本线说明：本产品是 QECS 的独立版本线，**不是** energy-ems 的 0.2.x 补丁。
+#: energy-ems v0.2.0 是本仓库的前身基线（见 CHANGELOG 末尾那一节），
+#: 而 QECS 2.0 在它之上增加 S7 采集、受控写入与批次质量追溯，属于大版本跃迁。
+APP_VERSION: str = "2.0.0"

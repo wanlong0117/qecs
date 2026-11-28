@@ -2,7 +2,17 @@
 
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0/lang/zh-CN/)。
 
-## [2.0.0-qecs] - 未发布
+## [2.0.0] - 2026-11-28（预发布 / pre-release）
+
+> ⚠️ **这是预发布版。** CI 三平台六版本全绿、Windows 打包与 Smoke test 通过，
+> 但下列两项**真机验证尚未完成**，因此不建议直接用于生产现场：
+> 1. **S7 实际通信**：只在 `simulate` 模式下验证过。`snap7.dll` 是 Windows 专有，
+>    macOS/Ubuntu 的 CI 加载不了它，测试对 S7 全程用 monkeypatch 的假客户端。
+> 2. **服务化脚本**：`install-service.bat` / `upgrade-service.bat` 只有静态断言
+>    （纯 ASCII、步骤顺序、错误码唯一、提权透传退出码），**一次都没在 Windows 上
+>    真跑过**。CI 的 Smoke test 验的是 exe 能启动并响应 `/healthz`，不是能装成服务。
+>
+> 完成这两项后会把本版本转为正式发布。详见文末「已知限制」。
 
 **QECS 2.0 = energy-ems v0.2.0 + 西门子 S7 + 受控写入 + 批次质量追溯。**
 前 17 张表的语义一字未改，既有现场升级后行为不变；schema 从 v11 顺延到 **v14**。
