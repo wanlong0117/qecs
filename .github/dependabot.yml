@@ -1,30 +1,78 @@
 version: 2
+
+# 依赖治理策略（QECS 2.0）
+#
+# 上一版配置没有任何 `ignore` 规则，结果 Dependabot 一次提了 6 个 PR，
+# 其中包含 python-snap7 从 1.4.1 跨到 3.6.0 —— 那是本项目的**核心工业通信依赖**。
+# 本配置要做三件事：
+#   ① 锁核心库主版本（跨代升级只允许人工评估）
+#   ② 把 minor/patch 合并成一个 PR，减少噪音与 CI 消耗
+#   ③ 用 open-pull-requests-limit 防止自动 PR 挤占正常开发列表
+#
+# 为什么主版本必须人工：本项目的 S7 驱动依赖 `snap7.client` / `snap7.type` 的
+# 具体 API，且底层是 LGPL-3.0 的 snap7.dll（ABI 由 dll 决定，不是 pip 决定）。
+# 跨代升级可能同时改 Python 侧命名空间与 dll 加载机制。
+#
+# ⚠️ **CI 抓不到这类破坏**：现有测试对 S7 只用 monkeypatch 的假客户端
+# （`collector_s7_bridge.SiemensS7Client` 被替换），真实 `snap7.client.Client()`
+# 一次都没被调用过 —— 因为 snap7.dll 是 Windows 专有，macOS/Ubuntu 的 CI 根本加载不了。
+# 所以「CI 绿」不能作为「S7 依赖升级安全」的证据。这条约束只能靠本文件的 ignore 守。
+
 updates:
-  # 运行时依赖：补丁/次要版本都提 PR，但由人判断是否随版本发布
-  - package-ecosystem: pip
+  # ---------- 1. Python 运行时依赖 ----------
+  - package-ecosystem: "pip"
     directory: "/"
     schedule:
-      interval: weekly
-      day: monday
-      time: "02:00"
-      timezone: Asia/Shanghai
-    open-pull-requests-limit: 5
-    groups:
-      runtime:
-        patterns: ["fastapi", "uvicorn", "pydantic"]
-      reporting:
-        patterns: ["openpyxl", "reportlab"]
-    labels: ["dependencies", "python"]
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Shanghai"
+    # 同时处于 open 状态的依赖 PR 上限。Python 生态 3 个足够：
+    # 再多就会和 feature 分支抢列表位置与 Actions 额度。
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+      - "python"
     commit-message:
       prefix: "chore(deps)"
-      include: scope
+    groups:
+      # minor + patch 全部合并成一个 PR：每周最多一个依赖 PR。
+      python-dependencies:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # 锁定 python-snap7 在 1.x 内。1.4.1 → 2.x/3.x 会动 snap7 的命名空间
+      # （`snap7.type` vs `snap7.types`）与 dll 加载方式，属于需要真机回归的改动。
+      - dependency-name: "python-snap7"
+        versions: [">= 2.0.0"]
+      # 其余依赖的主版本一律不提 PR：主版本通常伴随 API 弃用与行为变更，
+      # 由人读完 changelog 再手动改 requirements.txt。
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
-  # GitHub Actions 也需要跟着升级：checkout/setup-python 这类频繁发版
-  - package-ecosystem: github-actions
+  # ---------- 2. GitHub Actions ----------
+  - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: monthly
-    open-pull-requests-limit: 5
-    labels: ["dependencies", "ci"]
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "Asia/Shanghai"
+    open-pull-requests-limit: 2
+    labels:
+      - "dependencies"
+      - "ci"
     commit-message:
       prefix: "chore(ci)"
+    groups:
+      # 全部 actions 合并成一个 PR。这里**不屏蔽大版本**，与 pip 那边不同：
+      # actions 的大版本升级通常是 runner 运行时或 Node 版本变更，风险可读、
+      # 且不合会积累成「一次要跳 3 个大版本」。但本仓库的 action 是按 commit SHA
+      # 固定的（防上游 tag 被移动后拿到写权限），所以升级时要连 SHA 与行尾注释一起改，
+      # 不能用 GitHub 的一键合并。
+      github-actions:
+        patterns:
+          - "*"
