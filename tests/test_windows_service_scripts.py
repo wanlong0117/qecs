@@ -340,3 +340,44 @@ def test_service_xml_documents_data_dir_but_keeps_it_off():
     )
     # 注释必须解释「为什么不能放映射盘」——这是最容易犯的错，且症状极像别的问题
     assert "映射盘" in text and "LocalSystem" in text
+
+
+def test_ci_fetches_winsw_before_building_and_verifies_it_in_the_package():
+    """CI 必须「构建前取 WinSW」+「组装后校验它在包里」。两件事缺一不可。
+
+    这是批次 5 最容易漏的一环，因为**漏了不会让构建失败**：
+      · 不跑 fetch → spec 的条件追加走 else 分支，只打印一句警告，构建成功；
+      · 产物里没有 WinSW.exe → 现场运行 install-service.bat 才报 E02「包不完整」，
+        而现场会理解成「下载没完成」，实际是打版时没取。
+    所以「断网可用」这个目标，只有这两步都在才算闭环。
+    """
+    yml = (SRC_ROOT / ".github" / "workflows" / "build-windows.yml").read_text(encoding="utf-8")
+
+    assert "python scripts/fetch_winsw.py" in yml, (
+        "CI 没有运行 fetch_winsw.py —— 产物里不会有 WinSW.exe，"
+        "「断网可装服务」这个目标实际没有闭环"
+    )
+    # 顺序：fetch 必须在 pyinstaller 之前（spec 是条件追加）
+    fetch_at = yml.index("python scripts/fetch_winsw.py")
+    build_at = yml.index("pyinstaller energy-ems.spec")
+    assert fetch_at < build_at, (
+        "fetch_winsw.py 必须在 pyinstaller 之前运行：spec 里是条件追加，"
+        "文件不存在时会静默跳过并打警告，构建照样成功"
+    )
+    # 组装阶段必须校验 WinSW.exe 真的进了发布目录
+    assert '"WinSW.exe"' in yml, "组装阶段必须断言 WinSW.exe 在发布目录里"
+    # 大小下限：挡「占位文件 / 半截下载」
+    assert "100KB" in yml, "必须校验 WinSW.exe 的大小下限，否则半截文件也能过"
+
+
+def test_winsw_binary_is_gitignored():
+    """WinSW.exe 必须被 .gitignore 忽略。
+
+    不忽略的后果不是「多提交一个文件」，而是**文案与仓库状态互相打脸**：
+    THIRD_PARTY_NOTICES 与 README 都写着「二进制不入仓库，由脚本校验下载」，
+    而仓库里躺着 1MB exe。下一个人看到仓库里的二进制，就会以为它是可信来源，
+    于是跳过校验直接用——于是哈希校验被绕过，而且是**合规地**绕过。
+    """
+    text = (SRC_ROOT / ".gitignore").read_text(encoding="utf-8")
+    assert "scripts/windows/WinSW.exe" in text, "WinSW.exe 必须被 gitignore"
+    assert "*.exe.part" in text, "下载中的半截文件也必须忽略"

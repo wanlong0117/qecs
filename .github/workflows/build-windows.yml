@@ -46,6 +46,14 @@ jobs:
           }
           "tag=$tag" >> $env:GITHUB_OUTPUT
 
+      - name: Fetch and verify WinSW
+        # 必须在 PyInstaller 之前：spec 里是**条件追加**（文件不存在就跳过并打警告），
+        # 不先取的话构建照样成功，只是产物里悄悄没有 WinSW.exe——
+        # 而现场要到运行 install-service.bat 报 E02 时才发现包不完整。
+        # 校验失败就退出 1（脚本内实现），所以这一步红了说明供应链有问题，
+        # 不是"网络抖一下重试就行"。
+        run: python scripts/fetch_winsw.py
+
       - name: Generate exe version resource
         # 让 exe 文件属性里能看到版本号，避免多个包只能靠文件名猜
         run: python scripts/make_version_info.py --version ${{ steps.version.outputs.tag }} --out build/version_info.txt
@@ -71,9 +79,20 @@ jobs:
           New-Item -ItemType Directory -Force -Path "$dist/scripts/windows" | Out-Null
           Copy-Item -Path scripts/windows/* -Destination "$dist/scripts/windows" -Force
           $winFiles = @("energy-ems-service.xml", "install-service.bat", "uninstall-service.bat",
-                        "install-autostart-task.bat", "uninstall-autostart-task.bat")
+                        "install-autostart-task.bat", "uninstall-autostart-task.bat",
+                        "upgrade-service.bat", "WinSW.exe")
           foreach ($f in $winFiles) {
             if (-not (Test-Path "$dist/scripts/windows/$f")) { throw "发布目录缺少 scripts/windows/$f" }
+          }
+          # WinSW.exe 单独再断言一次，理由：它是批次 5 唯一的**二进制**依赖，
+          # 也是唯一一个"少了它构建不会失败、只有现场才失败"的文件。
+          # 缺它的表现是 install-service.bat 报 E02「包不完整」——
+          # 现场会以为是下载没完成，而实际是打版时根本没取到。
+          if (-not (Test-Path "$dist/scripts/windows/WinSW.exe")) {
+            throw "发布目录缺少 WinSW.exe：断网现场将无法使用服务化（只能退到计划任务、无崩溃拉起）"
+          }
+          if ((Get-Item "$dist/scripts/windows/WinSW.exe").Length -lt 100KB) {
+            throw "WinSW.exe 小于 100KB，大概率是下载不完整或占位文件"
           }
           foreach ($f in @("LICENSE", "THIRD_PARTY_NOTICES.md")) {
             if (-not (Test-Path "$dist/licenses/$f")) { throw "发布目录缺少 licenses/$f" }
