@@ -31,16 +31,31 @@ except ImportError:  # 独立单元测试兜底
         from pathlib import Path
         return Path(__file__).resolve().parent
 
+# python-snap7 1.4.1 的真实形状（已实测，别再凭印象写）：
+#   · 模块只有 `snap7/types.py`，**没有** `snap7/type.py`——写 `from snap7.type import ...`
+#     必然 ImportError；
+#   · `snap7.types` 里有 `class Areas(Enum)`，但没有 `Parameter`；
+#   · 超时是**模块级 int 常量** `SendTimeout = 4` / `RecvTimeout = 5`，
+#     直接传给 `client.set_param(number: int, value: int)`。
+# 旧写法把这三个名字塞进「先试 snap7.type 再退回 snap7.types」的双层 try，
+# 内层 ImportError 被外层 `except ImportError` 吞掉 → `snap7` 被置 None。
+# 后果不是「降级」，而是**装了 python-snap7 也用不了 S7**，而报错文案还写着「未安装」，
+# 把现场引向「去 pip install」——包其实早就装好了。诊断缺陷比功能缺陷更难查。
+_SNAP7_IMPORT_ERROR: str | None = None
 try:
     import snap7  # type: ignore[import-untyped]
-    try:
-        from snap7.type import Areas, Parameter  # type: ignore[import-untyped]
-    except ImportError:
-        from snap7.types import Areas, Parameter  # type: ignore[import-untyped]
-except ImportError:  # pragma: no cover
+    from snap7.types import (  # type: ignore[import-untyped]
+        Areas,
+        RecvTimeout,
+        SendTimeout,
+    )
+except ImportError as _exc:  # pragma: no cover - 取决于运行环境是否装了 python-snap7
     snap7 = None  # type: ignore[assignment]
     Areas = None  # type: ignore[assignment]
-    Parameter = None  # type: ignore[assignment]
+    RecvTimeout = None  # type: ignore[assignment]
+    SendTimeout = None  # type: ignore[assignment]
+    # 原文必须留住：它是「没装」与「装了但导入链坏了」之间唯一的区分依据
+    _SNAP7_IMPORT_ERROR = f"{type(_exc).__name__}: {_exc}"
 
 
 class S7Error(Exception):
@@ -76,10 +91,24 @@ _DLL_LOADED: bool = False
 
 
 def ensure_snap7_loaded() -> None:
-    """确保 python-snap7 可用，并在 PyInstaller 环境下显式加载动态库。"""
+    """确保 python-snap7 可用，并在 PyInstaller 环境下显式加载动态库。
+
+    不可用时抛出的 `S7Error` 必须带上**真实的 ImportError 原文**：只有
+    「ModuleNotFoundError: No module named 'snap7'」才能证明是没装包；
+    而「ImportError: cannot import name 'SendTimeout'」说明包装了、是我们自己的导入链坏了。
+    两种情况都回「未安装请 pip install」时，后者会被引向一条永远修不好的路。
+    """
     global _DLL_LOADED
     if snap7 is None:
-        raise S7Error("未安装 python-snap7（请执行 pip install python-snap7==1.4.1）")
+        detail: str = (
+            f"；实际导入错误：{_SNAP7_IMPORT_ERROR}"
+            if _SNAP7_IMPORT_ERROR
+            else ""
+        )
+        raise S7Error(
+            "python-snap7 不可用，S7 功能无法使用。若尚未安装请执行 "
+            f"pip install python-snap7==1.4.1{detail}"
+        )
     if _DLL_LOADED:
         return
     if is_frozen():
@@ -248,9 +277,10 @@ class SiemensS7Client:
         ensure_snap7_loaded()
         client = snap7.client.Client()
         try:
-            if Parameter is not None:
-                client.set_param(Parameter.SendTimeout, self.timeout_ms)
-                client.set_param(Parameter.RecvTimeout, self.timeout_ms)
+            # SendTimeout / RecvTimeout 是 snap7.types 里的模块级 int 常量（4 / 5），
+            # set_param 要的就是这个 number，不是枚举成员。
+            client.set_param(SendTimeout, self.timeout_ms)
+            client.set_param(RecvTimeout, self.timeout_ms)
             client.connect(self.host, self.rack, self.slot, self.port)
             return client
         except Exception as exc:

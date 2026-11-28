@@ -20,8 +20,17 @@ from settings import (
     BYTE_ORDERS,
     DATA_MODES,
     MANUAL_MAX_ABS_VALUE,
+    MAX_BIT_OFFSET,
+    MAX_S7_RACK,
+    MAX_S7_SLOT,
+    MODBUS_FUNC_CODES,
+    MODBUS_PROTOCOLS,
     PROTOCOLS,
     PURPOSES,
+    S7_AREA_CODES,
+    S7_CPU_TYPES,
+    S7_FUNC_CODE,
+    S7_PROTOCOL,
     TOKEN_LABEL_MAX_LEN,
     TYPE_COUNT,
 )
@@ -84,7 +93,17 @@ class PointValidator:
         count: int,
         exclude_id: int | None = None,
     ) -> None:
-        """同 device + slave + func 下，[offset, offset+count) 不得与已有区间重叠。"""
+        """同 device + slave + func 下，[offset, offset+count) 不得与已有区间重叠。
+
+        只对 Modbus 生效（func_code 3/4）。S7 点位必须跳过：
+        S7 的寻址是「区域 + DB 号 + 字节偏移 + 位偏移」，同一个 DBB 上 8 个 bool
+        全是 `reg_offset` 相同、`reg_count=1`，按区间判会**完全重叠**——现场连第二个
+        bool 点位都会被拒，而这恰恰是 DB 的 UNIQUE
+        `(device_id, slave_id, func_code, reg_offset, area_code, db_number, bit_offset)`
+        明确允许共存的形态。S7 的唯一性交给那条 DB 约束，这里不许越权。
+        """
+        if int(func_code) not in MODBUS_FUNC_CODES:
+            return
         rows = db.query(
             "SELECT id, reg_offset, reg_count FROM point "
             "WHERE device_id=? AND slave_id=? AND func_code=?",
@@ -104,8 +123,62 @@ class PointValidator:
                 )
 
 
+def validate_protocol_consistency(
+    protocol: str,
+    func_code: int,
+    area_code: str,
+    db_number: int,
+    bit_offset: int,
+) -> None:
+    """设备协议与点位寻址字段必须配套；不配套抛 ValueError（API 转 400）。
+
+    为什么必须在**保存时**拒绝，而不是采集时兜底：一对错配的字段存进库之后，
+    采集线程只会安静地读错地址或抛一个和现场无关的异常，而配置页上六个字段各自
+    都「填了」。到那时没人能看出是配对错了——**静默错配比直接 400 难查一个量级**。
+
+    Modbus 侧只校验功能码：`reg_offset`/`reg_count` 对它是完整寻址，
+    `area_code` 等 S7 列留默认值即可，不参与判断。
+    """
+    proto: str = str(protocol or "").strip()
+    func: int = int(func_code)
+    if proto == S7_PROTOCOL:
+        if func != S7_FUNC_CODE:
+            raise ValueError(
+                "siemens_s7 设备的点位 func_code 必须为 0（S7 没有功能码概念，"
+                f"reg_offset 表示字节偏移），收到 func_code={func}"
+            )
+        area: str = str(area_code or "").strip().upper()
+        if area not in S7_AREA_CODES:
+            raise ValueError(
+                f"area_code 仅支持 {', '.join(S7_AREA_CODES)}，收到 {area_code!r}"
+            )
+        if int(db_number) < 0:
+            raise ValueError("db_number 不能为负数")
+        if not 0 <= int(bit_offset) <= MAX_BIT_OFFSET:
+            raise ValueError(f"bit_offset 必须在 0~{MAX_BIT_OFFSET} 之间，收到 {bit_offset}")
+        return
+    if proto in MODBUS_PROTOCOLS:
+        if func not in MODBUS_FUNC_CODES:
+            raise ValueError(
+                f"{proto} 设备的点位 func_code 必须为 3（保持寄存器）或 4（输入寄存器），"
+                f"收到 func_code={func}"
+            )
+
+
+def _device_protocol(device_id: Any) -> str:
+    """取点位所属设备的协议；设备不存在时给出可操作的报错。"""
+    try:
+        key: int = int(device_id)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("device_id 必须为整数") from exc
+    row: Any = db.query_one("SELECT protocol FROM device WHERE id=?", (key,))
+    if row is None:
+        raise ValueError(f"device_id={key} 指向的设备不存在（请先创建设备再建点位）")
+    return str(row["protocol"])
+
+
 def validate_point(body: dict[str, Any], exclude_id: int | None = None) -> None:
-    """点位保存的四条硬校验 + 区间重叠检查，失败抛 ValueError。"""
+    """点位保存的四条硬校验 + 协议一致性 + 区间重叠检查，失败抛 ValueError。"""
     offset: int = PointValidator.validate_reg_offset(body.get("reg_offset"))
     count: int = PointValidator.validate_reg_count(body.get("reg_count"))
     data_type: str = str(body.get("data_type", "")).lower()
@@ -116,8 +189,9 @@ def validate_point(body: dict[str, Any], exclude_id: int | None = None) -> None:
         func_code = int(body.get("func_code", 3))
     except (TypeError, ValueError) as exc:
         raise ValueError("func_code 必须为整数") from exc
-    if func_code not in (3, 4):
-        raise ValueError("func_code 仅支持 3（保持寄存器）或 4（输入寄存器）")
+    # 0 是 S7 专用（无功能码概念），3/4 是 Modbus；其余一律拒绝。
+    if func_code not in (*MODBUS_FUNC_CODES, S7_FUNC_CODE):
+        raise ValueError("func_code 仅支持 0（西门子 S7）、3（保持寄存器）或 4（输入寄存器）")
     if byte_order not in BYTE_ORDERS:
         raise ValueError(f"byte_order 仅支持 {', '.join(BYTE_ORDERS)}")
 
@@ -125,6 +199,29 @@ def validate_point(body: dict[str, Any], exclude_id: int | None = None) -> None:
     slave_id: Any = body.get("slave_id")
     if device_id is None or slave_id is None:
         raise ValueError("device_id 与 slave_id 为必填项")
+
+    protocol: str = _device_protocol(device_id)
+    area_code: str = str(body.get("area_code") or "DB").upper()
+    db_number: int = int(body.get("db_number") or 0)
+    bit_offset: int = int(body.get("bit_offset") or 0)
+    validate_protocol_consistency(protocol, func_code, area_code, db_number, bit_offset)
+
+    is_writable: int = int(body.get("is_writable") or 0)
+    if is_writable == 1:
+        # 控制写入的四道闸里有一道是「数值在 [write_min_val, write_max_val] 内」，
+        # 两个值都可空 → 那道闸对可写点位形同不存在。可写就必须有安全上下限。
+        w_min: Any = body.get("write_min_val")
+        w_max: Any = body.get("write_max_val")
+        if w_min is None or w_max is None:
+            raise ValueError(
+                "is_writable=1 的点位必须同时填写 write_min_val 与 write_max_val"
+                "（否则控制写入没有安全上下限，等于关掉四道闸里的一道）"
+            )
+        if float(w_min) > float(w_max):
+            raise ValueError(
+                f"write_min_val({float(w_min)}) 不能大于 write_max_val({float(w_max)})"
+            )
+
     PointValidator.check_overlap(device_id, slave_id, func_code, offset, count, exclude_id)
 
 
@@ -166,6 +263,48 @@ class DeviceIn(_BaseIn):
     last_ok_at: int | None = None
     last_error: str | None = None
     remark: str | None = None
+    # ---- QECS 2.0：西门子 S7 寻址与远程控制开关 ----
+    # 这四个字段原先只存在于 schema.sql，请求模型里没有 → `model_dump()` 会把它们
+    # 静默丢掉，于是**通过 API 永远建不出可用的 S7 设备，也永远改不动
+    # is_controllable**。后者是安全开关：现场想关掉某台设备的远程写权限时，
+    # 开关不可达，等于权限只能开不能关。
+    # 默认值必须与 schema.sql 的 DEFAULT 逐字一致（S71200 / 0 / 1 / 0），
+    # 否则「不填」在 API 与直连 SQL 两条路径上会落成两个不同的设备。
+    s7_cpu_type: str = "S71200"
+    s7_rack: int = 0
+    s7_slot: int = 1
+    # 默认 0 = 默认全禁，这是既有安全模型：要写 PLC 必须显式打开。
+    is_controllable: int = 0
+
+    @field_validator("s7_cpu_type")
+    @classmethod
+    def _cpu_type(cls, value: str) -> str:
+        cpu: str = str(value or "S71200").strip().upper()
+        if cpu not in S7_CPU_TYPES:
+            raise ValueError(f"s7_cpu_type 仅支持 {', '.join(S7_CPU_TYPES)}")
+        return cpu
+
+    @field_validator("s7_rack")
+    @classmethod
+    def _rack(cls, value: int) -> int:
+        if not 0 <= int(value) <= MAX_S7_RACK:
+            raise ValueError(f"s7_rack 必须在 0~{MAX_S7_RACK} 之间")
+        return int(value)
+
+    @field_validator("s7_slot")
+    @classmethod
+    def _slot(cls, value: int) -> int:
+        if not 0 <= int(value) <= MAX_S7_SLOT:
+            raise ValueError(f"s7_slot 必须在 0~{MAX_S7_SLOT} 之间")
+        return int(value)
+
+    @field_validator("is_controllable")
+    @classmethod
+    def _controllable(cls, value: int) -> int:
+        flag: int = int(value)
+        if flag not in (0, 1):
+            raise ValueError("is_controllable 仅支持 0（禁止远程写入）或 1（允许）")
+        return flag
 
     @field_validator("parity")
     @classmethod
@@ -234,6 +373,20 @@ class PointIn(_BaseIn):
     unit: str | None = None
     is_enabled: int = 1
     remark: str | None = None
+    # ---- QECS 2.0：西门子 S7 寻址与可写控制 ----
+    # 与 DeviceIn 同一个病因：这些列在 schema.sql 里有，请求模型里没有，
+    # `model_dump()` 一过就全丢 → **通过 API 根本建不出 S7 点位**，
+    # 现场即使修好了协议导入也配不出真 PLC。默认值逐字对齐 schema.sql。
+    area_code: str = "DB"
+    db_number: int = 0
+    bit_offset: int = 0
+    is_writable: int = 0
+    write_min_val: float | None = None   # 写入安全下限；NULL = 不限制（但可写点位必须填，见 validate_point）
+    write_max_val: float | None = None
+    # 已废弃列：采集与聚合只看 meter_point.role。留在这里是为了让旧库的值能被原样读回、
+    # 不被一次「更新名称」抹成默认值；不做取值枚举校验（旧库里存在 energy/power/other/telemetry
+    # 等多种历史写法，收紧只会让现场改个名字都失败）。
+    point_role: str = "energy"
 
     @field_validator("reg_offset")
     @classmethod
@@ -264,14 +417,72 @@ class PointIn(_BaseIn):
     @field_validator("func_code")
     @classmethod
     def _func(cls, value: int) -> int:
-        if int(value) not in (3, 4):
-            raise ValueError("func_code 仅支持 3 或 4")
-        return int(value)
+        func: int = int(value)
+        if func not in (*MODBUS_FUNC_CODES, S7_FUNC_CODE):
+            raise ValueError("func_code 仅支持 0（西门子 S7）、3 或 4（Modbus）")
+        return func
+
+    @field_validator("area_code")
+    @classmethod
+    def _area_code(cls, value: str) -> str:
+        area: str = str(value or "DB").strip().upper()
+        if area not in S7_AREA_CODES:
+            raise ValueError(f"area_code 仅支持 {', '.join(S7_AREA_CODES)}")
+        return area
+
+    @field_validator("db_number")
+    @classmethod
+    def _db_number(cls, value: int) -> int:
+        number: int = int(value)
+        if number < 0:
+            raise ValueError("db_number 不能为负数")
+        return number
+
+    @field_validator("bit_offset")
+    @classmethod
+    def _bit_offset(cls, value: int) -> int:
+        bit: int = int(value)
+        if not 0 <= bit <= MAX_BIT_OFFSET:
+            raise ValueError(f"bit_offset 必须在 0~{MAX_BIT_OFFSET} 之间")
+        return bit
+
+    @field_validator("is_writable")
+    @classmethod
+    def _is_writable(cls, value: int) -> int:
+        flag: int = int(value)
+        if flag not in (0, 1):
+            raise ValueError("is_writable 仅支持 0（只读）或 1（可写）")
+        return flag
+
+    @field_validator("point_role")
+    @classmethod
+    def _point_role(cls, value: str) -> str:
+        role: str = str(value or "energy").strip()
+        return role or "energy"
 
     @model_validator(mode="after")
     def _check_type_count(self) -> "PointIn":
         """跨字段校验：data_type 与 reg_count 必须匹配。"""
         PointValidator.validate_type_count(self.data_type, self.reg_count)
+        return self
+
+    @model_validator(mode="after")
+    def _check_write_bounds(self) -> "PointIn":
+        """可写点位必须带齐安全上下限，且下限不得大于上限。
+
+        请求模型这一层就拦住，是为了让「填了 is_writable 却忘了上下限」当场 400；
+        `validate_point` 里还有一道同样的判断，那条管的是**直连服务层**与
+        「更新时只改了 is_writable」这两条绕过模型的路径。
+        """
+        if self.is_writable == 1:
+            if self.write_min_val is None or self.write_max_val is None:
+                raise ValueError(
+                    "is_writable=1 的点位必须同时填写 write_min_val 与 write_max_val"
+                )
+            if not (math.isfinite(self.write_min_val) and math.isfinite(self.write_max_val)):
+                raise ValueError("write_min_val / write_max_val 必须是有限数值")
+            if self.write_min_val > self.write_max_val:
+                raise ValueError("write_min_val 不能大于 write_max_val")
         return self
 
 

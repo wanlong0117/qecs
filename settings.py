@@ -299,6 +299,22 @@ BYTE_ORDER_FACTORS: dict[str, dict[int, tuple[int, ...]]] = {
 PROTOCOLS: tuple[str, ...] = (
     "modbus_tcp", "modbus_rtu_tcp", "modbus_rtu_serial", "siemens_s7", "manual",
 )
+MODBUS_PROTOCOLS: tuple[str, ...] = ("modbus_tcp", "modbus_rtu_tcp", "modbus_rtu_serial")
+S7_PROTOCOL: str = "siemens_s7"
+
+# ---------- 西门子 S7 寻址枚举（与 schema.sql 的列注释、siemens_s7._resolve_area 严格一致） ----------
+# 这三个元组放在这里而不是各 API 里：设备表与点位表的校验必须用同一份，
+# 否则「设备能存进去、点位却存不进去」这类半通状态会从两侧分叉出来。
+S7_CPU_TYPES: tuple[str, ...] = ("S71200", "S7300", "S7400", "S71500")
+# 存储区在全项目里有两种写法：PLC 侧惯用的 M/I/Q，与 S7 协议文档里的 MK/PE/PA。
+# `siemens_s7._resolve_area` 两者都收（M→MK、I→PE、Q→PA），这里必须保持同一接受集，
+# 少列一个就会让「驱动能读、接口不让存」——这是最难自证的一类不一致。
+S7_AREA_CODES: tuple[str, ...] = ("DB", "M", "I", "Q", "PE", "PA", "MK")
+S7_FUNC_CODE: int = 0            # S7 无功能码概念，用 0 与 Modbus 的 3/4 区分
+MODBUS_FUNC_CODES: tuple[int, ...] = (3, 4)
+MAX_BIT_OFFSET: int = 7          # bool 点位在一个字节内的位号 0~7
+MAX_S7_RACK: int = 7
+MAX_S7_SLOT: int = 31
 
 # ---------- API 共享约定 ----------
 RESOURCES: frozenset[str] = frozenset({
