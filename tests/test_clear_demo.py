@@ -1,15 +1,23 @@
-"""`scripts/clear_demo.py` 回归：dry-run 只统计不落删，正式执行只动 is_demo=1。
+"""`scripts/clear_demo.py` 回归：dry-run 只统计不落删，正式执行只动 is_demo=1，且覆盖 QECS 2.0 全引用链。
 
 为什么值得单独测：这脚本是运维在真实库里跑的「删除」脚本，一次误删就是现场数据
-无法对账。历史上 `_counts` 用 DELETE 语句去统计行数——sqlite3 的 DELETE 不返回行，
-`fetchone()` 拿到 None 直接崩；若连接恰好是自动提交，`--dry-run` 会顺手把数据删光。
+无法对账。历史上：
+  · `_counts` 曾误用 DELETE 语句统计行数；
+  · v11/v13/v14 新增 `alert_rule`、`alert_state`、`control_command_log`、`qms_batch` 后，
+    手工 `_STEP_TEMPLATES` 未同步且 `scripts/*` 被 `.coveragerc` 排除，导致清理必然外键失败（P1-1）；
+  · 用户在演示设备上创建的真实告警规则（`is_demo=0`）也会挡住删除（P1-2）。
 """
 from __future__ import annotations
 
+import csv
+import time
+from pathlib import Path
+
 import db
-import pytest
+import settings
 from helpers import create_device, create_meter, create_node, create_point, link_point
 from scripts import clear_demo
+from simulator_s7_addon import ensure_s7_baseline
 
 TABLES = ("node", "device", "point", "meter", "meter_point", "reading", "hourly", "daily")
 
@@ -133,3 +141,113 @@ def test_clear_with_nothing_to_do_is_noop(ready_db, capsys):
     assert exit_code == 0
     assert "没有需要清理的演示数据" in output
     assert db.query_one("SELECT id FROM event_log WHERE code='DEMO_CLEARED'") is None
+
+
+def test_missing_db_returns_exit_code_2(tmp_path, capsys):
+    """数据库路径不存在时返回退出码 2，不自动建空库。"""
+    missing = tmp_path / "no_such.db"
+    assert clear_demo.main(["--db", str(missing)]) == 2
+    assert "数据库不存在" in capsys.readouterr().out
+    assert not missing.exists()
+
+
+def test_clear_succeeds_with_s7_baseline_control_log_batch_and_alerts(ready_db, tmp_path, monkeypatch):
+    """P1-1 回归：跑过 QECS 2.0 S7 演示基线 + 控制日志 + 演示告警规则/状态后仍能一次清干净。"""
+    monkeypatch.setattr(settings, "LOG_DIR", tmp_path / "logs")
+    demo_meter, real_meter = _seed()
+    s7_ctx = ensure_s7_baseline()
+    now = int(time.time())
+
+    # 给演示 S7 设备写一条控制指令日志 + 演示告警规则与状态
+    demo_dev = int(s7_ctx["inj_dev"])
+    demo_pt = int(s7_ctx["points"]["inj_set_temp"])
+    db.execute(
+        "INSERT INTO control_command_log (cmd_uuid, device_id, point_id, operator, target_addr, "
+        "write_value, status, issued_at) VALUES ('sim-ctrl-1',?,?,'admin','DB1.DBD8',185.0,'SUCCESS',?)",
+        (demo_dev, demo_pt, now - 300),
+    )
+    demo_rule = int(db.execute(
+        "INSERT INTO alert_rule (rule_type, name, meter_id, is_demo, created_at, updated_at) "
+        "VALUES ('power_anomaly','模拟电表异常',?,1,?,?)",
+        (demo_meter, now, now),
+    ))
+    db.execute(
+        "INSERT INTO alert_state (rule_id, target_key, state, updated_at) VALUES (?,'m:demo','firing',?)",
+        (demo_rule, now),
+    )
+
+    # 同时造真实批次与真实控制日志，确认绝不误伤
+    real_node = int(db.query_one("SELECT node_id FROM meter WHERE id=?", (real_meter,))["node_id"])
+    real_pt = int(db.query_one("SELECT point_id FROM meter_point WHERE meter_id=?", (real_meter,))["point_id"])
+    real_dev = int(db.query_one("SELECT device_id FROM point WHERE id=?", (real_pt,))["device_id"])
+    db.execute(
+        "INSERT INTO control_command_log (cmd_uuid, device_id, point_id, operator, target_addr, "
+        "write_value, status, issued_at) VALUES ('real-ctrl-1',?,?,'admin','40001',1.0,'SUCCESS',?)",
+        (real_dev, real_pt, now - 100),
+    )
+    db.execute(
+        "INSERT INTO qms_batch (batch_no, product_code, node_id, meter_id, start_ts, status) "
+        "VALUES ('REAL-B01','PROD-A',?,?,?,'RUNNING')",
+        (real_node, real_meter, now - 100),
+    )
+
+    # dry-run 不改库
+    assert clear_demo.main(["--db", str(db.DB_PATH), "--dry-run"]) == 0
+    assert db.query_one("SELECT id FROM qms_batch WHERE batch_no='DEMO-B2026-01'") is not None
+
+    # 正式清理
+    assert clear_demo.main(["--db", str(db.DB_PATH)]) == 0
+
+    for tbl in ("node", "device", "point", "meter", "alert_rule"):
+        assert int(db.query_one(f"SELECT COUNT(*) AS c FROM {tbl} WHERE is_demo=1")["c"]) == 0, tbl
+    assert db.query_one("SELECT id FROM qms_batch WHERE batch_no='DEMO-B2026-01'") is None
+    assert db.query_one("SELECT id FROM control_command_log WHERE cmd_uuid='sim-ctrl-1'") is None
+    assert db.query_one("SELECT 1 FROM alert_state WHERE rule_id=?", (demo_rule,)) is None
+
+    # 真实链路（含真实批次与真实控制日志）分毫无损
+    assert db.query_one("SELECT id FROM qms_batch WHERE batch_no='REAL-B01'") is not None
+    assert db.query_one("SELECT id FROM control_command_log WHERE cmd_uuid='real-ctrl-1'") is not None
+    assert db.get_conn().execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_clear_handles_user_rules_on_demo_device_both_downgrade_and_dedup(
+    ready_db, tmp_path, monkeypatch
+):
+    """P1-2 回归：用户手建规则（is_demo=0）指向演示实体时，无冲突降级保留、有冲突归档去重。"""
+    archive_dir = tmp_path / "logs" / "archive"
+    monkeypatch.setattr(settings, "LOG_DIR", tmp_path / "logs")
+    demo_meter, _real_meter = _seed()
+    demo_dev = int(db.query_one("SELECT id FROM device WHERE is_demo=1 LIMIT 1")["id"])
+    now = int(time.time())
+
+    # 规则 1：无同类全局规则 -> 应降级保留
+    keep_rule = int(db.execute(
+        "INSERT INTO alert_rule (rule_type, name, meter_id, is_demo, created_at, updated_at) "
+        "VALUES ('power_anomaly','用户手配-功率告警',?,0,?,?)",
+        (demo_meter, now, now),
+    ))
+    # 规则 2：库里已有同类全局规则 -> 应归档到 alert_rule_dedup_*.csv 后删除
+    global_rule = int(db.execute(
+        "INSERT INTO alert_rule (rule_type, name, is_demo, created_at, updated_at) "
+        "VALUES ('device_offline','既有全局离线告警',0,?,?)",
+        (now, now),
+    ))
+    dedup_rule = int(db.execute(
+        "INSERT INTO alert_rule (rule_type, name, device_id, is_demo, created_at, updated_at) "
+        "VALUES ('device_offline','演示网关离线告警',?,0,?,?)",
+        (demo_dev, now, now),
+    ))
+
+    assert clear_demo.main(["--db", str(db.DB_PATH)]) == 0
+
+    kept = db.query_one("SELECT * FROM alert_rule WHERE id=?", (keep_rule,))
+    assert kept is not None and kept["meter_id"] is None
+    assert db.query_one("SELECT id FROM alert_rule WHERE id=?", (global_rule,)) is not None
+    assert db.query_one("SELECT id FROM alert_rule WHERE id=?", (dedup_rule,)) is None
+
+    archives = list(archive_dir.glob("alert_rule_dedup_*.csv"))
+    assert len(archives) == 1
+    with archives[0].open(encoding="utf-8-sig", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert len(rows) == 1 and int(rows[0]["id"]) == dedup_rule
+    assert db.get_conn().execute("PRAGMA foreign_key_check").fetchall() == []
