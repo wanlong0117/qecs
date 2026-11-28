@@ -23,7 +23,9 @@ from modbus import (
 # QECS 2.0：S7 采集桥接。放在模块级 import 而不是函数内 import：
 # 函数内 import 会把「模块缺失」的错误从启动时推迟到第一次轮询，
 # 而那时设备已经配好、现场在等数据，报错才出现。
-from collector_s7_bridge import poll_siemens_s7_device, test_siemens_s7_connection
+# 只 import `poll_siemens_s7_device`：连通性测试 `test_siemens_s7_connection`
+# 是 api_config 用它，从本模块转一道再导出等于给同一个符号开两个入口。
+from collector_s7_bridge import poll_siemens_s7_device
 from siemens_s7 import S7Error
 from settings import (
     BYTE_ORDERS,

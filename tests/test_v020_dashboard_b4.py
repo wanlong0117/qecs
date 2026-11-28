@@ -763,8 +763,17 @@ _STUB_PROBE_JS = r"""
 const fs = require("fs");
 const path = require("path");
 const src = fs.readFileSync(path.join(process.argv[2], "dashboard_units.cjs"), "utf8");
-const m = src.match(/const STUBS = `([\s\S]*?)`;\n/);
-if (!m) { console.log("EXTRACT_FAIL"); process.exit(2); }
+// 换行符必须容错：Windows 上 git 默认 autocrlf 会把 LF 转成 CRLF，
+// 写死 \n 会让探针在 Windows 上拿到 EXTRACT_FAIL —— 而报错说"正则过期"，
+// 会把人引去查正则，真因是换行符。macOS/Linux 永远复现不出来。
+const m = src.match(/const STUBS = `([\s\S]*?)`;\r?\n/);
+if (!m) {
+  // 把"为什么没匹配上"直接说出来，别让人猜。
+  const marker = src.includes("const STUBS = `") ? "找到 STUBS 声明但结尾不匹配" : "完全没有 STUBS 声明";
+  console.log("EXTRACT_FAIL: " + marker + "（首行换行符: " +
+    (src.includes("\r\n") ? "CRLF" : "LF") + "）");
+  process.exit(2);
+}
 const sandbox = {};
 new Function("exports", m[1] + "\nexports.__mkEl=__mkEl; exports.document=document;")(sandbox);
 const mk = sandbox.__mkEl, doc = sandbox.document;
@@ -821,7 +830,8 @@ def _node_binary() -> str:
     )
 
 
-def test_harness_stub_dispatches_click_like_a_browser(tmp_path: pathlib.Path) -> None:
+@pytest.mark.parametrize("eol", ["lf", "crlf"])
+def test_harness_stub_dispatches_click_like_a_browser(tmp_path: pathlib.Path, eol: str) -> None:
     """`__mkEl().click()` 必须像浏览器一样把 Event 交给 `onclick`。
 
     三个断言各自对应一个曾经的盲区：
@@ -831,20 +841,44 @@ def test_harness_stub_dispatches_click_like_a_browser(tmp_path: pathlib.Path) ->
          `test_no_bare_event_handler_references` 就只是文本检查，没有行为底座。
       3. 包成 `() => fn()` 后必须收不到参数（`silent` 保持 false）。
     2 与 3 是一对：只有 2 成立时，3 才是"修好了"而不是"碰巧没参数"。
+
+    **为什么参数化成 lf / crlf 两种**：探针用正则从
+    `tests/js/dashboard_units.cjs` 里提取被测代码，那个正则原本写死 `` `;\n ``。
+    Windows 上 git 默认 `core.autocrlf=true`，检出时 LF 全变 CRLF →
+    匹配失败 → 探针 `exit 2` → **只在 Windows 上红**，而 macOS/Linux 永远绿。
+    这次是 QECS 的 CI 首次在 Windows 上跑才暴露出来。
+
+    只测 LF 是**空壳**：它在这个平台上必然绿，证明不了跨平台可用。
+    所以把 CRLF 构造出来一起跑——`.gitattributes` 已经把仓库固定成 LF 了，
+    那条属性防的是"复发"，这条测试防的是"将来又有人写死换行符"。
     """
     node: str = _node_binary()
+    # CRLF 版本：把探针要读的源文件临时复制一份并转成 CRLF，
+    # 模拟 Windows 的检出结果。不改仓库里的原件（那会污染其他测试）。
+    src_dir: pathlib.Path = ROOT / "tests" / "js"
+    if eol == "crlf":
+        work = tmp_path / "js_crlf"
+        work.mkdir()
+        raw = (src_dir / "dashboard_units.cjs").read_bytes()
+        raw = raw.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+        (work / "dashboard_units.cjs").write_bytes(raw)
+        assert b"\r\n" in (work / "dashboard_units.cjs").read_bytes(), "构造 CRLF 失败"
+        src_dir = work
+
     probe: pathlib.Path = tmp_path / "probe.cjs"
     probe.write_text(_STUB_PROBE_JS, encoding="utf-8")
     completed: subprocess.CompletedProcess[str] = subprocess.run(
-        [node, str(probe), str(ROOT / "tests" / "js")],
+        [node, str(probe), str(src_dir)],
         capture_output=True,
         text=True,
         timeout=60,
         check=False,
     )
     assert completed.returncode == 0, (
-        f"桩子探针执行失败 rc={completed.returncode}\n"
-        f"stdout={completed.stdout}\nstderr={completed.stderr[:800]}"
+        f"桩子探针执行失败 rc={completed.returncode}（换行符={eol}）\n"
+        f"stdout={completed.stdout}\nstderr={completed.stderr[:800]}\n"
+        "若 stdout 是 EXTRACT_FAIL，先看它报的换行符——"
+        "写死 \\n 的正则在 CRLF 文件上永远匹配不上"
     )
     assert "EXTRACT_FAIL" not in completed.stdout, (
         "从 dashboard_units.cjs 里取不到 STUBS —— 提取正则过期了，"

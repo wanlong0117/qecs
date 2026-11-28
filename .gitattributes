@@ -1,0 +1,23 @@
+# 统一换行符为 LF。**这不是风格洁癖，是测试能否通过的前提。**
+#
+# 背景（一次真实的跨平台失败）：`tests/test_v020_dashboard_b4.py` 里的桩子探针用
+#   /const STUBS = `([\s\S]*?)`;\n/
+# 从 `tests/js/dashboard_units.cjs` 里提取被测代码。这个正则要求换行是 LF。
+# Windows 上 git 默认 `core.autocrlf=true`，检出时把 LF 全转成 CRLF，
+# 于是 `` `;\n `` 匹配不上 `` `;\r\n `` → 探针打印 EXTRACT_FAIL 并 exit 2
+# → 该平台测试失败，而 macOS/Linux 永远绿。
+#
+# 所以这里不是「为了统一代码风格」，而是**让同一份代码在所有平台上被逐字节同样地读**。
+* text=auto eol=lf
+
+# 批处理必须是 CRLF：cmd.exe 对 LF 结尾的 .bat 会有 goto/label 解析问题。
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# 二进制：不要做任何换行转换
+*.exe binary
+*.dll binary
+*.db binary
+*.png binary
+*.jpg binary
+*.zip binary
