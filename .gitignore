@@ -5,7 +5,11 @@ __pycache__/
 *.db
 *.db-wal
 *.db-shm
-data/
+# 根目录的运行时数据目录。**必须带前导斜杠**：写成 `data/` 会匹配任意层级，
+# 于是 `tests/data/` 也被吞掉——而那里放的是要入库的黄金文件（控件盒快照）。
+# 这个错不会报错，只会让 `git add tests/data/...` 静默跳过，
+# 而提交说明里可能正写着「快照入库以便 diff 可 review」。
+/data/
 logs/
 dist/
 build/

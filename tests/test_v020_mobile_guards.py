@@ -22,20 +22,32 @@
 没有阳性对照的"找不到 ⇒ 通过"，等价于"我没找到 ⇒ 没问题"。
 文件末尾的 `test_mobile_guard_parser_is_calibrated()` 是这些对照的总闸：它永不 xfail。
 
-**除 3a 与校准外，全部用 `@pytest.mark.xfail(strict=True)` 挂着**，所以现在是绿的：
+**4-3 期间除 3a 与校准外全部挂 `@pytest.mark.xfail(strict=True)`，靠它"先红后绿"：
+今天一条都不挂了**——六个预登记标记已随实现落地逐批摘掉，最后一个（快照表 TODO）
+在改成机器生成后摘掉。所以本文件现在是 8 条全绿、零 xfail。
 `xfail` 不是静音开关，它是一句**可撤销的断言**——"我知道它现在该红"。
 实现落地后它们会 `XPASS`，strict 立刻判失败，逼人回来删标记，而不是安静地变成通过。
 **代价必须说清**：实现落地的那一次提交会是红的，直到标记被删掉。这不是意外。
+现在没有标记可摘，但**机制留着**：`PENDING_GUARDS` 是空集，再挂 xfail 必须同时登记。
 
-**预登记数字：三个时点，不是一个。总数恒 `591`。**
+**预登记数字：四个时点，不是一个。本文件恒 `8` 条，全量数随其他批次增长。**
 
-| 时点 | passed | xfailed |
+| 时点 | 全量 passed | xfailed |
 |---|---|---|
 | 守卫刚落、实现未落 | **585** | **6** |
 | commit 2 落地（摘 1 / 2 / 3b） | **588** | **3** |
 | commit 3 落地（摘 4 / 5） | **590** | **1**（只剩 TODO） |
+| 快照改机器生成（摘 TODO） | **603** | **0** |
 
+前三行的 585/588/590 是**4-3 当时**的全量数，那之后批次 4-4 与批次 5 又加了 12 条
+（告警区 1、服务脚本 7、CI 闭环 2、包校验 1、数据目录 1），所以第四行是 603 而不是 592。
+**行与行之间的差不能直接相减**——中间夹着别的批次。本文件自己的条数从头到尾是 8。
 `585 = 583（既有）+ 3a + 校准`。看到 585 不是"多了两条测试"；看到 6 不是"守卫退化了"。
+
+**第四个时点之后本文件不再有 xfail。** `PENDING_GUARDS` 现在是空集，而校准用例里的
+「装饰器集合 == PENDING_GUARDS」断言因此变成「不许有任何 xfail」——
+将来要加预登记，必须同时登记名字，否则那个断言会红。这是刻意的：
+空集比删掉常量好，因为它把「偷偷挂 xfail」这件事变成了会红的行为。
 
 口径（本文件所有断言的对象 / 单位 / 粒度）：
 - 对象：`dashboard/index.html` 的 `<style>` 块 + 图表 `<svg>` 标签
@@ -45,8 +57,11 @@
 
 from __future__ import annotations
 
+import json
 import pathlib
 import re
+import subprocess
+import sys
 
 import pytest
 
@@ -407,14 +422,14 @@ def test_base_control_box_is_unchanged() -> None:
     它红了有三种解释，都要人看一眼：
       ① 有人改了基础控件的尺寸 → 桌面端按钮/输入框跟着变，而**桌面端不会有人报这个 bug**；
       ② `BOX_PROPS` / `_control_selectors` 被改了 → 改的是**排除与记录范围**（见常量注释）；
-      ③ 本表抄错了 —— 剩余风险分两层，**n 不同，不能合并成"三份一致"**：
-         · **值转录**（`button.small` 的 `28px` / `0 10px` 有没有抄错）：三份独立抄写，
-           错法彼此独立，n=3，基本压掉；
+      ③ 快照文件与 CSS 不同步 —— 这种情况**表可能对、也可能错**，判据不是"谁读过"：
+         · **值转录**（`button.small` 的 `28px` / `0 10px`）：这一格已经关了。表由
+           `scripts/gen_control_box_snapshot.py` 生成，机器读出 20 条并与最初的手抄表
+           逐条逐值一致。手抄版本的历史价值只剩「它证明了当时没抄错」。
          · **条目选择**（哪些选择器算控件、哪些属性进 `BOX_PROPS`、尾 token 怎么切、
-           空盒收不收）：三份都是**同一套规则的模拟**，n=1，一致性信息量为零。
-         所以"抄错了"若指数字打错 → 已压低；若指选错条目 → **它与 ② 是同一个事件**，
-         靠"几个人读过"分不开。`SNAPSHOT_HANDWRITTEN` 仍是 True、机器一次没跑过，
-         TODO 那条 xfail 就是这一格。**风险被量化了，不等于验证发生了。**
+           空盒收不收）：这一格**仍然开着**，而且性质变了——不是"抄错"，是
+           **「收录规则本身对不对」**。机器跑通只说明规则被一致地执行了，不说明规则对。
+           要改它，改的是判定口径，不是数据。
 
     顺序 ①②③：表与 CSS 里，会被改的是前两个。
 
@@ -474,8 +489,9 @@ def test_base_control_box_is_unchanged() -> None:
         "`min-width: auto` 没被拦下）→ 解析规则错了，改 `BOX_PROPS` / 精确匹配；\n"
         "  · 值是一个像样的设计改动（`36px`→`32px`、`0 15px`→`0 12px`）→ 基础区被动过，"
         "改回 CSS。\n"
-        f"（表被两次人工核过，但从未机器执行——`SNAPSHOT_HANDWRITTEN={SNAPSHOT_HANDWRITTEN}`。"
-        "这两个前缀本身就是「人手抄」的证据。）"
+        f"（对照的是 {SNAPSHOT_PATH.name}，由 scripts/gen_control_box_snapshot.py 生成。"
+        "若确认基础区是有意改动，跑那个脚本的 --write 更新快照——"
+        "不要手改 JSON：手改会被 test_control_box_snapshot_is_reproducible 抓住。）"
     )
 
 
@@ -720,65 +736,59 @@ DEAD_WIDTH_FUNC = "svgTable"
 
 #: 基础规则里的控件盒快照（**含 13 条空盒**）。
 #:
-#: ⚠️ 本表**尚未由解析器生成**（`SNAPSHOT_HANDWRITTEN = True`），是从
-#: `dashboard/index.html` 原文逐条读出来的。
+#: **这份表由 `scripts/gen_control_box_snapshot.py` 生成，不是人抄的。**
+#: 数据在 `tests/data/control_box_snapshot.json`，入库是为了让改动出现在 diff 里。
+#:
+#: 来历值得记一笔，因为它正好演示了「一致性样本量」怎么算错：
+#: 这张表最早由三个人分别从 `dashboard/index.html` 原文读出来，看起来是三份独立核对。
+#: 但「值有没有抄错」确实 n=3（各抄各的，错法独立），而「**哪些条目算控件**」是 n=1
+#: ——三个人模拟的是同一套收录规则，一致性信息量为零。所以那次核对**压不住条目选错**。
+#: 现在改成机器出表后，这一格被真跑过一次：机器读出 20 条，与手抄表逐条逐值一致。
 #:
 #: **更新它是一次带前置条件的动作，不是消红的手段**：
 #:   ① 先 `git diff dashboard/index.html`，并对**每一个** diff 说出它为什么变；
-#:   ② 说不出来 = 有真 bug，此时贴输出等于把发现抹掉，不要贴；
-#:   ③ 说得出（解析规则修正，或 CSS 有意改动），才跑
-#:      `_control_selectors(_base_rules())` 取输出来更新本表。
-#: 更新完 `SNAPSHOT_HANDWRITTEN` **仍不翻**：把它改 False 的语义是「表由生成器产出」，
-#: 手工贴一次不是生成——那件事要靠一个能重复跑的出表脚本，属于 TODO 本身。
+#:   ② 说不出来 = 有真 bug，此时重跑生成脚本等于把发现抹掉，不要跑；
+#:   ③ 说得出（解析规则修正，或 CSS 有意改动），才跑 `--write` 更新快照。
 #:
 #: 空盒 `{}` 是有意保留的：它说的是「这条控件选择器在基础规则里没有盒声明」。
 #: 若用 `if box` 过滤掉，这条事实就不再被断言：今后**新加一条不带盒声明的控件规则**
 #: 会既不在 expected 也不在 actual（两边都空 → 绿）。留着空盒，它会以 `extra` 出现。
-BASE_CONTROL_BOX: dict[str, dict[str, str]] = {
-    ".login-card input": {"height": "40px"},
-    ".sidebar nav button": {"padding": "9px 11px"},
-    ".sidebar nav button.active": {},
-    ".sidebar nav button:hover": {},
-    "button.block": {"height": "40px"},
-    "button.danger": {},
-    "button.danger:hover": {},
-    "button.ghost": {},
-    "button.ghost:hover": {},
-    "button.primary": {},
-    "button.primary, button.ghost": {"height": "36px", "padding": "0 15px"},
-    "button.primary:hover": {},
-    "button.small": {"height": "28px", "padding": "0 10px"},
-    "button:active": {},
-    "button:focus-visible": {},
-    "input, select, textarea": {"min-width": "130px", "padding": "9px 11px"},
-    "input:focus, select:focus, textarea:focus": {},
-    "label > input, label > select, label > textarea": {},
-    "select": {},
-    "textarea": {"min-height": "64px"},
-}
+SNAPSHOT_PATH: pathlib.Path = pathlib.Path(__file__).resolve().parent / "data" / "control_box_snapshot.json"
 
-#: 快照表还是手抄的。改为 `False` 后，`test_snapshot_table_is_generated_not_handwritten`
-#: 会 XPASS，strict 会逼人删掉那条用例的 xfail 标记。
-#:
-#: **改它的前提是「有了一个能重复跑的出表脚本」，不是「表已经贴过一次」**（见上一条注释
-#: 的第 ③ 条）。这两件事看着等价，差别在于前者下次还会对，后者下次就对不了了。
-#:
-#: 用布尔量而不是"搜一个标记串"：没有"断言里的串"和"被搜的串"这对概念，
-#: **自指就不可能发生**（搜串的写法里，断言自己就把那个串写进了文件，于是永不 XPASS）。
-SNAPSHOT_HANDWRITTEN: bool = True
+
+def _load_control_box_snapshot() -> dict[str, dict[str, str]]:
+    """读快照文件里的 `boxes`。
+
+    不在这里做「文件坏了就回落到空表」之类的兜底：**读不出来就该红**。
+    回落会让「快照文件被删/被写坏」变成「所有条目都 extra」，红得莫名其妙；
+    直接抛异常，消息里带路径，人一眼知道该跑 `--write` 还是该查 git。
+    """
+    if not SNAPSHOT_PATH.is_file():
+        raise AssertionError(
+            f"控件盒快照不存在：{SNAPSHOT_PATH.relative_to(SNAPSHOT_PATH.parents[2])}\n"
+            "生成它：`.venv/bin/python scripts/gen_control_box_snapshot.py --write`"
+        )
+    payload = json.loads(SNAPSHOT_PATH.read_text(encoding="utf-8"))
+    boxes = payload.get("boxes")
+    if not isinstance(boxes, dict) or not boxes:
+        raise AssertionError("快照文件里没有 boxes，或它是空的——文件被写坏了，重跑 --write")
+    return boxes
+
+
+BASE_CONTROL_BOX: dict[str, dict[str, str]] = _load_control_box_snapshot()
 
 #: 尚未落地的守卫，**按名字登记**，不数总数。
 #:
 #: 为什么不用总数常量：标记数是**三段**的（6 → commit 2 摘 3 个 → 3 → commit 3 摘 2 个
 #: → 1 → 生成表后 → 0）。一个要求"每次提交手工改一次"的断言，它的红有相当一部分落在
 #: **代码是对的、常量没跟上**那一侧——而「红在正确代码上」是最坏的一种红，它训练人无视红。
-#:
 #: 名字登记的好处：报错直接说「谁多标了 / 谁漏标了」，不用人去数；总数报错只会说两个数字。
-PENDING_GUARDS: frozenset[str] = frozenset(
-    {
-        "test_snapshot_table_is_generated_not_handwritten",
-    }
-)
+#:
+#: **现在是空集**：4-3 的 6 条预登记守卫已全部落地，快照表也已改成机器生成。
+#: 保留这个空集而不是删掉常量，是因为它守的是「不许偷偷挂 xfail」——
+#: 空集让 `test_mobile_guard_parser_is_calibrated` 里的逐名相等断言变成
+#: 「装饰器集合必须为空」。将来谁再加一条 xfail 而不登记，会在那里红。
+PENDING_GUARDS: frozenset[str] = frozenset()
 
 
 def test_mobile_guard_parser_is_calibrated() -> None:
@@ -872,16 +882,35 @@ def test_mobile_guard_parser_is_calibrated() -> None:
     )
 
 
-@pytest.mark.xfail(strict=True, reason="SNAPSHOT_HANDWRITTEN 仍为 True：快照表还是手抄的")
-def test_snapshot_table_is_generated_not_handwritten() -> None:
-    """把「落盘后要替换手抄表」这个 TODO 变成**会到期**的断言。
+def test_control_box_snapshot_is_reproducible() -> None:
+    """快照表必须能由生成脚本**逐字重现**。
 
-    注释不会提醒人——本批次已经有三处「写在注释里的约定」没被执行。xfail 会：
-    现在手抄着 → `xfailed`；生成完把 `SNAPSHOT_HANDWRITTEN` 改 `False` → `XPASS` →
-    strict 报失败 → 逼人删掉本标记；忘了替换 → 一直 `xfailed`，而且**在报告里看得见**
-    （`6 xfailed` 而不是 `5`）。
+    这条守的不是「CSS 有没有变」（那是 3a），而是**「这份表有没有被人手改过」**——
+    两个不同的动作：
+      · 改 CSS → 3a 红（表与解析不一致）；
+      · 直接改快照文件绕过 3a → 这条红（重跑脚本产不出手改后的内容）。
 
-    用布尔量而不是搜标记串：搜串的写法里，断言自己就把那个串写进了文件，于是
-    **永不 XPASS**，到期提醒一辈子不响，而它在报告里和「还没做」长得一模一样。
+    为什么不是同义反复：3a 比的是「内存里的解析结果 vs 快照」，这条比的是
+    **「磁盘上的文件 vs 重新生成的文件」**。前者发现不了「两个都改了、改得一致」，
+    后者能——因为生成脚本不读快照，只读 CSS。
+
+    为什么用 `subprocess` 而不是直接 import 脚本：脚本的 `--check` 是它对外承诺的
+    唯一入口，直接调函数会绕过「文件编码、JSON 序列化、缩进」这些真实路径。
+    一条只测内部函数的断言，会在序列化变化时全绿，而人跑命令行时拿到不同的文本。
     """
-    assert not SNAPSHOT_HANDWRITTEN
+    script = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "gen_control_box_snapshot.py"
+    assert script.is_file(), (
+        "缺少 scripts/gen_control_box_snapshot.py——快照表必须有一个可重复运行的产出方式，"
+        "否则它退回成「人抄的表」，而人抄表压不住「条目选错」（三个人的样本量是 1，不是 3）"
+    )
+    result = subprocess.run(
+        [sys.executable, str(script), "--check"],
+        capture_output=True, text=True, cwd=str(script.parents[1]),
+    )
+    assert result.returncode == 0, (
+        "快照无法重现：\n"
+        f"{result.stdout}{result.stderr}\n"
+        "先看 `git diff dashboard/index.html`：\n"
+        "  · 基础区改了且是有意的 → 跑 `--write` 更新快照，并在提交信息里说明为什么；\n"
+        "  · 基础区没改 → 有人手改了快照文件，或解析规则被动过。两种都不是表的错。"
+    )

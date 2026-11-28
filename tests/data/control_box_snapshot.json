@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "generated_by": "scripts/gen_control_box_snapshot.py",
+  "source": "dashboard/index.html <style> 中的基础规则（@media 之前）",
+  "note": "空盒 {} 是有意保留的：它表示「这条控件选择器在基础规则里没有盒声明」，是真实信息。不要用 if box 过滤掉。",
+  "box_props": [
+    "height",
+    "min-height",
+    "min-width",
+    "padding"
+  ],
+  "boxes": {
+    ".login-card input": {
+      "height": "40px"
+    },
+    ".sidebar nav button": {
+      "padding": "9px 11px"
+    },
+    ".sidebar nav button.active": {},
+    ".sidebar nav button:hover": {},
+    "button.block": {
+      "height": "40px"
+    },
+    "button.danger": {},
+    "button.danger:hover": {},
+    "button.ghost": {},
+    "button.ghost:hover": {},
+    "button.primary": {},
+    "button.primary, button.ghost": {
+      "height": "36px",
+      "padding": "0 15px"
+    },
+    "button.primary:hover": {},
+    "button.small": {
+      "height": "28px",
+      "padding": "0 10px"
+    },
+    "button:active": {},
+    "button:focus-visible": {},
+    "input, select, textarea": {
+      "min-width": "130px",
+      "padding": "9px 11px"
+    },
+    "input:focus, select:focus, textarea:focus": {},
+    "label > input, label > select, label > textarea": {},
+    "select": {},
+    "textarea": {
+      "min-height": "64px"
+    }
+  }
+}
