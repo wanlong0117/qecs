@@ -27,6 +27,25 @@ python -m venv .venv
 - 修复 bug 请先写一个能复现的失败测试
 - 不接受的 PR：仅格式化全文件、引入重型依赖、破坏 SQLite 兼容性
 
+### 改了 `dashboard/index.html` 的响应式样式时，额外跑一次真实渲染验收
+
+```bash
+.venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000  # 另开一个终端
+node scripts/verify_layout_375.mjs    # 需要本机有 Chrome；也可用 EMS_CHROME=... 指定
+```
+
+显式列出这条命令，是因为 `pytest` 的移动端守卫读的是 **CSS 文本**：它只能证明
+「560 档里写了对的规则」，证明不了「浏览器在 375px 时真的用了这些规则」。
+两者之间隔着 CSS 解析与层叠，任何一环坏掉，守卫都是绿的。
+
+脚本会先在页面里自校验（标题、`#tabs`、内联样式是否含 `.chartscroll`），
+确认测的是看板而不是浏览器的错误页，再取 12 项实测值。**这一步不能省**：
+服务没起来时 `Page.navigate` 会落到错误页，那时读到的 `overflow-x: visible`、
+`min-width: 0px` 看起来像「整档样式失效」，实际是「页面根本没加载」——
+一个比不测更危险的假结论。
+
+退出码：0 = 全部符合；1 = 有不符合项或环境不满足，可以直接接进 CI。
+
 ## 代码约定
 
 - 遵循现有风格：`from __future__ import annotations`、类型标注、短函数、中文注释
