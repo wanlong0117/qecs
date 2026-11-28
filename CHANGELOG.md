@@ -163,6 +163,14 @@
   kWh 口径（而不是仅标签写错），那不是已知限制，是缺陷，请按缺陷报。
   同样留到 0.2.2 随 schema v12 一起动态化。
 
+### 验证进度
+
+- **375×812 视口已验证**（`scripts/verify_layout_375.mjs`，Chrome headless 实测 12 项）：
+  整页无横向滚动、`.cards` 单列、7 个触控目标 min-height（44/48px）、
+  `.chartscroll` 可横向滚且能滚、svg `min-width` 锁 620。**这是浏览器算出来的值，
+  不是从 CSS 文本推的。**
+- **测试基线**：603 passed，0 failed，0 xfailed，0 skipped。
+
 ### 待办（后续版本）
 
 - **真机验证 Windows 服务化**：批次 5 的脚本与文档已落，但 `install-service.bat` /
@@ -172,6 +180,7 @@
 - **WinSW 的 SHA-256 需维护者填写**：`scripts/fetch_winsw.py` 的 `WINSW_SHA256` 是空串，
   未填时脚本**拒绝执行**（不下载、不跳过校验）。首次打包前从官方 release 取得
   `WinSW-x64.exe`、核对来源、用 `--print-hash` 取值填入。
+- 桌面 / NAS / 夸克三处分发渠道一次性铺开（等 0.2.0 打包完成后）。
 
 ## [0.1.10] - 2026-11-27
 
