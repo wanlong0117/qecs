@@ -150,7 +150,15 @@ jobs:
             '(^|/)dashboard/vendor/swagger-ui/swagger-ui\.css$',
             # 服务化脚本：生产部署第一步就要用
             '(^|/)scripts/windows/install-service\.bat$',
-            '(^|/)scripts/windows/energy-ems-service\.xml$'
+            '(^|/)scripts/windows/energy-ems-service\.xml$',
+            # 升级通道：没有它每次升级只能手搓（停服务→拷文件→起服务），
+            # 而手搓时最容易跳过的那一步是备份数据库。
+            '(^|/)scripts/windows/upgrade-service\.bat$',
+            # WinSW.exe 必须校验**这一份**（顶层 scripts/windows/），不是 _internal 里那份。
+            # spec 的 datas 会把同名文件放进 _internal/scripts/windows/，那是双保险，
+            # 但 install-service.bat 是 cd /d "%~dp0" 在自己目录找，读不到 _internal。
+            # 用 ^ 锚定顶层路径，就是为了不让 _internal 的那份冒充通过。
+            '^scripts/windows/WinSW\.exe$'
           )
           $missing = @()
           foreach ($pattern in $required) {

@@ -381,3 +381,24 @@ def test_winsw_binary_is_gitignored():
     text = (SRC_ROOT / ".gitignore").read_text(encoding="utf-8")
     assert "scripts/windows/WinSW.exe" in text, "WinSW.exe 必须被 gitignore"
     assert "*.exe.part" in text, "下载中的半截文件也必须忽略"
+
+
+def test_package_verifier_requires_winsw_at_top_level():
+    """`Verify package contents` 必须校验**顶层** `scripts/windows/WinSW.exe`。
+
+    这一环是最权威的（解压 zip 后按清单核对），但很容易漏：
+    组装阶段查的是 `dist/` 目录，而这里查的是**最终的 zip**。
+    两处都查才算真的到位——zip 才是现场拿到的东西。
+
+    `^` 锚定不能去掉：spec 的 datas 会把同名文件放进 `_internal/scripts/windows/`，
+    若不锚定，`_internal` 里那份会让断言通过，而安装脚本读的顶层那份可能仍然缺失。
+    """
+    yml = (SRC_ROOT / ".github" / "workflows" / "build-windows.yml").read_text(encoding="utf-8")
+    assert r"'^scripts/windows/WinSW\.exe$'" in yml, (
+        "Verify package contents 必须校验顶层 scripts/windows/WinSW.exe，"
+        "且用 ^ 锚定——否则 _internal 里那份会冒充通过"
+    )
+    assert "scripts/windows/upgrade-service" in yml, (
+        "Verify package contents 必须校验 upgrade-service.bat："
+        "解压后没有它，现场升级只能手搓，而手搓最容易跳过备份"
+    )
