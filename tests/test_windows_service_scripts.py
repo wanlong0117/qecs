@@ -618,3 +618,9 @@ def test_deploy_doc_explains_the_orphan_process_state():
     assert "不会" in section and "卸载" in section, (
         "必须写明卸载服务不会清理孤儿：卸完端口仍被占，重装时报端口占用"
     )
+    # 连带后果：有孤儿时升级会报 E33，且 E33 的提示语会把人引去「起回旧版本」
+    assert "E33" in section, (
+        "必须写明「有孤儿时升级报 E33」：升级脚本按 sc query 的 STOPPED 判断服务已停，"
+        "而孤儿占着 exe 导致 copy 失败——三个现象看着无关，根因同一个"
+    )
+    assert "copy" in section, "要把因果链写出来（覆盖被锁的 exe），只给结论现场仍会怀疑磁盘权限"

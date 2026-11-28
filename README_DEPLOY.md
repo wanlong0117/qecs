@@ -497,3 +497,21 @@ energy-ems-service.exe start
 > 归因口诀：**`Stopped` + `healthz 200` = 有孤儿**，与 WinSW 的重启配置无关，
 > 先去杀进程，不要去改 XML。
 
+**还有一个连带后果，必须提前知道：有孤儿时跑升级会报 `E33`（复制失败）。**
+
+`upgrade-service.bat` 判断「服务已停」的依据是 `sc query energy-ems` 的状态，
+而孤儿在场时它读到的是 `STOPPED` —— 于是脚本认为可以安全替换文件，
+继续去 `copy /y` 覆盖 `energy_ems.exe`。但那个 exe **正被孤儿占着**，
+Windows 不允许覆盖运行中的可执行文件，复制失败 → `E33`。
+
+这条报告很容易被读反：`E33` 的提示语是「起回旧版本」，而旧版本也起不来
+（端口仍被占）。所以看到 `E33` 时**先查孤儿**：
+
+```
+tasklist /fi "imagename eq energy_ems.exe"
+```
+
+> 记住这条因果链，它只有三步：
+> **宿主被杀 → 孤儿占着 exe 和 8000 → 升级读到 STOPPED 就去覆盖被锁的 exe → E33。**
+> 三个现象（服务 Stopped、healthz 200、升级 E33）看着毫不相关，根因是同一个。
+
