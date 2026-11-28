@@ -3,8 +3,8 @@
 > **Q**uality & **E**nergy **C**ontrol **S**ystem —— 在能源管理之上，加一层"能不能控、控得对不对、这批货用了多少电"。
 
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Tests](https://github.com/liu-bangqiang/qecs/actions/workflows/tests.yml/badge.svg)](https://github.com/liu-bangqiang/qecs/actions/workflows/tests.yml)
-[![Win11 Build](https://github.com/liu-bangqiang/qecs/actions/workflows/build-windows.yml/badge.svg)](https://github.com/liu-bangqiang/qecs/actions/workflows/build-windows.yml)
+[![Tests](https://github.com/wanlong0117/qecs/actions/workflows/tests.yml/badge.svg)](https://github.com/wanlong0117/qecs/actions/workflows/tests.yml)
+[![Win11 Build](https://github.com/wanlong0117/qecs/actions/workflows/build-windows.yml/badge.svg)](https://github.com/wanlong0117/qecs/actions/workflows/build-windows.yml)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776ab.svg)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#快速开始)
 
