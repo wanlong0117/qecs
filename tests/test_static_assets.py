@@ -161,7 +161,8 @@ def test_github_actions_produces_win11_artifact(isolated_db):
     assert "runs-on: windows-latest" in yml
     assert "pyinstaller energy-ems.spec" in yml
     # 资产名必须含 tag：同一天发布多个补丁版本时不能再撞名（P2-5）
-    assert 'energy-ems-$tag-win11-x64.zip' in yml
+    # QECS 2.0 起产物改名 qecs-v<tag>-win11-x64.zip（README 的下载指引同步改了）
+    assert 'qecs-$tag-win11-x64.zip' in yml
     assert "upload-artifact" in yml
     assert "artifact" in yml.lower()
 

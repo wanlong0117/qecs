@@ -103,7 +103,7 @@ jobs:
         shell: pwsh
         run: |
           $tag = "${{ steps.version.outputs.tag }}"
-          $zip = "energy-ems-$tag-win11-x64.zip"
+          $zip = "qecs-$tag-win11-x64.zip"
           Compress-Archive -Path "dist/energy_ems/*" -DestinationPath $zip -Force
           $hash = (Get-FileHash $zip -Algorithm SHA256).Hash.ToLower()
           # 必须写 LF。Windows 上 Set-Content 默认追加 CRLF，`sha256sum -c` 会把行尾的
@@ -234,7 +234,7 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65  # v2
         with:
           tag_name: ${{ github.ref_name }}
-          name: energy-ems ${{ github.ref_name }} · Win11 x64
+          name: QECS ${{ github.ref_name }} · Win11 x64
           body_path: release_notes.md
           files: |
             ${{ steps.package.outputs.zip }}

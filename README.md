@@ -1,13 +1,41 @@
-# Energy EMS · 轻量能源管理系统
+# QECS 2.0 · 质量与能源管控系统
+
+> **Q**uality & **E**nergy **C**ontrol **S**ystem —— 在能源管理之上，加一层"能不能控、控得对不对、这批货用了多少电"。
 
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-[![Tests](https://github.com/wanlong0117/energy-ems/actions/workflows/tests.yml/badge.svg)](https://github.com/wanlong0117/energy-ems/actions/workflows/tests.yml)
-[![Win11 Build](https://github.com/wanlong0117/energy-ems/actions/workflows/build-windows.yml/badge.svg)](https://github.com/wanlong0117/energy-ems/actions/workflows/build-windows.yml)
+[![Tests](https://github.com/liu-bangqiang/qecs/actions/workflows/tests.yml/badge.svg)](https://github.com/liu-bangqiang/qecs/actions/workflows/tests.yml)
+[![Win11 Build](https://github.com/liu-bangqiang/qecs/actions/workflows/build-windows.yml/badge.svg)](https://github.com/liu-bangqiang/qecs/actions/workflows/build-windows.yml)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776ab.svg)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#快速开始)
 
-> 一块工控机就能跑的能源管理系统：Modbus 直连、中文报表、零运维。
-> A lightweight energy management system that runs on a single box — Modbus, Chinese-ready reports, zero ops.
+> 一块工控机就能跑的质量与能源管控系统：Modbus + 西门子 S7 直连、受控写入、批次质量追溯、中文报表、零运维。
+> A single-box quality & energy control system — Modbus + Siemens S7, guarded remote writes, batch traceability, zero ops.
+
+---
+
+## QECS 2.0 相对 Energy EMS 增加了什么
+
+本工程是 [`energy-ems`](https://github.com/wanlong0117/energy-ems) 的深度融合版（基线 v0.2.0，628 条测试全绿）。
+**前 17 张表的语义一字未改**，既有现场升级后行为不变。新增的是三件事：
+
+| 能力 | 说明 | 为什么需要 |
+|---|---|---|
+| **西门子 S7 采集** | `siemens_s7.py` + `collector_s7_bridge.py`，支持 S7-1200/1500/300/400，区域 `DB/M/I/Q`，`bool/f32/u32…` 全类型 | 国内工厂的产线 PLC 大多是西门子；只有 Modbus 的系统在注塑机、空压机这类设备前接不进去 |
+| **受控写入（可写点位）** | `POST /api/control/write`，四道闸 + 设备级互斥锁 + **事前审计** + 延时回读确认 | 能读不能控的系统只能"看着它出问题"。而写 PLC 是不可撤销动作，所以先审计再执行，且默认**全部禁止**，必须逐台设备、逐个点位显式开启 |
+| **批次质量追溯** | `qms_batch` 表 + 按时间窗关联电表能耗，算出**单件能耗**与良率 | 「这批货用了多少电」是能耗系统答不出的问题，而它恰恰是车间主任最关心的那个数 |
+
+另外新增一个独立工作台 `/qecs.html`（不动主看板的 6 页签 DOM），以及迁移 v12~v14。
+
+### 安全模型（这一版最重要的部分）
+
+远程写 PLC 是三件事里最危险的一件，所以它的约束是逐条落到断言上的：
+
+1. **默认全禁**：`device.is_controllable` 与 `point.is_writable` 默认都是 `0`。新建设备/点位不具备写能力，必须显式开启。
+2. **四道闸**：设备启用 → 设备可控 → 点位可写 → 数值有限且在 `write_min_val ~ write_max_val` **闭区间**内。
+   `NaN` / `Inf` 单独拦——`NaN < min` 与 `NaN > max` **都是 False**，只写区间判断的话它会一路通过。
+3. **审计先于执行**：`control_command_log` 先落 `PENDING` 再写 PLC。程序崩在中间也不会回来，所以"谁在什么时候把哪个阀门改成了多少"必须在动作之前就有答案。
+4. **只读 Token 写不了**：`POST /api/control/write` 带 Bearer 一律 **405**（`token_guard` 中间件在路由匹配前拦截）。Token 是给组态/大屏做只读展示的，它不是"权限更小的登录态"，而是根本没有写的能力。
+5. **状态四态**：`TIMEOUT` 与 `FAILED` 分开——超时可能其实写成功了（回读晚到），FAILED 是明确没成功，两者现场处置完全不同。
 
 ---
 
@@ -17,13 +45,14 @@ MyEMS 功能全但部署重（MySQL/Redis/MQ），OpenEMS 工业级但学习曲�
 中小工厂、园区、物业的真实需求往往只是：**几十到几百块表、看数、出报表、接 Modbus**，
 而且现场只有 Windows，没有专职 IT。
 
-Energy EMS 的取舍：
+QECS 2.0 的取舍：
 
 - **单进程 + SQLite**，不依赖任何外部服务
 - **Windows 免安装包**，解压双击即用，不需要装 Python
-- **自研 Modbus 三协议**，不引入 `pymodbus`
+- **自研 Modbus 三协议 + 自研 S7 客户端**，不引入 `pymodbus`
 - **单文件看板**，零前端构建链，改样式不需要 npm
 - **中文报表**，Excel / PDF 开箱可用
+- **能控但要过四道闸**，默认全禁
 
 ## 截图
 
@@ -57,7 +86,7 @@ Energy EMS 的取舍：
 
 ### 方式 A：Windows 免安装包（推荐给现场）
 
-1. 从 [Releases](../../releases) 下载最新的 `energy-ems-v<版本>-win11-x64.zip`（同名 `.sha256` 可校验）
+1. 从 [Releases](../../releases) 下载最新的 `qecs-v<版本>-win11-x64.zip`（同名 `.sha256` 可校验）
 2. 解压到非中文、非 `C:\Program Files` 的目录，例如 `D:\energy_ems`
 3. 双击 `energy_ems.exe`（`build_win11.bat` 为备用启动脚本）
 4. 浏览器打开 <http://127.0.0.1:8000/>
@@ -174,17 +203,17 @@ FastAPI / Uvicorn（单进程）
   └── tariff        分时电价与价格快照
       │
       ▼
-SQLite（WAL，17 张业务表 + schema_version）
+SQLite（WAL，19 张业务表 + schema_version = v14）
 
 目录：
 
 ```
-energy-ems/
+qecs/
 ├── main.py              # 入口、lifespan、静态资源
 ├── auth.py              # 会话、密码策略、配置读写
 ├── db.py                # SQLite 连接与事件日志
 ├── migrations.py        # 版本化迁移
-├── schema.sql           # 17 张业务表
+├── schema.sql           # 19 张业务表
 ├── modbus.py            # 自研 Modbus 三协议
 ├── collector.py         # 采集循环
 ├── simulator.py         # 模拟器
@@ -284,7 +313,7 @@ A：使用 ReportLab 内置 `STSong-Light` CID 字体，无需外部字体；生
 
 ## 许可证
 
-[MIT](LICENSE) © 2026 wanlong0117
+[MIT](LICENSE) © 2026 wanlong0117 (original energy-ems work), 2026 liu.bangqiang (QECS 2.0 integration)
 
 可自由使用、修改、商用与闭源分发，只需在副本中保留版权声明与许可声明。
 第三方依赖许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
