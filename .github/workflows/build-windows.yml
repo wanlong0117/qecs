@@ -236,6 +236,12 @@ jobs:
           tag_name: ${{ github.ref_name }}
           name: QECS ${{ github.ref_name }} · Win11 x64
           body_path: release_notes.md
+          # 预发布判定：tag 含 `-rc` / `-beta` / `-alpha` 时自动标成 pre-release。
+          # **为什么必须显式给这个参数**：不给时 GitHub 一律当正式版，于是
+          # 「S7 与 Windows 服务化尚未真机验证」的包会以正式版出现在 Releases 页，
+          # 而 README 与 CHANGELOG 里那些「不建议用于生产现场」的声明
+          # 在 Releases 页是看不见的——下载的人只看得到「最新正式版」。
+          prerelease: ${{ contains(github.ref_name, '-rc') || contains(github.ref_name, '-beta') || contains(github.ref_name, '-alpha') }}
           files: |
             ${{ steps.package.outputs.zip }}
             ${{ steps.package.outputs.zip }}.sha256
