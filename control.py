@@ -14,6 +14,7 @@ import uuid
 import weakref
 from typing import Any
 
+import archive
 import auth
 import db
 from siemens_s7 import S7Error, SiemensS7Client, format_s7_address
@@ -182,3 +183,61 @@ async def execute_control(
             "issued_at": now,
             "verified_at": verified_at,
         }
+
+
+# ---------------------------------------------------------------- 控制记录归档清理
+# 为什么需要（评审报告 P0-1）：control_command_log.device_id / point_id 都是 NOT NULL
+# 外键，而后端此前对这张表只有 INSERT / UPDATE / SELECT——用过一次远程控制的点位
+# 与设备从此删不掉，界面也没有出口。这里提供唯一的删除出口，并且**先归档再删**
+# （策略 A）：控制记录是工控写入的审计证据，不能无痕消失。
+
+# PENDING 记录在这个窗口内视为「指令仍在执行」：execute_control 还会回填它的状态，
+# 删掉会让这次写 PLC 的结果无处落账。窗口取超时 + 回读延迟再留足余量；更老的
+# PENDING 是断电/崩溃遗留，允许清理（否则又是一条永久死锁）。
+INFLIGHT_GRACE_SEC: int = int(CONTROL_TIMEOUT_SEC + READBACK_DELAY_SEC) + 55
+
+
+def purge_command_logs(
+    *,
+    log_id: int | None = None,
+    device_id: int | None = None,
+    point_id: int | None = None,
+) -> dict[str, Any]:
+    """归档并删除控制记录，返回 {deleted, archive}。
+
+    至少要给一个条件——不提供「一键清空全部控制记录」，防止误操作抹掉全部审计。
+    条件之间是 AND。指定 log_id 但不存在时抛 LookupError（404）。
+    """
+
+    clauses: list[str] = []
+    params: list[int] = []
+    for column, value in (("id", log_id), ("device_id", device_id), ("point_id", point_id)):
+        if value is not None:
+            clauses.append(f"{column}=?")
+            params.append(int(value))
+    if not clauses:
+        raise ValueError("请至少指定 log_id、device_id 或 point_id 之一，不支持一次清空全部控制记录")
+    where: str = " AND ".join(clauses)
+    tag: str = "_".join(f"{c.split('=')[0]}{p}" for c, p in zip(clauses, params))
+
+    with db.transaction() as conn:
+        inflight = conn.execute(
+            f"SELECT COUNT(*) FROM control_command_log WHERE {where} "
+            "AND status='PENDING' AND issued_at>?",
+            (*params, int(time.time()) - INFLIGHT_GRACE_SEC),
+        ).fetchone()
+        if inflight is not None and int(inflight[0]):
+            raise ValueError(f"有 {int(inflight[0])} 条控制指令仍在执行中，请稍后再清理")
+        rows, path = archive.archive_rows(conn, "control_command_log", where, tuple(params), tag)
+        if not rows:
+            if log_id is not None:
+                raise LookupError(f"控制记录 id={log_id} 不存在")
+            return {"deleted": 0, "archive": None}
+        cursor = conn.execute(f"DELETE FROM control_command_log WHERE {where}", tuple(params))
+        deleted: int = int(cursor.rowcount or 0)
+        db.log_event_on(
+            conn, "warn", "user", "CTRL_LOG_ARCHIVED",
+            f"归档并删除控制记录 {deleted} 条（条件 {tag}），归档文件 {path.name if path else '-'}",
+            int(device_id) if device_id is not None else None,
+        )
+    return {"deleted": deleted, "archive": str(path) if path else None}

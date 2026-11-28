@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict
 
 from auth import require_auth
-from qms import qms_service
+from qms import purge_batches, qms_service
 from schemas import fail, ok
 
 router = APIRouter(prefix="/api/qms", tags=["qms"], dependencies=[Depends(require_auth)])
@@ -78,3 +78,24 @@ def get_batch_curve(
         return fail(str(exc), 404)
     except ValueError as exc:
         return fail(str(exc), 400)
+
+
+def _purge(**filters: int | None) -> Any:
+    try:
+        return ok(purge_batches(**filters))
+    except LookupError as exc:
+        return fail(str(exc), 404)
+    except (ValueError, TypeError) as exc:
+        return fail(str(exc), 400)
+
+
+@router.delete("/batches/{batch_id}")
+def delete_batch(batch_id: int) -> Any:
+    """归档并删除单个批次；RUNNING 拒绝（400，请先结束批次）。"""
+    return _purge(batch_id=batch_id)
+
+
+@router.delete("/batches")
+def delete_batches(node_id: int | None = None, meter_id: int | None = None) -> Any:
+    """按节点/计量表归档并删除批次：删节点或计量表之前的前置动作。至少给一个条件。"""
+    return _purge(node_id=node_id, meter_id=meter_id)

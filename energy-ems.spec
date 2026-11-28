@@ -110,6 +110,7 @@ hiddenimports = [
     "qms",
     "api_qms",
     "simulator_s7_addon",
+    "archive",
 ]
 hiddenimports.extend(collect_submodules("openpyxl"))
 hiddenimports.extend(collect_submodules("reportlab"))

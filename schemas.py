@@ -47,9 +47,16 @@ def ok(data: Any = None) -> dict[str, Any]:
     return {"ok": True, "data": data}
 
 
-def fail(error: str, status_code: int = 400) -> JSONResponse:
-    """统一失败响应：{ok:false,error} + 明确 HTTP 状态码。"""
-    return JSONResponse(status_code=status_code, content={"ok": False, "error": str(error)})
+def fail(error: str, status_code: int = 400, data: Any = None) -> JSONResponse:
+    """统一失败响应：{ok:false,error[,data]} + 明确 HTTP 状态码。
+
+    `data` 可选，用于给前端结构化的失败细节（如删除被引用时的阻塞清单）。
+    `error` 字段始终保留且语义不变——老前端只读 error，照常可用。
+    """
+    content: dict[str, Any] = {"ok": False, "error": str(error)}
+    if data is not None:
+        content["data"] = data
+    return JSONResponse(status_code=status_code, content=content)
 
 
 class PointValidator:

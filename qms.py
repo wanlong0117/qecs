@@ -11,6 +11,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
+import archive
 import db
 
 
@@ -188,3 +189,52 @@ class QmsService:
 
 
 qms_service = QmsService()
+
+
+# ---------------------------------------------------------------- 批次归档清理
+# 为什么需要（评审报告 P0-2）：qms_batch.node_id 是 NOT NULL 外键、meter_id 可空外键，
+# 而此前批次只能建不能删——开错一个批号，这条产线节点与计量表就永久删不掉。
+# 删除前一律先归档成 CSV（策略 A）：批次是能耗对账依据，不能无痕消失。
+# RUNNING 的批次拒绝删除：它还在累计能耗，删掉等于让一段生产凭空没有账。
+
+
+def purge_batches(
+    *,
+    batch_id: int | None = None,
+    node_id: int | None = None,
+    meter_id: int | None = None,
+) -> dict[str, Any]:
+    """归档并删除生产批次，返回 {deleted, archive}。条件之间是 AND，至少给一个。"""
+
+    clauses: list[str] = []
+    params: list[int] = []
+    for column, value in (("id", batch_id), ("node_id", node_id), ("meter_id", meter_id)):
+        if value is not None:
+            clauses.append(f"{column}=?")
+            params.append(int(value))
+    if not clauses:
+        raise ValueError("请至少指定 batch_id、node_id 或 meter_id 之一，不支持一次清空全部批次")
+    where: str = " AND ".join(clauses)
+    tag: str = "_".join(f"{c.split('=')[0]}{p}" for c, p in zip(clauses, params))
+
+    with db.transaction() as conn:
+        running = conn.execute(
+            f"SELECT batch_no FROM qms_batch WHERE {where} AND status='RUNNING' ORDER BY id LIMIT 5",
+            tuple(params),
+        ).fetchall()
+        if running:
+            names = "、".join(f"「{row[0]}」" for row in running)
+            raise ValueError(f"批次 {names} 仍在生产中（RUNNING），请先结束批次再删除")
+        rows, path = archive.archive_rows(conn, "qms_batch", where, tuple(params), tag)
+        if not rows:
+            if batch_id is not None:
+                raise LookupError(f"批次 id={batch_id} 不存在")
+            return {"deleted": 0, "archive": None}
+        cursor = conn.execute(f"DELETE FROM qms_batch WHERE {where}", tuple(params))
+        deleted: int = int(cursor.rowcount or 0)
+        db.log_event_on(
+            conn, "warn", "user", "QMS_BATCH_ARCHIVED",
+            f"归档并删除生产批次 {deleted} 条（条件 {tag}），归档文件 {path.name if path else '-'}",
+            int(batch_id) if batch_id is not None else None,
+        )
+    return {"deleted": deleted, "archive": str(path) if path else None}
