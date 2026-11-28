@@ -11,4 +11,4 @@ pyserial==3.5
 # 使用者可自行替换该 dll。合规声明与源码获取途径见 THIRD_PARTY_NOTICES.md。
 # 不装它时 `siemens_s7.ensure_snap7_loaded()` 会抛 S7Error 并给出这条 pip 命令——
 # 也就是「S7 功能不可用，其余一切正常」，而不是整个服务起不来。
-python-snap7==1.4.1
+python-snap7==3.6.0
