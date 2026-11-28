@@ -21,6 +21,19 @@ datas = [
     ("dashboard/vendor/swagger-ui/swagger-ui.css", "dashboard/vendor/swagger-ui"),
 ]
 
+# WinSW.exe：Windows 服务宿主（MIT），由 scripts/fetch_winsw.py 下载并校验哈希。
+# **仓库里不存二进制**，所以这是**条件追加**而不是固定项：
+# PyInstaller 遇到不存在的 datas 源会直接报错，写死会让「本地只想打个包看看」
+# 也失败，而那个失败信息（找不到 WinSW.exe）与打包本身毫无关系，很难查。
+# 目标目录必须是 `scripts/windows`：安装脚本按相对路径找它，
+# 包内路径变了，服务装得上但起不来。
+_winsw = os.path.join("scripts", "windows", "WinSW.exe")
+if os.path.isfile(_winsw):
+    datas.append((_winsw, os.path.join("scripts", "windows")))
+else:
+    print(f"[spec] 未找到 {_winsw}，本次产物不含服务宿主；"
+          "需要服务化打包时先跑 scripts/fetch_winsw.py")
+
 hiddenimports = [
     "openpyxl",
     "openpyxl.cell",

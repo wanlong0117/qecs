@@ -42,10 +42,20 @@
     事件日志：
         Get-WinEvent -ProviderName energy-ems -MaxEvents 50
     logpath 在 mode="none" 下被忽略，保留无害。
-    TODO(批次 5)：README_DEPLOY.md 与 install-service.bat 的 E06 文案里仍写着
-    service-*.log，统一改成 ems-*.log 由批次 5 收口（避免同批既改脚本又改文档）。
   -->
   <env name="EMS_LOG_TO_FILE" value="1"/>
+  <!--
+    数据目录覆盖（默认**不启用**，见下）。装到 C:\Program Files\ 等受保护位置时，
+    程序目录对服务账号不可写：energy.db 建不出来，服务起不来，而现场看到的只有一句
+    「unable to open database file」——看不出是权限问题。
+    这时取消下面这行注释，把数据放到本机可写目录：
+  <env name="EMS_DATA_DIR" value="%ProgramData%\EnergyEMS"/>
+    ⚠️ **不要指到网络共享或映射盘**。服务账号是 LocalSystem：它能访问 COM 口，
+    但**看不到映射盘**（映射盘属于交互式用户会话）。放上去的表现是
+    「手工双击能跑、装成服务就找不到库」，而且备份脚本仍在原路径上原地打转。
+    指向 %ProgramData% 而不是 %BASE%：升级时整个程序目录会被替换，
+    数据留在里面就等于把库放在一个「每次升级都要记得备份」的地方。
+  -->
   <!-- 排查接口调用时临时打开（默认关闭，理由见上）：
   <env name="EMS_LOG_ACCESS" value="1"/>
   -->

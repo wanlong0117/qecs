@@ -26,7 +26,22 @@ def is_frozen() -> bool:
 
 
 def app_dir() -> Path:
-    """可写数据目录：frozen = sys.executable 所在目录；源码 = 项目根目录。"""
+    """可写数据目录：frozen = sys.executable 所在目录；源码 = 项目根目录。
+
+    `EMS_DATA_DIR` 可覆盖（批次 5）。为什么需要它：
+    装到 `C:\\Program Files\\` 时程序目录**不可写**（UAC 虚拟化对服务无效），
+    `energy.db` 建不出来，服务起不来而错误码只是一句「无法打开数据库」。
+    而默认的替代方案「把库放到共享盘」是**错的**——服务账号 LocalSystem
+    能访问 COM 口，但对网络共享/映射盘不可见（映射盘是用户会话级的），
+    放上去会变成「手工启动正常、装成服务就找不到库」。
+    所以正确的出路只有一条：指到本机的 `%ProgramData%\\EnergyEMS`。
+
+    覆盖值也要 `resolve()`：`%ProgramData%` 展开后可能带符号链接，
+    而后面要拿它跟其他路径比。不解析就会出现「同一个目录、两个字符串」。
+    """
+    override = (os.environ.get("EMS_DATA_DIR", "") or "").strip()
+    if override:
+        return Path(override).expanduser().resolve()
     return Path(sys.executable).resolve().parent if is_frozen() else _SRC_DIR
 
 
@@ -311,4 +326,4 @@ HTTP_PORT: int = _env_int("EMS_PORT", 8000)
 
 # ---------- 版本 ----------
 # 单一事实源：FastAPI 元信息、/healthz、看板侧栏都读它，避免三处各写一个版本号
-APP_VERSION: str = "0.1.10"
+APP_VERSION: str = "0.2.0"

@@ -37,9 +37,14 @@ PyInstaller 产物内置以下运行时组件，同样需要在使用者文档�
 | 组件 | 版本 | 许可证 | 说明 |
 |---|---|---|---|
 | [Swagger UI](https://github.com/swagger-api/swagger-ui) | 5.17.14 | Apache-2.0 | `/docs` 接口文档页的前端资源，位于 `dashboard/vendor/swagger-ui/`。**为支持纯内网离线使用，按原样内置，未做修改**；其中内嵌 normalize.css（MIT）。 |
+| [WinSW](https://github.com/winsw/winsw) | v2.12.0 | MIT | Windows 服务宿主，位于 `scripts/windows/WinSW.exe`。**未修改**，仅作为独立可执行文件随包分发，由 `install-service.bat` 调用。许可证全文见 `licenses/WinSW-LICENSE.txt`。 |
 
 > Swagger UI 原文件头部保留其版权与许可声明；本项目未修改其源码，仅作为静态资源分发。
 > 若需完整许可文本，见 <https://github.com/swagger-api/swagger-ui/blob/master/LICENSE>。
+
+> **WinSW 的二进制不入仓库**：由 `scripts/fetch_winsw.py` 在打包前下载并用固定
+> SHA-256 校验（版本与哈希常量必须同批更新）。断网环境可手工放入，脚本走
+> 「已存在且哈希匹配则跳过」分支——**校验不会被跳过**。
 
 ## 说明
 

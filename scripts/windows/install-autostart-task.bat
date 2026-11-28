@@ -2,40 +2,57 @@
 rem ============================================================================
 rem  Energy EMS - auto-start at boot WITHOUT WinSW / NSSM
 rem  Uses a Windows Scheduled Task (runs as SYSTEM at startup).
-rem  Run as Administrator.
-rem
-rem  Difference from the service route:
-rem    - no third-party binary needed, works fully offline on site
-rem    - Windows Task Scheduler retries a failed start only if the machine reboots;
-rem      it does NOT restart a crashed process like a service does.
-rem  If you need crash recovery, use install-service.bat with WinSW instead.
+rem  Run as Administrator - or just double-click: the script asks for UAC itself.
+rem  Usage: install-autostart-task.bat [/quiet]
+rem  Exit codes: 0 ok, E01 missing exe, E03 needs admin, E21 create failed, E22 run failed.
 rem ============================================================================
 setlocal EnableExtensions
 cd /d "%~dp0"
+
+set "QUIET="
+if /i "%~1"=="/quiet" set "QUIET=1"
 
 set "TASK_NAME=Energy EMS"
 set "EXE=%~dp0energy_ems.exe"
 
 if not exist "%EXE%" goto :no_exe
+
+rem --- UAC self-elevation (same shape as install-service.bat) -----------------
 net session >nul 2>&1
-if errorlevel 1 goto :no_admin
+if errorlevel 1 (
+  if defined QUIET (
+    rem -PassThru + exit $p.ExitCode is required: Start-Process -Wait on its own
+    rem returns 0 as soon as the child is launched-and-finished AS A PROCESS,
+    rem and PowerShell's own exit code says nothing about whether the child
+    rem succeeded. Without this, a successful elevated install would be
+    rem reported as a failure by the parent, and a silent upgrade would
+    rem roll back a perfectly good install.
+    powershell -NoProfile -Command "$p = Start-Process -FilePath '%~f0' -ArgumentList '/quiet' -Verb RunAs -Wait -PassThru; if ($p) { exit $p.ExitCode } else { exit 1 }"
+    exit /b %ERRORLEVEL%
+  )
+  echo [energy-ems] requesting administrator privileges ...
+  powershell -NoProfile -Command "Start-Process -FilePath '%~f0' -Verb RunAs"
+  exit /b 0
+)
 
 echo [energy-ems] registering startup task "%TASK_NAME%" ...
 schtasks /create /tn "%TASK_NAME%" /tr "\"%EXE%\"" /sc onstart /delay 0000:30 /ru SYSTEM /rl HIGHEST /f
 if errorlevel 1 goto :create_fail
 
-echo [1/2] task registered (runs 30s after boot, as SYSTEM).
+if not defined QUIET echo [1/2] task registered (runs 30s after boot, as SYSTEM).
 schtasks /run /tn "%TASK_NAME%"
 if errorlevel 1 goto :run_fail
-echo [2/2] task triggered.
+if not defined QUIET echo [2/2] task triggered.
 
 echo.
 echo [OK] Dashboard: http://127.0.0.1:8000/
 echo      Verify : schtasks /query /tn "%TASK_NAME%"
 echo      Remove : run uninstall-autostart-task.bat as Administrator.
-echo.
-echo [NOTE] A scheduled task is not a service: it does not restart a crashed
-echo        process. For 7x24 unattended site use install-service.bat (WinSW).
+if not defined QUIET (
+  echo.
+  echo [NOTE] A scheduled task is not a service: it does not restart a crashed
+  echo        process. For 7x24 unattended site use install-service.bat (WinSW).
+)
 goto :done
 
 :no_exe
@@ -57,9 +74,7 @@ echo [E22] Task registered but could not be started now; it will run at next boo
 goto :fail
 
 :fail
-endlocal
-exit /b 1
+endlocal & exit /b 1
 
 :done
-endlocal
-exit /b 0
+endlocal & exit /b 0

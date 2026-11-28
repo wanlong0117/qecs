@@ -355,17 +355,58 @@ shasum -a 256 -c energy-ems-v0.1.10-win11-x64.zip.sha256
 
 ### 方案 A：WinSW 服务
 
-1. 从 https://github.com/winsw/winsw/releases 下载 **WinSW v3 x64**，重命名为 `WinSW.exe`。
+1. **`WinSW.exe` 已经打进发布包**（`scripts/windows/WinSW.exe`，v2.12.0，MIT）。
+   **不需要现场联网下载**——这是 0.2.0 的改动：断网现场过去只能降级到方案 B，
+   失去崩溃拉起。若包里没有这个文件，说明包不完整，**重新解压 zip**，
+   不要去现场下载（版本与哈希都对不上）。
 2. 把 `scripts/windows/` 下的 `energy-ems-service.xml`、`install-service.bat`、
    `uninstall-service.bat` 与 `WinSW.exe` **一起复制到 `energy_ems.exe` 同级目录**。
-3. 右键 `install-service.bat` → **以管理员身份运行**。脚本会依次完成：
-   注册服务 → 启动 → 等 6 秒后打 `/healthz`，返回 200 才报 `[OK]`。
+3. **双击** `install-service.bat` 即可（脚本会自己请求 UAC 提权，不必再右键）。
+   静默安装（升级脚本、批量部署用）：`install-service.bat /quiet`，退出码即错误码。
+   脚本依次完成：注册服务 → 启动 → 等 6 秒后打 `/healthz`，返回 200 才报 `[OK]`。
 4. 收尾确认：
    - `services.msc` 里看到 **Energy EMS**，启动类型「自动（延迟启动）」；
    - 浏览器打开 `http://127.0.0.1:8000/`；
-   - 日志落在 `logs\service-YYYYMMDD.log`（应用日志本是 stdout 单行 JSON，由 WinSW 落盘），
-     保留 14 天、单文件 10MB 自动轮转。
-5. 卸载：以管理员身份运行 `uninstall-service.bat`。**数据与日志不会被删除。**
+   - 日志落在 `logs\ems-YYYYMMDD.log`（**应用自己写**，按天 + 单文件 10MB 上限 +
+     保留 14 份）。WinSW 不再重定向 stdout——同一份日志落两遍的话，
+     排障时无法判断哪份完整。
+5. 卸载：运行 `uninstall-service.bat`（同样自带提权）。**数据与日志不会被删除。**
+
+#### 升级已有安装
+
+在解压出来的**新版本**目录里运行（脚本会自己提权）：
+
+```bat
+upgrade-service.bat                 :: 交互式，逐条打印进度
+upgrade-service.bat /quiet          :: 静默；退出码即错误码
+upgrade-service.bat /src:D:\new     :: 从指定目录取新文件
+```
+
+它按固定顺序做五件事：**停服务 → 备份数据库 → 替换 exe 与 `_internal` → 启动 → 探活**。
+备份落在 `backup\upgrade-<时间戳>\`（含 `energy.db` 与 `config.json`），
+**不会被下一次升级覆盖**。探活失败时服务保持运行以便排查，并打印回滚命令。
+
+> 为什么必须按这个顺序：服务运行时 `energy.db` 是打开的、`energy_ems.exe` 是锁定的。
+> 先替换文件再停服务，最常见的表现是「复制到一半失败，服务还活着但文件已是半新的」。
+> 而备份放在替换之前——**跳过备份的那一次，恰好就是会出问题的那一次**。
+
+#### 数据目录与权限（装到 `C:\Program Files\` 时必读）
+
+服务默认把 `energy.db` / `config.json` 写在 exe 同级目录。装在
+`C:\Program Files\` 这类受保护位置时，**程序目录对服务账号不可写**：
+库建不出来，服务起不来，而现场只看到一句 `unable to open database file`。
+
+此时在 `energy-ems-service.xml` 的 `<env>` 区取消这一行的注释，然后重启服务：
+
+```xml
+<env name="EMS_DATA_DIR" value="%ProgramData%\EnergyEMS"/>
+```
+
+启动时如果数据目录不可写，`logs\ems-*.log` 里会有一条明确提示（含上面这个变量名）。
+
+> ⚠️ **不要把 `energy.db` 放到网络共享或映射盘。** 服务账号是 LocalSystem：
+> 它能访问 COM 口，但**看不到映射盘**（映射盘属于交互式用户会话）。
+> 放上去的表现是「手工双击能跑、装成服务就找不到库」，而备份脚本仍在原路径打转。
 
 > **要查「谁在调哪个接口」时**：HTTP access log **默认不落盘**。大屏/组态/看板是秒级轮询，
 > 一天约 8.6 万条 access 行，10MB × 14 份的轮转一天内就会被刷满，把真正的错误挤出去。
@@ -398,12 +439,16 @@ schtasks /create /tn "Energy EMS" /tr "\"%CD%\energy_ems.exe\"" ^
 | 码 | 含义 | 处理 |
 |---|---|---|
 | `E01` | 当前目录找不到 `energy_ems.exe` | 把脚本复制到解压目录（与 exe 同级）再运行 |
-| `E02` | 找不到 `WinSW.exe` | 下载 WinSW v3 x64 并改名为 `WinSW.exe`；或改用方案 B |
-| `E03` | 缺管理员权限 | 右键 → 以管理员身份运行 |
+| `E02` | 找不到 `WinSW.exe` | **包不完整，重新解压 zip**（0.2.0 起随包分发，不必联网下载）；或改用方案 B |
+| `E03` | 缺管理员权限 | 双击即可（脚本自带提权）；提权被拒时才会出现 |
 | `E04` | 无法覆盖 `energy-ems-service.exe` | 先停服务：`energy-ems-service.exe stop` |
 | `E05` | 服务注册失败 | 确认系统有 .NET Framework 4.6.1+ |
-| `E06` | 服务起不来 | 看 `logs\service-*.log`，常见是 8000 端口被占 |
+| `E06` | 服务起不来 | 看 `logs\ems-*.log`，常见是 8000 端口被占 |
 | `E11` / `E12` | 卸载时找不到/删不掉服务 | 手工执行 `energy-ems-service.exe uninstall` |
+| `E31` | 升级时无法确认服务已停止 | `sc query energy-ems` 看状态；**此时脚本尚未改动任何文件** |
+| `E32` | 升级时数据库备份失败 | 检查 `backup\` 目录权限与磁盘空间；**此时脚本尚未改动任何文件** |
+| `E33` | 升级时复制文件失败 | 用 `energy-ems-service.exe start` 起回旧版本 |
+| `E34` / `E35` | 升级后服务起不来 / 探活不过 | 看日志与事件日志；按提示用旧版本目录再跑一次 `upgrade-service.bat` |
 | `E21` / `E22` / `E23` | 计划任务创建/启动/删除失败 | 检查 Task Scheduler 服务与任务名 `Energy EMS` |
 
 > 脚本内的提示信息是英文：`cmd.exe` 按当前代码页解析批处理，UTF-8 中文在部分机器上会

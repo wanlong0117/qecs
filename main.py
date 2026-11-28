@@ -54,6 +54,7 @@ from settings import (
     SIMULATE_INTERVAL_SEC,
     SIMULATE_ROLLUP_SEC,
     STATIC_DIR,
+    app_dir,
 )
 from simulator import Simulator
 
@@ -74,9 +75,41 @@ def _log_destination() -> None:
         logger.info("应用日志写入 %s", log_dir_hint())
 
 
+def _check_data_dir() -> None:
+    """启动自检：数据目录不可写时给一条**能照着做**的提示（批次 5）。
+
+    这一条专为「装到 `C:\\Program Files\\` 之后服务起不来」而写。现场当时能看到的
+    只有一句 `unable to open database file`——看不出是权限问题，更看不出该改什么。
+    所以提示必须同时给两样：**原因** + **那一条环境变量**。
+
+    **只加提示，不加兜底**：不可写时仍由 `init_db()` 按现有逻辑失败关闭。
+    自动回落到别的可写目录会把「装错位置」变成「静默写到别处」——
+    现场从此看不见它，而备份/升级脚本都还指着原路径。
+    """
+    target = app_dir()
+    probe = target / ".write_probe"
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        probe.write_text("1", encoding="utf-8")
+    except OSError as exc:
+        logger.error(
+            "数据目录不可写：%s（%s）。请改用本机可写目录，"
+            "例如设置环境变量 EMS_DATA_DIR 指向 %%ProgramData%%\\EnergyEMS 后重启服务。"
+            "不要把 energy.db 放到网络共享或映射盘——服务账号对映射盘不可见，"
+            "会表现为「手工启动正常、装成服务就找不到库」。",
+            target, exc,
+        )
+    finally:
+        try:
+            probe.unlink()
+        except OSError:
+            pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     """启动：建库 + 按 data_mode 起后台任务；退出：取消任务并记审计日志。"""
+    _check_data_dir()
     db.init_db()
     _log_destination()
     config_broken: bool = False
