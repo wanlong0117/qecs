@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 import db
@@ -76,7 +77,10 @@ def _s7_point_payload(device_id: int, **overrides: Any) -> dict[str, Any]:
         # S7 没有功能码概念：0 是「这是 S7 点位」的显式声明，不能省
         "func_code": 0,
         "reg_offset": 0,
-        "reg_count": 2,
+        # S7 的 reg_count 是**字节数**（Modbus 才是 16 位寄存器个数）：
+        # f32 = 4 字节。这条 payload 是下面所有 S7 用例的底座，
+        # 写 2 会先被字节口径拒掉，于是每条用例红的都不是它要验的那件事。
+        "reg_count": 4,
         "data_type": "f32",
         "byte_order": "ABCD",
         "area_code": "DB",
@@ -398,7 +402,7 @@ def test_point_in_model_rejects_writable_without_bounds(ready_db):
     with pytest.raises(ValidationError) as excinfo:
         PointIn(
             name="设定温度", device_id=1, slave_id=1, func_code=0,
-            reg_offset=8, reg_count=2, data_type="f32",
+            reg_offset=8, reg_count=4, data_type="f32",
             area_code="DB", db_number=1, is_writable=1,
         )
     assert "write_min_val" in str(excinfo.value)
@@ -419,14 +423,225 @@ def test_validate_point_rejects_writable_without_bounds(ready_db):
     with pytest.raises(ValueError, match="write_min_val"):
         validate_point({
             "device_id": device_id, "slave_id": 1, "func_code": 0,
-            "reg_offset": 8, "reg_count": 2, "data_type": "f32",
+            "reg_offset": 8, "reg_count": 4, "data_type": "f32",
             "area_code": "DB", "db_number": 1, "is_writable": 1,
         })
     # 阳性对照：补上上下限后同一个 body 必须通过，否则上面那条可能只是「什么都拒」
     validate_point({
         "device_id": device_id, "slave_id": 1, "func_code": 0,
-        "reg_offset": 8, "reg_count": 2, "data_type": "f32",
+        "reg_offset": 8, "reg_count": 4, "data_type": "f32",
         "area_code": "DB", "db_number": 1, "is_writable": 1,
         "write_min_val": 150.0, "write_max_val": 230.0,
     })
 
+
+
+# ---------------------------------------------------------------- 重叠检查的分桶
+# rc1 的 `check_overlap` 对 S7 只有两种活法，两种都错：
+#   全查  → 跨 DB 的合法点位被判成重叠（DB1.DBB0 与 DB2.DBB0 是两个地址）
+#   全跳过 → 同一 DB 内的真重叠放过去（两个 f32 写同一段字节）
+# 正确做法是**加一维分桶**：按 db_number 查，同 DB 内仍按字节区间判。
+# 下面两条是一对，缺任一条都会让「跳过」或「全查」看起来是对的：
+#   · 跨 DB 必须放行（否则说明没分桶）
+#   · 同 DB 真重叠必须被拒（否则说明整块被跳过）
+
+
+def _create_s7_device(device_id_holder: dict[str, int] | None = None) -> Any:
+    """建一台 S7 设备并返回 id（跨用例复用的小工具，走真实 API）。"""
+
+    async def scenario() -> int:
+        async with _client() as client:
+            await _login(client)
+            created = _envelope(await client.post(
+                "/api/config/device", json=_s7_device_payload()
+            ))["data"]
+            return int(created["id"])
+
+    device_id = _run(scenario())
+    if device_id_holder is not None:
+        device_id_holder["id"] = device_id
+    return device_id
+
+
+def test_s7_same_offset_in_different_db_is_accepted(ready_db):
+    """DB1.DBB0 与 DB2.DBB0 是两个地址，都必须建得出来。
+
+    覆盖检查若不分桶，第二条会被判「寄存器区间重叠」——现场看到的是一句
+    技术上正确、语义上错误的话，然后他会去改偏移，把点位改错。
+    """
+
+    async def scenario() -> None:
+        async with _client() as client:
+            await _login(client)
+            device = _envelope(await client.post(
+                "/api/config/device", json=_s7_device_payload()
+            ))["data"]
+            device_id = int(device["id"])
+            for db_number in (1, 2):
+                _envelope(await client.post("/api/config/point", json=_s7_point_payload(
+                    device_id, name=f"DB{db_number} 温度", db_number=db_number, reg_offset=0,
+                )))
+            rows = db.query(
+                "SELECT db_number FROM point WHERE device_id=? ORDER BY db_number", (device_id,)
+            )
+            assert [int(row["db_number"]) for row in rows] == [1, 2], (
+                "跨 DB 的同偏移点位没有全部落库：重叠检查没有按 db_number 分桶"
+            )
+
+    _run(scenario())
+
+
+def test_s7_real_overlap_inside_same_db_is_rejected(ready_db):
+    """同一个 DB 内两个 f32 真的抢同一段字节 → 必须被拒。
+
+    f32 在 S7 下是 4 字节：DB1 偏移 0 占 [0,4)，偏移 2 占 [2,6)，交集 [2,4) 非空。
+    这一条是上一条的**反向对照**：没有它，「跳过全部 S7 重叠检查」也能让上一条绿。
+    """
+
+    async def scenario() -> None:
+        async with _client() as client:
+            await _login(client)
+            device = _envelope(await client.post(
+                "/api/config/device", json=_s7_device_payload()
+            ))["data"]
+            device_id = int(device["id"])
+            _envelope(await client.post("/api/config/point", json=_s7_point_payload(
+                device_id, name="温度1", db_number=1, reg_offset=0,
+            )))
+            rejected = _envelope(await client.post("/api/config/point", json=_s7_point_payload(
+                device_id, name="温度2", db_number=1, reg_offset=2,
+            )), 400)
+            assert "重叠" in rejected["error"], (
+                "同一 DB 内的字节区间重叠没被拒：S7 的重叠检查被整块跳过了"
+            )
+
+    _run(scenario())
+
+
+# ---------------------------------------------------------------- 字节口径与 DB 号
+
+
+def test_s7_reg_count_is_bytes_not_registers(ready_db):
+    """S7 的 `reg_count` 是**字节数**：f32 必须填 4，填 2 要被拒。
+
+    这条守的是一个「两个数各说各话」的隐患：驱动按 `point_byte_size`（字节）读，
+    而重叠检查按 `reg_count` 算区间。若放 f32 填 2 进去，读的是 4 字节、
+    区间按 2 字节算，于是紧跟着的另一条点位会被漏判。
+    """
+
+    async def scenario() -> None:
+        async with _client() as client:
+            await _login(client)
+            device = _envelope(await client.post(
+                "/api/config/device", json=_s7_device_payload()
+            ))["data"]
+            rejected = _envelope(await client.post("/api/config/point", json=_s7_point_payload(
+                int(device["id"]), name="字节数填错", reg_count=2,
+            )), 400)
+            assert "字节数" in rejected["error"], (
+                f"错误文案没说清 reg_count 是字节数：{rejected['error']}"
+            )
+            assert "4" in rejected["error"], "文案里应给出正确值 4"
+
+    _run(scenario())
+
+
+def test_s7_db_area_requires_positive_db_number(ready_db):
+    """`area_code=DB` 且 `db_number=0` → 拒。
+
+    DB0 在 S7 上不是合法数据块，读它 PLC 回 `CPU : Item not available`，
+    看着像 PLC 侧组态问题，实际是录入时漏填了一格。
+    """
+
+    async def scenario() -> None:
+        async with _client() as client:
+            await _login(client)
+            device = _envelope(await client.post(
+                "/api/config/device", json=_s7_device_payload()
+            ))["data"]
+            rejected = _envelope(await client.post("/api/config/point", json=_s7_point_payload(
+                int(device["id"]), name="漏填 DB 号", db_number=0,
+            )), 400)
+            assert "db_number" in rejected["error"]
+
+    _run(scenario())
+
+
+def test_modbus_point_rejects_s7_only_columns(ready_db):
+    """Modbus 点位不许填 `db_number` / `bit_offset`。
+
+    分桶查的是 `COALESCE(db_number,0)`。一条 `db_number=5` 的 Modbus 点位会落进
+    一个没人查的桶，与别的点位重叠也不会被发现——那比直接拒更难查。
+    """
+
+    async def scenario() -> None:
+        async with _client() as client:
+            await _login(client)
+            device = _envelope(await client.post("/api/config/device", json={
+                "name": "Modbus 网关", "protocol": "modbus_tcp", "host": "127.0.0.1",
+            }))["data"]
+            rejected = _envelope(await client.post("/api/config/point", json={
+                "name": "越界填了 S7 列", "device_id": int(device["id"]), "slave_id": 1,
+                "func_code": 3, "reg_offset": 0, "reg_count": 2,
+                "data_type": "f32", "db_number": 5,
+            }), 400)
+            assert "db_number" in rejected["error"]
+
+    _run(scenario())
+
+
+# ---------------------------------------------------------------- is_demo
+
+
+def test_is_demo_can_be_set_through_the_api(ready_db):
+    """`is_demo` 必须能从 API 写进去（设备与点位两处）。
+
+    它与 `is_controllable` 是同一个病因：列在 schema.sql 里有、请求模型里没有，
+    `model_dump()` 静默丢弃。后果不是报错，是「演示数据清不掉」。
+    """
+
+    async def scenario() -> None:
+        async with _client() as client:
+            await _login(client)
+            device = _envelope(await client.post(
+                "/api/config/device", json=_s7_device_payload(is_demo=1)
+            ))["data"]
+            device_id = int(device["id"])
+            assert db.query_one(
+                "SELECT is_demo FROM device WHERE id=?", (device_id,)
+            )["is_demo"] == 1
+
+            point = _envelope(await client.post("/api/config/point", json=_s7_point_payload(
+                device_id, name="演示点位", is_demo=1,
+            )))["data"]
+            assert db.query_one(
+                "SELECT is_demo FROM point WHERE id=?", (int(point["id"]),)
+            )["is_demo"] == 1
+
+    _run(scenario())
+
+
+# ---------------------------------------------------------------- 导入依赖方向
+
+
+def test_schemas_import_does_not_create_a_cycle() -> None:
+    """`schemas` 导入 `siemens_s7` 不能形成环。
+
+    `validate_point` 要用 `S7_TYPE_BYTES` 判字节口径，所以 `schemas` 依赖
+    `siemens_s7`。当前方向是单向的（`siemens_s7` 只从 `settings` 取常量），
+    但「当前单向」和「永远不会成环」不是同一件事——所以用**全新解释器**跑一次
+    `import schemas`，并且要求它能在 `import main` 之前单独成功。
+    进程内 import 证明不了这一点：本测试进程里两个模块早就都加载好了。
+    """
+    import subprocess
+    import sys
+
+    root = str(Path(__file__).resolve().parent.parent)
+    for module in ("schemas", "siemens_s7", "main"):
+        result = subprocess.run(
+            [sys.executable, "-c", f"import {module}"],
+            cwd=root, capture_output=True, text=True,
+        )
+        assert result.returncode == 0, (
+            f"全新解释器里 `import {module}` 失败（循环导入或副作用）：\n{result.stderr}"
+        )

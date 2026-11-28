@@ -151,12 +151,18 @@ def test_import_error_text_is_preserved_for_diagnosis() -> None:
 
 
 class _RecordingClient:
-    """记录 `set_param` 收到的 (参数序号, 值)，并假装 connect 成功。"""
+    """记录 `set_param` 收到的 (参数序号, 值) 与 `connect` 的参数。
+
+    刻意**只实现被调用到的那几个方法**：`_open_client` 若改成调用别的方法，
+    这里会以 AttributeError 而不是「断言通过」暴露出来——一行沉默的
+    `assert ... is not None` 是抓不到调用约定变化的。
+    """
 
     def __init__(self) -> None:
         self.params: list[tuple[int, int]] = []
         self.connected: tuple[str, int, int, int] | None = None
         self.destroyed: bool = False
+        self.lib_location: str | None = None
 
     def set_param(self, number: int, value: int) -> None:
         self.params.append((int(number), int(value)))
@@ -166,6 +172,21 @@ class _RecordingClient:
 
     def destroy(self) -> None:
         self.destroyed = True
+
+
+class _RecordingClientFactory:
+    """可调用的假 Client 工厂：记下 `lib_location`，返回同一个 recorder。"""
+
+    def __init__(self) -> None:
+        self.client = _RecordingClient()
+        self.calls: list[dict[str, object]] = []
+
+    def __call__(self, *args: object, **kwargs: object) -> _RecordingClient:
+        self.calls.append(dict(kwargs))
+        location = kwargs.get("lib_location")
+        if isinstance(location, str):
+            self.client.lib_location = location
+        return self.client
 
 
 def test_open_client_passes_timeout_ordinals_not_enum_members(monkeypatch) -> None:
@@ -182,16 +203,17 @@ def test_open_client_passes_timeout_ordinals_not_enum_members(monkeypatch) -> No
     """
     if not PACKAGE_AVAILABLE:
         pytest.skip(SNAP7_SKIP_REASON)
-    recorder = _RecordingClient()
-    monkeypatch.setattr(siemens_s7.snap7.client, "Client", lambda: recorder)
+    factory = _RecordingClientFactory()
+    monkeypatch.setattr(siemens_s7.snap7.client, "Client", factory)
     client = siemens_s7.SiemensS7Client("192.168.10.21", port=102, rack=0, slot=1, timeout_ms=2500)
     opened = client._open_client()
-    assert opened is recorder
-    assert recorder.params == [(4, 2500), (5, 2500)], (
+    assert opened is factory.client
+
+    assert factory.client.params == [(4, 2500), (5, 2500)], (
         f"set_param 收到的应是 [(4, 2500), (5, 2500)]（SendTimeout=4、RecvTimeout=5），"
-        f"实际 {recorder.params}"
+        f"实际 {factory.client.params}"
     )
-    assert recorder.connected == ("192.168.10.21", 0, 1, 102)
+    assert factory.client.connected == ("192.168.10.21", 0, 1, 102)
 
 
 def test_ensure_snap7_loaded_message_carries_the_real_import_error(monkeypatch) -> None:
@@ -214,4 +236,117 @@ def test_ensure_snap7_loaded_message_carries_the_real_import_error(monkeypatch) 
     )
     assert "pip install python-snap7" in message, (
         "没装包时的下一步动作还是要给的，否则新手不知道装什么"
+    )
+
+
+# ---------------------------------------------------------------------------
+# dll 路径块：只有 frozen + Windows 才暴露，但**逻辑本身可以在这里测**
+# ---------------------------------------------------------------------------
+# 这一块是 rc1 的第二个 P0。原来的实现是：
+#
+#     if is_frozen():
+#         for dll_path in (...):
+#             if dll_path.exists():
+#                 snap7.common.load_library(str(dll_path))
+#                 break
+#
+# 看起来「加载了 dll」。但 `snap7.common.load_library()` 是**纯函数**
+# （`return cdll.LoadLibrary(path)`），不设置任何模块级全局状态，`@cache` 只缓存返回值。
+# 所以「拿到路径 → 调它 → 丢掉返回值」等于什么都没做：`Client()` 仍会自己去
+# `_find_in_package()` 找，找不到就抛「你可能在从源码安装」。
+#
+# 更麻烦的是**源码环境测不出来**：`is_frozen()` 为 False，上面整段被跳过，
+# 而 `_find_in_package()` 恰好命中 site-packages 里的那份。于是
+# 「跑了一遍没报错」被当成了「dll 逻辑没问题」——验证的是「什么都没做也没报错」。
+#
+# 下面这几条不打包、不联网，只把 `is_frozen`/`resource_dir` 换成假的，
+# 就能在 macOS 上守住整块逻辑。**这是本文件里最"不真实"的一组测试，
+# 也是唯一能在 CI 上跑到的一组。**
+
+
+def _fake_frozen(monkeypatch, tmp_path, *dll_parts: tuple[str, ...]):
+    """把「frozen 环境」模拟出来：is_frozen 为真、resource_dir 指向 tmp_path。"""
+    monkeypatch.setattr(siemens_s7, "_DLL_LOADED", False)
+    monkeypatch.setattr(siemens_s7, "_DLL_PATH", None)
+    monkeypatch.setattr(siemens_s7, "is_frozen", lambda: True)
+    monkeypatch.setattr(siemens_s7, "resource_dir", lambda: tmp_path)
+    made: list[object] = []
+    for parts in dll_parts:
+        target = tmp_path.joinpath(*parts)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"\x00")
+        made.append(target)
+    return made
+
+
+def test_ensure_snap7_loaded_returns_path_in_snap7_lib(monkeypatch, tmp_path) -> None:
+    """frozen 时找到 dll 必须**返回路径**，且首选 `snap7/lib/`。
+
+    `snap7/lib/` 是 python-snap7 自己认的位置（`_find_in_package()` 写死
+    `<包目录>/lib/<lib名>`）。返回它交给 `Client(lib_location=...)`，
+    那条「任何读失败都谎报找不到 dll」的路径才会消失。
+    """
+    if not PACKAGE_AVAILABLE:
+        pytest.skip(SNAP7_SKIP_REASON)
+    lib_parts: tuple[str, ...] = ("snap7", "lib", siemens_s7._SNAP7_LIB_NAME)
+    _fake_frozen(monkeypatch, tmp_path, lib_parts)
+    picked = siemens_s7.ensure_snap7_loaded()
+    assert picked is not None, (
+        "ensure_snap7_loaded() 返回 None：dll 找到了却没交出去，"
+        "Client() 仍会走 _find_in_package() 找不到"
+    )
+    assert picked == str(tmp_path.joinpath(*lib_parts))
+    assert siemens_s7._DLL_PATH == picked
+
+
+def test_ensure_snap7_loaded_prefers_lib_over_flat_layout(monkeypatch, tmp_path) -> None:
+    """两处都有时必须选 `snap7/lib/` 那一份（不是「先找到哪个算哪个」）。
+
+    顺序有实际后果：平铺那份是旧布局，`_find_in_package()` 认不到；
+    选错就等于整个 dll 块没生效，而日志上看起来「找到了」。
+    """
+    if not PACKAGE_AVAILABLE:
+        pytest.skip(SNAP7_SKIP_REASON)
+    lib_parts: tuple[str, ...] = ("snap7", "lib", siemens_s7._SNAP7_LIB_NAME)
+    flat_parts: tuple[str, ...] = ("snap7", siemens_s7._SNAP7_LIB_NAME)
+    _fake_frozen(monkeypatch, tmp_path, flat_parts, lib_parts)
+    picked = siemens_s7.ensure_snap7_loaded()
+    assert picked == str(tmp_path.joinpath(*lib_parts)), (
+        f"应优先 snap7/lib/，实际选了 {picked}"
+    )
+
+
+def test_ensure_snap7_loaded_returns_none_when_dll_absent(monkeypatch, tmp_path) -> None:
+    """dll 不在时返回 None 而**不抛**：让 python-snap7 自己报它那句原文。
+
+    我们抢先抛一句自己的想法会把「dll 没打进包」和「dll 打进去了但路径不对」
+    合并成同一条消息——而这两件事的修法完全不同（改 spec / 改代码）。
+    """
+    if not PACKAGE_AVAILABLE:
+        pytest.skip(SNAP7_SKIP_REASON)
+    _fake_frozen(monkeypatch, tmp_path)  # 一个 dll 都不造
+    assert siemens_s7.ensure_snap7_loaded() is None
+
+
+def test_open_client_hands_the_dll_path_to_client(monkeypatch, tmp_path) -> None:
+    """`_open_client` 必须把 `ensure_snap7_loaded()` 的返回值喂给 `Client(lib_location=)`。
+
+    这是整个 dll 块的**最后一环**，也是最容易漏的一环：路径找对了、返回了，
+    但 `_open_client` 不传下去，一切照旧。旧实现正是断在这里（连返回都没有）。
+    """
+    if not PACKAGE_AVAILABLE:
+        pytest.skip(SNAP7_SKIP_REASON)
+    lib_parts: tuple[str, ...] = ("snap7", "lib", siemens_s7._SNAP7_LIB_NAME)
+    made = _fake_frozen(monkeypatch, tmp_path, lib_parts)
+    expected: str = str(made[0])
+
+    factory = _RecordingClientFactory()
+    monkeypatch.setattr(siemens_s7.snap7.client, "Client", factory)
+    client = siemens_s7.SiemensS7Client("192.168.10.21")
+    client._open_client()
+
+    assert factory.calls, "Client() 没被调用"
+    assert factory.calls[0].get("lib_location") == expected, (
+        "Client 没有收到 lib_location，dll 路径白找了；"
+        f"实际 kwargs={factory.calls[0]}"
     )

@@ -34,6 +34,10 @@ from settings import (
     TOKEN_LABEL_MAX_LEN,
     TYPE_COUNT,
 )
+# 只取一张纯常量表：`siemens_s7` 不导入 `schemas`（它只从 settings 取配置），
+# 所以这里是单向依赖，不构成循环导入。`tests/test_schemas.py` 里有一条
+# `import schemas` 的冒烟断言守着这一点。
+from siemens_s7 import S7_TYPE_BYTES
 
 
 def ok(data: Any = None) -> dict[str, Any]:
@@ -92,35 +96,53 @@ class PointValidator:
         offset: int,
         count: int,
         exclude_id: int | None = None,
+        db_number: int = 0,
+        bit_offset: int = 0,
+        data_type: str = "",
     ) -> None:
-        """同 device + slave + func 下，[offset, offset+count) 不得与已有区间重叠。
+        """同 device + slave + func（+ DB 号）下，[offset, offset+count) 不得与已有区间重叠。
 
-        只对 Modbus 生效（func_code 3/4）。S7 点位必须跳过：
-        S7 的寻址是「区域 + DB 号 + 字节偏移 + 位偏移」，同一个 DBB 上 8 个 bool
-        全是 `reg_offset` 相同、`reg_count=1`，按区间判会**完全重叠**——现场连第二个
-        bool 点位都会被拒，而这恰恰是 DB 的 UNIQUE
+        **为什么要按 `db_number` 分桶**：S7 的字节偏移是「DB 内偏移」，
+        DB1.DBB0 与 DB2.DBB0 是两个完全不同的地址。不分桶就只剩两种做法，
+        两种都错：全查（把跨 DB 的合法点位判成重叠）或全跳过（同 DB 内的真重叠放过去）。
+        分桶让「同 DB 内真重叠仍被拒」，只有跨 DB 才放行。
+
+        **为什么还要看 `bit_offset`**：同一个 DBB 上可以挂 8 个 bool，
+        它们的 `reg_offset`/`reg_count` 完全相同、只有位号不同，字节区间必然重合，
+        但在 PLC 里互不干扰。所以「同为 bool 且同字节起始、位号不同」不算冲突。
+        这是 DB 那条 UNIQUE
         `(device_id, slave_id, func_code, reg_offset, area_code, db_number, bit_offset)`
-        明确允许共存的形态。S7 的唯一性交给那条 DB 约束，这里不许越权。
+        的语义，应用层不该比它更严（否则第二个 bool 就建不出来）。
+
+        Modbus（func 3/4）的 `db_number` 恒为 0，分桶对它等价于原来的行为。
         """
-        if int(func_code) not in MODBUS_FUNC_CODES:
-            return
+        s7_mode: bool = int(func_code) not in MODBUS_FUNC_CODES
         rows = db.query(
-            "SELECT id, reg_offset, reg_count FROM point "
-            "WHERE device_id=? AND slave_id=? AND func_code=?",
-            (int(device_id), int(slave_id), int(func_code)),
+            "SELECT id, reg_offset, reg_count, bit_offset, data_type FROM point "
+            "WHERE device_id=? AND slave_id=? AND func_code=? AND COALESCE(db_number,0)=?",
+            (int(device_id), int(slave_id), int(func_code), int(db_number if s7_mode else 0)),
         )
         start: int = int(offset)
         end: int = start + int(count)
+        mine_is_bool: bool = str(data_type or "").lower() == "bool"
         for row in rows:
             if exclude_id is not None and int(row["id"]) == int(exclude_id):
                 continue  # 更新时排除自身
             other_start: int = int(row["reg_offset"])
             other_end: int = other_start + int(row["reg_count"])
-            if start < other_end and other_start < end:
-                raise ValueError(
-                    f"寄存器区间 [{start},{end}) 与点位 id={row['id']} "
-                    f"的 [{other_start},{other_end}) 重叠"
-                )
+            if not (start < other_end and other_start < end):
+                continue
+            if (
+                mine_is_bool
+                and str(row["data_type"] or "").lower() == "bool"
+                and other_start == start
+                and int(row["bit_offset"] or 0) != int(bit_offset)
+            ):
+                continue  # 同一字节上的不同位：物理上互不干扰
+            raise ValueError(
+                f"寄存器区间 [{start},{end}) 与点位 id={row['id']} "
+                f"的 [{other_start},{other_end}) 重叠"
+            )
 
 
 def validate_protocol_consistency(
@@ -152,6 +174,10 @@ def validate_protocol_consistency(
             raise ValueError(
                 f"area_code 仅支持 {', '.join(S7_AREA_CODES)}，收到 {area_code!r}"
             )
+        if area == "DB" and int(db_number) < 1:
+            # DB0 在 S7 上不是合法数据块：读它必然失败，而 PLC 回的是
+            # `CPU : Item not available`，看着像 PLC 侧组态问题，实际是录入时漏填。
+            raise ValueError("area_code=DB 时 db_number 必须 >= 1（如 DB1 填 1）")
         if int(db_number) < 0:
             raise ValueError("db_number 不能为负数")
         if not 0 <= int(bit_offset) <= MAX_BIT_OFFSET:
@@ -162,6 +188,13 @@ def validate_protocol_consistency(
             raise ValueError(
                 f"{proto} 设备的点位 func_code 必须为 3（保持寄存器）或 4（输入寄存器），"
                 f"收到 func_code={func}"
+            )
+        # S7 专用列在 Modbus 点位上必须留默认值。不放行是为了让重叠检查的
+        # 「按 db_number 分桶」保持诚实：一条 db_number=5 的 Modbus 点位会落进
+        # 一个没人查的桶，与别的点位重叠也不会被发现——那比直接拒更难查。
+        if int(db_number) != 0 or int(bit_offset) != 0:
+            raise ValueError(
+                "db_number / bit_offset 是 S7 专用列，Modbus 点位请留默认值 0"
             )
 
 
@@ -178,12 +211,22 @@ def _device_protocol(device_id: Any) -> str:
 
 
 def validate_point(body: dict[str, Any], exclude_id: int | None = None) -> None:
-    """点位保存的四条硬校验 + 协议一致性 + 区间重叠检查，失败抛 ValueError。"""
+    """点位保存的四条硬校验 + 协议一致性 + 区间重叠检查，失败抛 ValueError。
+
+    `reg_count` 的单位**随协议不同**，这一点是本节最容易读错的地方：
+
+        Modbus（func 3/4）：reg_count 是 **16 位寄存器个数**（f32 = 2）
+        S7（func 0）      ：reg_count 是 **字节数**        （f32 = 4）
+
+    所以类型/数量匹配检查必须放在「已知协议」之后，不能像旧版那样一开始就用
+    `TYPE_COUNT` 判——那张表是 Modbus 口径，拿它判 S7 会把正确的 f32(4) 拒掉，
+    而放行 f32(2) 之后驱动会按 `point_byte_size` 读 4 字节、`check_overlap` 却按
+    2 字节算区间：两个数从此各说各话。
+    """
     offset: int = PointValidator.validate_reg_offset(body.get("reg_offset"))
     count: int = PointValidator.validate_reg_count(body.get("reg_count"))
     data_type: str = str(body.get("data_type", "")).lower()
     byte_order: str = str(body.get("byte_order", "ABCD")).upper()
-    PointValidator.validate_type_count(data_type, count)
 
     try:
         func_code = int(body.get("func_code", 3))
@@ -204,6 +247,19 @@ def validate_point(body: dict[str, Any], exclude_id: int | None = None) -> None:
     area_code: str = str(body.get("area_code") or "DB").upper()
     db_number: int = int(body.get("db_number") or 0)
     bit_offset: int = int(body.get("bit_offset") or 0)
+
+    if protocol == S7_PROTOCOL:
+        s7_bytes: int | None = S7_TYPE_BYTES.get(data_type)
+        if s7_bytes is None:
+            raise ValueError(f"S7 驱动不支持的数据类型: {data_type}")
+        if count != s7_bytes:
+            raise ValueError(
+                "S7 点位的 reg_count 是字节数："
+                f"data_type={data_type} 要求 reg_count={s7_bytes}，当前为 {count}"
+            )
+    else:
+        PointValidator.validate_type_count(data_type, count)
+
     validate_protocol_consistency(protocol, func_code, area_code, db_number, bit_offset)
 
     is_writable: int = int(body.get("is_writable") or 0)
@@ -222,7 +278,10 @@ def validate_point(body: dict[str, Any], exclude_id: int | None = None) -> None:
                 f"write_min_val({float(w_min)}) 不能大于 write_max_val({float(w_max)})"
             )
 
-    PointValidator.check_overlap(device_id, slave_id, func_code, offset, count, exclude_id)
+    PointValidator.check_overlap(
+        device_id, slave_id, func_code, offset, count, exclude_id,
+        db_number=db_number, bit_offset=bit_offset, data_type=data_type,
+    )
 
 
 class _BaseIn(BaseModel):
@@ -275,6 +334,9 @@ class DeviceIn(_BaseIn):
     s7_slot: int = 1
     # 默认 0 = 默认全禁，这是既有安全模型：要写 PLC 必须显式打开。
     is_controllable: int = 0
+    # 演示数据的标记位。原先也只存在于 schema.sql：漏了它，「把演示设备标成非演示」
+    # 与「清空演示数据」都会静默失效（请求 200、字段没变）。
+    is_demo: int = 0
 
     @field_validator("s7_cpu_type")
     @classmethod
@@ -298,12 +360,14 @@ class DeviceIn(_BaseIn):
             raise ValueError(f"s7_slot 必须在 0~{MAX_S7_SLOT} 之间")
         return int(value)
 
-    @field_validator("is_controllable")
+    @field_validator("is_controllable", "is_demo")
     @classmethod
-    def _controllable(cls, value: int) -> int:
+    def _flags(cls, value: int, info: ValidationInfo) -> int:
+        """0/1 标志位统一校验。两个字段共用一条：它们是同一类东西，
+        分两条写迟早只改一条（`is_demo` 就是这么被漏掉的）。"""
         flag: int = int(value)
         if flag not in (0, 1):
-            raise ValueError("is_controllable 仅支持 0（禁止远程写入）或 1（允许）")
+            raise ValueError(f"{info.field_name} 仅支持 0 或 1")
         return flag
 
     @field_validator("parity")
@@ -381,6 +445,7 @@ class PointIn(_BaseIn):
     db_number: int = 0
     bit_offset: int = 0
     is_writable: int = 0
+    is_demo: int = 0
     write_min_val: float | None = None   # 写入安全下限；NULL = 不限制（但可写点位必须填，见 validate_point）
     write_max_val: float | None = None
     # 已废弃列：采集与聚合只看 meter_point.role。留在这里是为了让旧库的值能被原样读回、
@@ -446,12 +511,12 @@ class PointIn(_BaseIn):
             raise ValueError(f"bit_offset 必须在 0~{MAX_BIT_OFFSET} 之间")
         return bit
 
-    @field_validator("is_writable")
+    @field_validator("is_writable", "is_demo")
     @classmethod
-    def _is_writable(cls, value: int) -> int:
+    def _is_writable(cls, value: int, info: ValidationInfo) -> int:
         flag: int = int(value)
         if flag not in (0, 1):
-            raise ValueError("is_writable 仅支持 0（只读）或 1（可写）")
+            raise ValueError(f"{info.field_name} 仅支持 0 或 1")
         return flag
 
     @field_validator("point_role")
@@ -462,8 +527,30 @@ class PointIn(_BaseIn):
 
     @model_validator(mode="after")
     def _check_type_count(self) -> "PointIn":
-        """跨字段校验：data_type 与 reg_count 必须匹配。"""
-        PointValidator.validate_type_count(self.data_type, self.reg_count)
+        """跨字段校验：`reg_count` 必须与 `data_type` 匹配，**两套口径都算匹配**。
+
+        模型层拿不到设备协议（那要查库，模型不该查库），所以这里只能做「不可能对」
+        的拦截：`reg_count` 既不是 Modbus 的寄存器数、也不是 S7 的字节数 → 拒。
+        真正的口径判定在 `validate_point`（那里知道协议，只认其中一套）。
+
+        为什么不直接照旧用 `TYPE_COUNT`：那张表是 Modbus 口径（f32 = 2 个 16 位寄存器），
+        而 S7 的 f32 是 4 个字节。只用 Modbus 口径会把合法的 S7 f32(4) 拒在门口，
+        表现出来是「S7 建不了 f32 点位」，而且错误信息（要求 reg_count=2）会把人
+        引去改成一个错的值。
+        """
+        modbus_count: int | None = TYPE_COUNT.get(self.data_type)
+        s7_count: int | None = S7_TYPE_BYTES.get(self.data_type)
+        allowed: set[int] = {
+            value for value in (modbus_count, s7_count) if value is not None
+        }
+        if not allowed:
+            raise ValueError(f"不支持的 data_type: {self.data_type}")
+        if self.reg_count not in allowed:
+            expected: str = " 或 ".join(str(value) for value in sorted(allowed))
+            raise ValueError(
+                f"data_type={self.data_type} 要求 reg_count={expected}"
+                f"（Modbus 按 16 位寄存器计，S7 按字节计），当前为 {self.reg_count}"
+            )
         return self
 
     @model_validator(mode="after")

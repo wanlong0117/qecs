@@ -2,7 +2,9 @@
 
 设计原则（严格对齐 energy-ems 的 modbus.py 风格）：
 1. 惰性导入 snap7：未安装 python-snap7 时不影响 Modbus 设备运行，仅在连接 S7 设备时报错；
-2. 兼容 PyInstaller frozen 打包：通过 settings.resource_dir() 定位 `_internal/snap7/snap7.dll`；
+2. 兼容 PyInstaller frozen 打包：`ensure_snap7_loaded()` **返回** dll 路径，
+   由 `Client(lib_location=...)` 显式喂给 python-snap7（它自己的 `_find_in_package()`
+   只认 `<snap7包>/lib/snap7.dll`，而打包后包目录里没有我们需要的那份）；
 3. DB 块连续区间合并批量读：避免单点轮询打满 PLC 通信资源；
 4. 所有阻塞 Socket/DLL 调用均通过 `asyncio.to_thread` 移出 FastAPI 主事件循环（BE-07）。
 """
@@ -10,8 +12,11 @@ from __future__ import annotations
 
 import asyncio
 import math
+import os
 import struct
+import sys
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 try:
@@ -88,17 +93,58 @@ DEFAULT_S7_MAX_GAP_BYTES: int = 16
 DEFAULT_S7_MAX_PDU_BYTES: int = 200  # S7-1200 单次安全读上限（保守值）
 
 _DLL_LOADED: bool = False
+_DLL_PATH: str | None = None
+
+# python-snap7 内部按平台认死文件名（见 `snap7.common._find_in_package`：
+# darwin → libsnap7.dylib、win32 → snap7.dll、其余 → libsnap7.so）。
+# 我们自己的候选路径必须用同一套名字，否则「文件明明在、就是不认」。
+_SNAP7_LIB_NAME: str = (
+    "libsnap7.dylib" if sys.platform == "darwin"
+    else "snap7.dll" if sys.platform == "win32"
+    else "libsnap7.so"
+)
+# 打包后 dll 可能落在这几处。**第一项必须是 `snap7/lib/`**：
+# python-snap7 的 `_find_in_package()` 写死 `Path(包目录)/"lib"/<lib名>`，
+# 而 `error_text()`（把错误码翻成人话）也要走 `load_library` —— 位置不对时
+# **任何一次读失败**都会变成「can't find snap7 shared library, 你可能在从源码安装」,
+# 把真实的 "CPU : Item not available" 完全盖掉，现场会照着去重装包。
+_DLL_RELATIVE_CANDIDATES: tuple[tuple[str, ...], ...] = (
+    ("snap7", "lib"),        # spec 的 binaries 目标目录（python-snap7 自己认的位置）
+    ("snap7",),              # 老布局 / 手工放置
+    ("_internal", "snap7"),  # 1.x onedir 的旧布局
+)
 
 
-def ensure_snap7_loaded() -> None:
-    """确保 python-snap7 可用，并在 PyInstaller 环境下显式加载动态库。
+def _dll_candidates() -> tuple[Path, ...]:
+    """按优先级列出 dll 候选路径（frozen 时由 `resource_dir()` 起算）。
+
+    末项是 **exe 同级** 的 `snap7/`：现场经常把自编译的 dll 直接丢在 exe 旁边，
+    那种放置不该要求重打包。
+    """
+    res = resource_dir()
+    found: list[Path] = [
+        res.joinpath(*parts, _SNAP7_LIB_NAME) for parts in _DLL_RELATIVE_CANDIDATES
+    ]
+    found.append(res.parent / "snap7" / _SNAP7_LIB_NAME)
+    return tuple(found)
+
+
+def ensure_snap7_loaded() -> str | None:
+    """确保 python-snap7 可用；frozen 时返回要喂给 `Client(lib_location=)` 的 dll 路径。
+
+    返回值的用途是**唯一**的：`snap7.common.load_library()` 是纯函数
+    （`return cdll.LoadLibrary(path)`），**不设置任何模块级全局状态**。
+    所以「拿到路径 → 调它 → 丢掉返回值」等于什么都没做——源码环境因为
+    `_find_in_package()` 恰好命中了 site-packages 里的那份而看不出问题，
+    只有打包后才暴露为「任何读失败都谎报找不到 dll」。
+    真正生效的做法是把路径交给 `Client(lib_location=...)`。
 
     不可用时抛出的 `S7Error` 必须带上**真实的 ImportError 原文**：只有
     「ModuleNotFoundError: No module named 'snap7'」才能证明是没装包；
     而「ImportError: cannot import name 'SendTimeout'」说明包装了、是我们自己的导入链坏了。
     两种情况都回「未安装请 pip install」时，后者会被引向一条永远修不好的路。
     """
-    global _DLL_LOADED
+    global _DLL_LOADED, _DLL_PATH
     if snap7 is None:
         detail: str = (
             f"；实际导入错误：{_SNAP7_IMPORT_ERROR}"
@@ -110,14 +156,26 @@ def ensure_snap7_loaded() -> None:
             f"pip install python-snap7==1.4.1{detail}"
         )
     if _DLL_LOADED:
-        return
+        return _DLL_PATH
     if is_frozen():
-        res = resource_dir()
-        for dll_path in (res / "snap7" / "snap7.dll", res / "_internal" / "snap7" / "snap7.dll"):
-            if dll_path.exists():
-                snap7.common.load_library(str(dll_path))
+        candidates: tuple[Path, ...] = _dll_candidates()
+        for dll_path in candidates:
+            if dll_path.is_file():
+                _DLL_PATH = str(dll_path)
                 break
+        # 找不到也**不抛**：dll 缺失时让 python-snap7 自己去报它那句原文，
+        # 我们只在 EMS_DEBUG_DLL=1 时把候选清单打出来——现场排查时这句话
+        # 一次就能区分「dll 没打进包」与「打进去了但路径不对」。
+        if os.environ.get("EMS_DEBUG_DLL"):
+            print(
+                f"[s7-debug] frozen={is_frozen()} resource_dir={resource_dir()} "
+                f"candidates={[(str(c), c.is_file()) for c in candidates]} "
+                f"picked={_DLL_PATH}",
+                file=sys.stderr,
+                flush=True,
+            )
     _DLL_LOADED = True
+    return _DLL_PATH
 
 
 @dataclass(frozen=True)
@@ -241,6 +299,8 @@ def format_s7_address(point: dict[str, Any]) -> str:
 
 def _resolve_area(area_code: str) -> Any:
     ensure_snap7_loaded()
+    if Areas is None:  # 装了个残缺的 python-snap7 才会到这
+        raise S7Error("python-snap7 缺少 Areas 枚举，无法解析 S7 存储区")
     mapping = {
         "DB": Areas.DB,
         "MK": Areas.MK,
@@ -274,13 +334,20 @@ class SiemensS7Client:
         self.timeout_ms = int(timeout_ms or DEFAULT_TIMEOUT_MS)
 
     def _open_client(self) -> Any:
-        ensure_snap7_loaded()
-        client = snap7.client.Client()
+        dll_path: str | None = ensure_snap7_loaded()
+        # 把 dll 路径**显式**交给 Client：python-snap7 默认走 `_find_in_package()`，
+        # 那只认 `<snap7包>/lib/<lib名>`，打包后不命中。
+        client = (
+            snap7.client.Client(lib_location=dll_path) if dll_path
+            else snap7.client.Client()
+        )
         try:
             # SendTimeout / RecvTimeout 是 snap7.types 里的模块级 int 常量（4 / 5），
             # set_param 要的就是这个 number，不是枚举成员。
-            client.set_param(SendTimeout, self.timeout_ms)
-            client.set_param(RecvTimeout, self.timeout_ms)
+            if SendTimeout is not None:
+                client.set_param(SendTimeout, self.timeout_ms)
+            if RecvTimeout is not None:
+                client.set_param(RecvTimeout, self.timeout_ms)
             client.connect(self.host, self.rack, self.slot, self.port)
             return client
         except Exception as exc:
