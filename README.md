@@ -56,11 +56,29 @@ QECS 2.0 的取舍：
 
 ## 截图
 
+### QECS 工作台（`/qecs.html`）
+
+QECS 2.0 的新增能力集中在这三块：**S7 远程控制**（二次确认 + 延迟回读闭环）、
+**生产批次与单品能耗核算**、**全厂告警状态**。它是一个独立页面，不改主看板的 6 页签 DOM。
+
+![QECS 设备远程控制](docs/screenshots/qecs-control.png)
+
+![QECS 批次质量与单品能耗](docs/screenshots/qecs-qms.png)
+
+![QECS 全厂告警状态](docs/screenshots/qecs-alert.png)
+
+> 上面三张是 `simulate` 演示模式的真实数据（`DEMO-B2026-01` 批次、98.12% 良率、
+> 14.594 kWh / 0.0465 kWh 每件），不是手填的示意值。
+
+### 能源主看板（`/`）
+
 ![看板（浅色）](docs/screenshots/dashboard-light.png)
 
 | 暗色模式 | 移动端 |
 |---|---|
 | ![暗色](docs/screenshots/dashboard-dark.png) | ![移动端](docs/screenshots/dashboard-mobile.png) |
+
+> 浅色/暗色由 `prefers-color-scheme` 自动切换，没有手动开关；移动端断点 560px。
 
 ## 功能
 
