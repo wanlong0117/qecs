@@ -2,7 +2,67 @@
 
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0/lang/zh-CN/)。
 
-## [0.2.0] - 未发布（批次 1~5 已完成）
+## [2.0.0-qecs] - 未发布
+
+**QECS 2.0 = energy-ems v0.2.0 + 西门子 S7 + 受控写入 + 批次质量追溯。**
+前 17 张表的语义一字未改，既有现场升级后行为不变；schema 从 v11 顺延到 **v14**。
+
+### 新增
+
+- **西门子 S7 采集**：`siemens_s7.py` + `collector_s7_bridge.py`。
+  支持 S7-1200/1500/300/400，区域 `DB/M/I/Q`，类型 `bool/f32/u32/s32/u16/s16/u64`，
+  按字节块合并读取（相邻点位一次请求）。不引入 `pymodbus` 那一套依赖。
+- **受控写入**：`POST /api/control/write` + `control_command_log` 审计表。
+  四道闸（设备启用 → 设备可控 → 点位可写 → 数值有限且在闭区间内）、
+  设备级 `asyncio.Lock`、**事前**落 PENDING 审计、延时回读确认、四态
+  `PENDING/SUCCESS/FAILED/TIMEOUT`。
+  **默认全禁**：`device.is_controllable` 与 `point.is_writable` 默认都是 0。
+- **生产批次质量追溯**：`qms_batch` 表 + `/api/qms/batches`。
+  按时间窗关联电表能耗，算出单件能耗与良率。
+- **QECS 工作台** `/qecs.html`：独立页面，不动主看板的 6 页签 DOM。
+- **迁移 v12~v14**：v12 给 device/point 加 S7 与可写控制列并**重建 point 换掉 UNIQUE**
+  （旧的四列唯一会把同字节的 8 个 bool 点位判成重复）；v13 审计表；v14 批次表。
+
+### 安全模型的五条约束（都有断言守着）
+
+1. 默认全禁，写能力必须逐台设备、逐个点位显式开启。
+2. 四道闸；`NaN`/`Inf` 单独拦——`NaN < min` 与 `NaN > max` **都是 False**，
+   只写区间判断会让它一路通过。
+3. 审计先于执行：写 PLC 不可撤销，程序崩在中间也不会回来。
+4. 只读 Token 写不了：带 Bearer 的非 GET 一律 **405**，由中间件在路由匹配前拦截。
+5. `TIMEOUT` 与 `FAILED` 分开：超时可能其实写成功了（回读晚到），处置完全不同。
+
+### 相对 energy-ems 的兼容性
+
+- 前 17 张表语义不变，v0.2.0 的 603 条测试**一条没少**（名字改了两条，见测试文件）。
+- 新库 `init_db()` 一次到 v14；旧库（任意 v≤11）自动补齐 v12~v14。
+- `snap7` 未安装时**只有 S7 功能不可用**，其余一切正常（`S7Error` 带 pip 命令提示）。
+
+### CI 验证记录
+
+| 项 | 结果 |
+|---|---|
+| 测试（macOS / Ubuntu / Windows × py3.11/3.12/3.13） | **全绿 630 passed** |
+| ruff 静态检查 | All checks passed |
+| Windows 打包（PyInstaller onedir） | **成功**，产物 `qecs-<tag>-win11-x64.zip` |
+| 打包后 Smoke test（真启 exe + 打 `/healthz`） | **通过** |
+| CodeQL | 私有仓库需 GHAS，公开后自动启用 |
+
+首轮 CI 暴露了两个**本机 macOS 永远测不出来**的问题，都已修（详见 commit `5ae943d`）：
+ruff F401；以及桩子探针的正则写死 `\n`，在 Windows 的 CRLF 检出下匹配失败。
+后者连带新增 `.gitattributes`（`* text=auto eol=lf`，`.bat` 单独 `eol=crlf`）。
+
+### 已知限制
+
+- **S7 只验证到 `simulate` 模式**：snap7.dll 是 Windows 专有，macOS 上装不上。
+  真实 PLC 通信需要在 Windows 上对真机跑一次。
+- **Windows 服务化脚本未在真机执行过**：所有 `.bat` 只有静态断言
+  （纯 ASCII、步骤顺序、错误码唯一、提权透传退出码）。发布前需走一遍
+  安装 → 升级 → 卸载，外加「装到 `C:\Program Files\` 后设 `EMS_DATA_DIR`」。
+
+---
+
+## [0.2.0] - energy-ems 基线（批次 1~5 已完成）
 
 **主题：从「能看」到「能托管」。批次 1 打地基——日志落盘、schema v11、只读 API Token、
 保留策略可配；批次 2 接上告警引擎与告警配置 API；批次 3 修掉跨单位求和的假总数；
