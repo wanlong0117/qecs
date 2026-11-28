@@ -2,17 +2,75 @@
 
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0/lang/zh-CN/)。
 
-## [2.0.0] - 2026-11-28（预发布 / pre-release）
+## [2.0.0] - 2026-11-28（预发布 / pre-release，`rc2`）
 
-> ⚠️ **这是预发布版。** CI 三平台六版本全绿、Windows 打包与 Smoke test 通过，
-> 但下列两项**真机验证尚未完成**，因此不建议直接用于生产现场：
-> 1. **S7 实际通信**：只在 `simulate` 模式下验证过。`snap7.dll` 是 Windows 专有，
->    macOS/Ubuntu 的 CI 加载不了它，测试对 S7 全程用 monkeypatch 的假客户端。
-> 2. **服务化脚本**：`install-service.bat` / `upgrade-service.bat` 只有静态断言
->    （纯 ASCII、步骤顺序、错误码唯一、提权透传退出码），**一次都没在 Windows 上
->    真跑过**。CI 的 Smoke test 验的是 exe 能启动并响应 `/healthz`，不是能装成服务。
+> ⚠️ **这是预发布版。** 下列验证状态请先看清楚，再决定是否用于生产现场：
+> 1. **S7 实际通信**：源码层面已用真实 `python-snap7` 1.4.1 跑通「读 12.5 / 写 45.5 /
+>    回读 45.5」（仿真 server 作对端）。**但真 PLC 的机架槽位与 TIA PUT/GET 权限仍未验**。
+>    「打包后 dll 能否被加载」也是靠 Windows 真机验的，CI 只能守代码逻辑。
+> 2. **服务化脚本**：`install-service.bat` / `upgrade-service.bat` 仍然**只有静态断言**
+>    （纯 ASCII、步骤顺序、错误码唯一、提权透传退出码）。Windows 真机那次因为账户不在
+>    Administrators 组，提权做不了，**五项全部未执行**。
+>    → **这一项是当前唯一的发布阻塞判定点。**
 >
-> 完成这两项后会把本版本转为正式发布。详见文末「已知限制」。
+> 完成 P0-3 五项后打 `v2.0.0`（不带 `-rc`）即自动转正式版。详见文末「已知限制」。
+
+### rc2 修订（相对 rc1，全部由 Windows 真机测试暴露）
+
+rc1 在 Windows 上实测发现 **S7 功能完全不可用**，且报错误导。三处缺陷、两轮修复：
+
+1. **导入链写错，整包被判「未安装」**（`siemens_s7.py`）
+   原实现用「先试 `snap7.type` 再退回 `snap7.types`」的双层 try 取 `Areas, Parameter`，
+   而 python-snap7 1.4.1 **没有 `snap7.type`**、也**从来没有 `Parameter` 这个对象**
+   （超时是模块级常量 `SendTimeout=4` / `RecvTimeout=5`）。内层 `ImportError` 被外层
+   `except ImportError` 吞掉 → `snap7` 被置 `None` → 报「未安装 python-snap7」，
+   **而包其实装了**。更糟的是 `Areas=None` 会让 `@dataclass` 在**模块导入阶段**就抛
+   `AttributeError`，S7 驱动根本加载不了。
+   → 改为外层只包 `import snap7`，子模块/常量各自独立降级；抛出时带上**真实 ImportError 原文**。
+
+2. **dll 放错子目录，导致所有读失败都谎报「缺 dll」**（`energy-ems.spec` + `siemens_s7.py`）
+   python-snap7 的 `_find_in_package()` 写死 `Path(包目录)/"lib"/<lib名>`，我们打进了
+   `_internal/snap7/snap7.dll`（少一层 `lib`）。而这个查找**不只用于连接**——
+   `error_text()` 把错误码翻成人话时也要走 `load_library`。于是任何一次读失败都变成
+   `can't find snap7 shared library... you may be installing python-snap7 from source`，
+   把真实的 `CPU : Item not available` 完全盖掉，现场会照着去重装包。
+   → spec 目标目录改 `snap7/lib`；`ensure_snap7_loaded()` 改为**返回** dll 路径
+   （原来调 `load_library()` 后丢掉返回值，而它是纯函数、不设全局状态，等于什么都没做），
+   并由 `Client(lib_location=...)` 显式接收；候选文件名跟平台走
+   （`snap7.dll` / `libsnap7.dylib` / `libsnap7.so`）。
+
+3. **配置 API 静默失效：关不掉远程控制权限**（`schemas.py`）
+   `DeviceIn` / `PointIn` 缺 `is_controllable` / `is_writable` / S7 地址等字段，而
+   `_BaseIn` 是 `extra="ignore"`，`update()` 走 `model_dump()` → 未知键被静默丢弃 →
+   **接口返回 200 和「修改后」的对象，库里却没变**。这是安全模型上的实质缺口。
+   同时 `func_code` 硬限 3/4，S7 点位（`func_code=0`）连创建都做不到。
+   → 补齐字段与校验；`func_code` 增加 0；`validate_point` 按设备协议分流
+   （S7：`func_code=0`、`reg_count` 按**字节**、`area_code=DB` 时 `db_number>=1`）；
+   `is_writable=1` 强制要求 `write_min_val` / `write_max_val` 都非空。
+
+4. **同一 DBB 上多个 bool 被误判区间重叠**（`schemas.py`）
+   旧 `check_overlap` 按 `[reg_offset, reg_offset+reg_count)` 判重，而同一字节的 8 个 bool
+   区间完全相同。→ 加 `db_number` 分桶（DB1.DBB0 与 DB2.DBB0 是两个地址）+ 放行
+   「同字节、同为 bool、位号不同」；位号相同仍拒绝（与 DB 的 UNIQUE 同义）。
+   Modbus 侧另加约束：`db_number` / `bit_offset` 必须留默认 0，否则会落进无人查询的桶。
+
+**测试从 633 → 672**。新增的守门用例里有三条值得单说：
+- `tests/test_packaging_spec.py`：断言 spec 的 dll 目标目录是 `snap7/lib`。
+  **纯字符串断言**，听起来弱，但它不依赖平台——能在 macOS 的 CI 上守住这个
+  只有 Windows 才暴露的缺陷。
+- `tests/test_s7_real_import.py`：真实 `import snap7` + 实例化 `Client()` + `set_param`。
+  原来 633 条对 S7 **全是 monkeypatch 假客户端**，这正是「CI 全绿而 S7 根本不能用」的原因。
+- 同一 DBB 连建 3 个 bool 必须全成功。
+
+**教训（写进文档是为了下次不重犯）**：
+- 「新增了一条守卫」与「守卫在缺陷出现时会说话」是两件事。第一版守卫的 skip 判据写成
+  「我们自己的 `snap7` 变量非空」，于是把导入链改坏之后，守卫**在它要防的那个 bug 出现时
+  恰好全部 skip**，报告反而全绿。改成独立探针后才红。
+- 「测试全绿」不等于「实现正确」：rc2 修正 `reg_count` 字节口径后，上一轮那 16 条
+  API 测试里有 4 条红了——它们的 payload 全建在错误口径上。**测试跟着实现走，实现错了就一起错。**
+- 清单里 5 处「照 schema / 照印象推断」的错（`snap7.dll` 少了 `lib/`、`EMS_DATA_DIR`
+  其实被注释掉、演示设备 `is_controllable` 实际是 1 而非 0…），全部是只读了想看到的那一行、
+  没核对上下文。
 
 **QECS 2.0 = energy-ems v0.2.0 + 西门子 S7 + 受控写入 + 批次质量追溯。**
 前 17 张表的语义一字未改，既有现场升级后行为不变；schema 从 v11 顺延到 **v14**。
