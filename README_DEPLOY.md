@@ -347,7 +347,7 @@ shasum -a 256 -c energy-ems-v0.1.10-win11-x64.zip.sha256
 
 | 方案 | 需要什么 | 崩溃自动拉起 | 适用 |
 |---|---|---|---|
-| **A. WinSW 服务**（推荐） | 一个 `WinSW.exe`（约 1MB，需联网下载一次） | ✅ 15s→30s→60s 三级重启 | 7×24 无人值守，绝大多数现场 |
+| **A. WinSW 服务**（推荐） | 一个 `WinSW.exe`（约 18MB，**已随包分发**，不需要联网） | ✅ 15s→30s→60s 三级重启 | 7×24 无人值守，绝大多数现场 |
 | **B. 计划任务** | 不需要任何额外文件，纯系统自带 | ❌ 只有开机自启 | 现场完全断网、无法带入 WinSW |
 
 两套都会把 `config.json`、`energy.db`、`logs/` 留在 **exe 同级目录**（程序用
@@ -359,11 +359,24 @@ shasum -a 256 -c energy-ems-v0.1.10-win11-x64.zip.sha256
    **不需要现场联网下载**——这是 0.2.0 的改动：断网现场过去只能降级到方案 B，
    失去崩溃拉起。若包里没有这个文件，说明包不完整，**重新解压 zip**，
    不要去现场下载（版本与哈希都对不上）。
-2. 把 `scripts/windows/` 下的 `energy-ems-service.xml`、`install-service.bat`、
-   `uninstall-service.bat` 与 `WinSW.exe` **一起复制到 `energy_ems.exe` 同级目录**。
+2. **把 `scripts/windows/` 下的全部 6 个文件一起复制到 `energy_ems.exe` 同级目录**
+   （`WinSW.exe`、`energy-ems-service.xml`、`install-service.bat`、`uninstall-service.bat`、
+   `upgrade-service.bat`、两个 `autostart-task.bat`）。
+
+   > ⚠️ **别只复制 4 个**。这些脚本都以「自己所在目录」为工作目录
+   > （第一步就是 `cd /d "%~dp0"`，然后检查本目录有没有 `energy_ems.exe`）。
+   > 留在 `scripts\windows\` 里直接运行会报 `E01`；
+   > **漏掉 `upgrade-service.bat` 则会让升级报 `E02 not a service install`**——
+   > 因为它同样检查本目录有没有 `energy-ems-service.exe`。
+   > 一次性复制全部 6 个，比事后排查这两个错误码省事得多。
 3. **双击** `install-service.bat` 即可（脚本会自己请求 UAC 提权，不必再右键）。
    静默安装（升级脚本、批量部署用）：`install-service.bat /quiet`，退出码即错误码。
    脚本依次完成：注册服务 → 启动 → 等 6 秒后打 `/healthz`，返回 200 才报 `[OK]`。
+
+   > **`/quiet` 不等待那 6 秒**（设计如此：调用方自己探活）。机器较慢时，
+   > 探活可能赶在服务起来之前，于是报 `[E06] /healthz did not return 200` 并返回 1，
+   > 而服务其实是好的。判据是 `sc query energy-ems` 是否为 `RUNNING`；
+   > 无人值守脚本调用时请自行重试探活，不要只看退出码。
 4. 收尾确认：
    - `services.msc` 里看到 **Energy EMS**，启动类型「自动（延迟启动）」；
    - 浏览器打开 `http://127.0.0.1:8000/`；
@@ -374,13 +387,22 @@ shasum -a 256 -c energy-ems-v0.1.10-win11-x64.zip.sha256
 
 #### 升级已有安装
 
-在解压出来的**新版本**目录里运行（脚本会自己提权）：
+**在「旧安装目录」里运行**（也就是当初装服务的那个目录，里面有
+`energy-ems-service.exe`），用 `/src:` 指向新版本解压出来的目录：
 
 ```bat
-upgrade-service.bat                 :: 交互式，逐条打印进度
-upgrade-service.bat /quiet          :: 静默；退出码即错误码
-upgrade-service.bat /src:D:\new     :: 从指定目录取新文件
+cd /d D:\旧安装目录
+upgrade-service.bat /src:D:\新版本目录      :: 交互式，逐条打印进度
+upgrade-service.bat /quiet /src:D:\新版本目录 :: 静默；退出码即错误码
+upgrade-service.bat                         :: 不给 /src: 时用本目录的文件（原地重装）
 ```
+
+> ⚠️ **不要在「新版本目录」里直接运行它。** 脚本检查的是**自己所在目录**
+> 有没有 `energy-ems-service.exe`（那文件由 `install-service.bat` 在安装时创建），
+> 全新解压的目录里没有 → 直接报 `E02 not a service install`。
+> 这与直觉相反，但 `/src:` 已经负责把新文件指过来，脚本本身仍应待在旧目录。
+>
+> `/src:` 的路径**加不加引号都可以**（含空格的路径请加引号，脚本会剥掉）。
 
 它按固定顺序做五件事：**停服务 → 备份数据库 → 替换 exe 与 `_internal` → 启动 → 探活**。
 备份落在 `backup\upgrade-<时间戳>\`（含 `energy.db` 与 `config.json`），
@@ -390,17 +412,29 @@ upgrade-service.bat /src:D:\new     :: 从指定目录取新文件
 > 先替换文件再停服务，最常见的表现是「复制到一半失败，服务还活着但文件已是半新的」。
 > 而备份放在替换之前——**跳过备份的那一次，恰好就是会出问题的那一次**。
 
-#### 数据目录与权限（装到 `C:\Program Files\` 时必读）
+#### 数据目录与权限（什么情况下才需要改 `EMS_DATA_DIR`）
 
-服务默认把 `energy.db` / `config.json` 写在 exe 同级目录。装在
-`C:\Program Files\` 这类受保护位置时，**程序目录对服务账号不可写**：
-库建不出来，服务起不来，而现场只看到一句 `unable to open database file`。
+服务默认把 `energy.db` / `config.json` 写在 exe 同级目录。
 
-此时在 `energy-ems-service.xml` 的 `<env>` 区取消这一行的注释，然后重启服务：
+> **实测结论（Windows 11 真机，2026-11-29）**：默认服务账号是 `LocalSystem`，
+> 它对 `C:\Program Files\` **有 Full Control**，所以装到那里**能正常启动**，
+> 数据就落在程序目录里。网上常说的「装到 Program Files 就写不了库」
+> 在这个服务账号下**不成立**——不要据此预判安装会失败。
+>
+> 只有在**换了受限服务账号**（如 `NT AUTHORITY\NetworkService`）、
+> 或装到了真正的只读介质上时，才会遇到不可写。
+
+真遇到时（现象：服务起不来，`logs\ems-*.log` 里是 `unable to open database file`），
+在 `energy-ems-service.xml` 里设 `EMS_DATA_DIR` 把数据挪到可写目录：
 
 ```xml
 <env name="EMS_DATA_DIR" value="%ProgramData%\EnergyEMS"/>
 ```
+
+> ⚠️ **不要直接删掉那行 `<env>` 前后的 `<!--` `-->`**。那一行是嵌在一段中文
+> 说明文字中间的注释块里的，整块取消注释会让说明文字变成非法 XML，服务直接起不来。
+> 正确做法：**把这一行单独复制出来，放到注释块外面**（例如 `<logpath>` 之前），
+> 保存后用 `[xml](Get-Content energy-ems-service.xml)` 确认能解析。
 
 启动时如果数据目录不可写，`logs\ems-*.log` 里会有一条明确提示（含上面这个变量名）。
 

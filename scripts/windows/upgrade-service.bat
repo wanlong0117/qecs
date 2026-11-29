@@ -58,6 +58,17 @@ if /i "%ARG:~0,5%"=="/src:" set "SRC=%ARG:~5%"
 shift
 goto :parse_args
 :args_done
+rem Strip quotes that survived argument parsing. Wrapping a path in quotes is
+rem instinct for anyone who has hit a space in a directory name, but `%~1` only
+rem removes quotes when the WHOLE argument is quoted. With `/src:"D:\new"` the
+rem quotes sit inside the concatenation and are kept verbatim in SRC, so the
+rem later `if not exist "%SRC%energy_ems.exe"` expands to
+rem     if not exist ""D:\new"\energy_ems.exe"
+rem which is not a clean E01 - it is a raw cmd syntax error that aborts the
+rem whole batch script on the spot (any caller's remaining steps die with it).
+rem Windows file names cannot contain a double quote, so removing them all is
+rem safe and covers /src:"C:\Program Files\..." (spaces) in one line.
+if defined SRC set "SRC=%SRC:"=%"
 if "%SRC%"=="" set "SRC=%HERE%"
 if not "%SRC:~-1%"=="\" set "SRC=%SRC%\"
 
@@ -87,14 +98,42 @@ rem which is only the name of the WinSW copy. Querying the wrong name would
 rem make sc fail, which this block would read as "it stopped" - and then we
 rem would copy files over a running service.
 "%HERE%energy-ems-service.exe" stop >nul 2>&1
-timeout /t 3 /nobreak >nul
-set "STATE="
-for /f "tokens=3" %%s in ('sc query energy-ems ^| findstr /i "STATE"') do set "STATE=%%s"
-if /i "%STATE%"=="STOPPED" goto :stopped
+
+rem sc reports the state as a NUMERIC code followed by an English name:
+rem     STATE              : 1  STOPPED
+rem Split on whitespace that is token1=STATE token2=: token3=1 token4=STOPPED.
+rem The first version of this script compared tokens=3 against the WORD STOPPED,
+rem so it could never match on any machine: it read the number "1" and then
+rem reported `[E31] Could not confirm the service stopped (state: 1)` after a
+rem perfectly successful stop. The "(state: 1)" was the tell - sc ran fine, the
+rem comparison target was simply the wrong token. Now compare the code
+rem (1 = STOPPED) and keep the English name as a locale fallback.
+rem
+rem Wait in a loop instead of a single `timeout /t 3`: a service still in
+rem STOP_PENDING (3) three seconds after `stop` is normal on a busy machine,
+rem and copying files at that moment surfaces later as E33 (exe locked).
+set "STOP_WAIT=0"
+:wait_stopped
+set "STATECODE="
+set "STATENAME="
+for /f "tokens=3,4" %%s in ('sc query energy-ems 2^>nul ^| findstr /i "STATE"') do (
+  set "STATECODE=%%s"
+  set "STATENAME=%%t"
+)
+if "%STATECODE%"=="1" goto :stopped
+if /i "%STATENAME%"=="STOPPED" goto :stopped
 rem 1060 = service does not exist: a fresh folder being upgraded in place.
+set "NOEXIST="
 for /f "tokens=*" %%e in ('sc query energy-ems 2^>^&1 ^| findstr /i "1060"') do set "NOEXIST=1"
 if defined NOEXIST goto :stopped
-goto :stop_failed
+set /a STOP_WAIT+=1
+if %STOP_WAIT% GEQ 10 goto :stop_failed
+rem Keep parentheses out of this echo: it sits inside a goto loop, and an
+rem unescaped `(` there is the same class of bug that made
+rem install-autostart-task.bat exit 255. `=` carries the same meaning.
+if not defined QUIET echo    waiting for the service to stop, state code=%STATECODE% ...
+timeout /t 2 /nobreak >nul
+goto :wait_stopped
 
 :stopped
 if not defined QUIET echo [1/5] service stopped.
@@ -176,10 +215,22 @@ echo       Run install-service.bat first, or use the plain (non-service) package
 goto :fail
 
 :stop_failed
-echo [E31] Could not confirm the service stopped (state: %STATE%).
+echo [E31] Could not confirm the service stopped (state code: %STATECODE%).
 echo       Check: sc query energy-ems
 echo       Do NOT copy files while it is running - the .exe is locked and the
-echo       database may be mid-write. Nothing was changed by this script.
+echo       database may be mid-write.
+rem The service was stopped BY THIS SCRIPT a few lines up, so the previous
+rem wording here claimed nothing had changed - which was simply false: every
+rem failed upgrade was leaving the site down. No file has been touched at this
+rem point, so the correct end state is the old version running again.
+echo [E31] no files were changed. Restarting the service so the site stays up ...
+"%HERE%energy-ems-service.exe" start >nul 2>&1
+if errorlevel 1 (
+  echo [E31] WARNING: restart failed. Start it manually:
+  echo         "%HERE%energy-ems-service.exe" start
+) else (
+  echo [E31] service restarted. Investigate why stop was not confirmed.
+)
 goto :fail
 
 :backup_failed

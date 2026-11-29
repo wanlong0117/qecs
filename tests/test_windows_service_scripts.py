@@ -624,3 +624,129 @@ def test_deploy_doc_explains_the_orphan_process_state():
         "而孤儿占着 exe 导致 copy 失败——三个现象看着无关，根因同一个"
     )
     assert "copy" in section, "要把因果链写出来（覆盖被锁的 exe），只给结论现场仍会怀疑磁盘权限"
+
+
+def _label_block(text: str, start: str, end: str) -> str:
+    """取 `start` 标签到 `end` 标签之间的正文。
+
+    必须用**行首**标签定位。正文里 `goto :stop_failed` 这类跳转语句比
+    `:stop_failed` 标签本身出现得更早，用 `text.split(":stop_failed")` 会切在
+    跳转语句上，取到的块根本不含被断言的代码 —— 断言看起来通过，实际什么
+    也没查住。这个脚本用的是 CRLF 行尾，所以 `$` 前要先吃掉 `\r`。
+    """
+    s = re.search(rf"^{re.escape(start)}\s*$", text, re.M)
+    e = re.search(rf"^{re.escape(end)}\s*$", text, re.M)
+    assert s is not None and e is not None, f"找不到标签 {start} / {end}"
+    return text[s.start():e.start()]
+
+
+def test_upgrade_compares_sc_state_code_not_the_word():
+    r"""判停必须比 `sc query` 的**数字状态码**，不能比第 3 个 token。
+
+    真机验收（Windows 11）暴露的 P0：`sc query` 的状态行是
+
+        STATE              : 1  STOPPED
+
+    按空白切分是 token1=STATE token2=: token3=1 token4=STOPPED。
+    旧写法 `tokens=3` 取到的是数字 `1`，永远不可能等于字符串 `STOPPED`，
+    于是**每一次升级都在 stop 成功之后报 E31**：
+
+        [E31] Could not confirm the service stopped (state: 1).
+
+    `(state: 1)` 就是铁证 —— sc 正常执行、输出正常，只是比较对象取错了位置。
+    这不是某台机器的偶发问题，任何机器 100% 复现，而升级链本身是健康的：
+    按本断言守住的修法打补丁后，真机连跑两次、五步全过、退出码 0。
+
+    为什么断言这么写：只断言「有 STOPPED 字样」毫无意义 —— 旧代码里就有。
+    必须断言**同时**存在数字码比较，且不再有 `tokens=3` 单独取值比单词。
+    """
+    text = _bat("upgrade-service.bat")
+    body = _label_block(text, ":wait_stopped", ":stopped")
+    assert 'if "%STATECODE%"=="1" goto :stopped' in body, (
+        "必须比较数字状态码 1=STOPPED；只比单词 STOPPED 会让每次升级都报 E31"
+    )
+    assert re.search(r"tokens=3,4", body), (
+        "必须同时取第 3、4 个 token（拿到 1 和 STOPPED），只取 tokens=3 得到的是数字"
+    )
+    assert not re.search(r"tokens=3(?!,)\s*%%\w+", body), (
+        "旧写法 `tokens=3` 取到的是状态码而不是状态名，必须改掉"
+    )
+    assert re.search(r'/i\s+"%STATENAME%"=="STOPPED"', body), (
+        "保留英文名兜底：万一 sc 输出格式变化，名字比较仍能命中"
+    )
+
+
+def test_upgrade_waits_for_stop_in_a_loop():
+    """判停不能只等一次固定的 3 秒。
+
+    服务 `stop` 之后可能停在 STOP_PENDING(3)，忙机器上 3 秒不够。
+    那一刻去 copy 会撞上被锁的 exe，现场表现为后面的 E33。
+    重试上限必须有限，否则服务卡死时脚本永不返回。
+    """
+    text = _bat("upgrade-service.bat")
+    body = _label_block(text, ":wait_stopped", ":stopped")
+    assert re.search(r"set /a STOP_WAIT\+=1", body), "必须有重试计数器"
+    limit_match = re.search(r"if %STOP_WAIT% GEQ (\d+) goto :stop_failed", body)
+    assert limit_match is not None, (
+        "重试必须有上限，否则服务卡在 STOP_PENDING 时脚本永不返回"
+    )
+    limit = int(limit_match.group(1))
+    assert 3 <= limit <= 30, f"重试上限 {limit} 次（每次 2 秒）不合理"
+    # 循环里 echo 带未转义括号会重演 255 那个坑
+    for line in body.splitlines():
+        if line.strip().lower().startswith("echo") and "(" in line:
+            raise AssertionError(f"循环里的 echo 不能带裸括号：{line.strip()}")
+
+
+def test_upgrade_restarts_service_when_stop_cannot_be_confirmed():
+    """E31 必须把服务拉回来。
+
+    服务是被本脚本停掉的。旧分支声称什么都没变 —— 文件确实没动，但服务
+    已经停了，**一次失败的升级就是一次停机**，而那句话让现场以为什么都
+    没发生，不会去检查服务状态。此时一个文件都没改，正确终态是旧版本继续跑。
+    """
+    text = _bat("upgrade-service.bat")
+    block = _label_block(text, ":stop_failed", ":backup_failed")
+    # 必须区分「真的执行 start」和「只在 echo 里提示 start」：
+    # 变体测试里把执行行删掉、只留提示语，原先的 `in block` 断言仍然通过。
+    executes_start = [
+        line
+        for line in block.splitlines()
+        if 'energy-ems-service.exe" start' in line
+        and not line.strip().lower().startswith(("echo", "rem", ":"))
+    ]
+    assert executes_start, (
+        "E31 分支必须真的执行 start，否则失败升级会把现场留在停机状态"
+        "（只在 echo 里提示不算）"
+    )
+    assert "WARNING" in block or "manually" in block, (
+        "重启失败时必须告诉现场怎么手动启动"
+    )
+    # 只看 echo 行：注释里复述旧文案是允许的（那是解释为什么改）
+    echoed = [
+        line for line in block.splitlines() if line.strip().lower().startswith("echo")
+    ]
+    assert not any("Nothing was changed by this script" in line for line in echoed), (
+        "不能在面向现场的提示里说「什么都没变」：服务已经被这个脚本停掉了"
+    )
+
+
+def test_upgrade_strips_quotes_from_src_argument():
+    r"""`/src:"D:\new"` 的引号必须在解析阶段剥掉。
+
+    给含空格的路径加引号是运维的本能。`%~1` 只在**整个参数**被引号包住时
+    才剥引号，而 `/src:"..."` 的引号是拼接在里面的，会原样留在 SRC 里，
+    后面 `if not exist "%SRC%energy_ems.exe"` 就展开成
+    `if not exist ""D:
+ew"\energy_ems.exe"` —— 不是干净的 E01，
+    而是一句原始 cmd 语法错误，**整条批处理当场终止**（调用方后续步骤全死）。
+    """
+    text = _bat("upgrade-service.bat")
+    args_block = text.split(":args_done", 1)[1].split("rem --- UAC", 1)[0]
+    assert re.search(r'set "SRC=%SRC:"=%"', args_block), (
+        "必须在 args_done 后剥掉引号，否则带引号的 /src: 会引发 raw cmd 语法错误"
+    )
+    # 去引号必须在补尾反斜杠之前：先补 `\` 再去引号会留下 `"\` 这种残片
+    strip_at = args_block.index('set "SRC=%SRC:"=%"')
+    slash_at = args_block.index('if not "%SRC:~-1%"=="\\"')
+    assert strip_at < slash_at, "去引号必须在补尾反斜杠之前"
