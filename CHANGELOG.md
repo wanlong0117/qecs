@@ -2,6 +2,68 @@
 
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0/lang/zh-CN/)。
 
+## [2.0.0] - 2026-11-30（预发布 / pre-release，`rc6`）
+
+> ⚠️ **这是预发布版**（`rc6`），不是正式发版。
+>
+> 本版相对 rc5 **只动前端：一次文件拆分 + 六项 UI 修补**。
+> 后端、S7 通信、写入四道闸、迁移、删除链路**零改动**（`git diff` 核对过），
+> rc5 的已验证项一律不必重跑。
+
+### 一、看板拆分：单文件 2730 行 → 三件
+
+1. **`dashboard/index.html` 拆成 `index.html` + `app.js` + `app.css`**（`fab7812`）
+   - 2730 行 / 159KB → 365 行外壳 + 1885 行脚本 + 482 行样式。
+   - **起因是可维护性，不是审美**：任何前端改动都要整读整写这个文件，超出单次会话的
+     上下文预算后请求体过大，服务端直接断流（`stream reading error: unexpected EOF`），
+     客户端重试 4 次全部失败。拆分后改样式只读 482 行、改某页签按 `grep -n` 定位。
+   - **行为零变化**：FOUC 防护依赖的同步执行时序不变（外部 `<script>` 默认阻塞，
+     未加 `defer`/`async`）。
+   - 连带适配 7 处正则耦合点——它们原本从 HTML 里正则抓脚本/样式，拆分后会静默失效
+     （拿到空串，断言在空串上通过，报错还指向"函数不存在"）：
+     `tests/js/dashboard_units.cjs::extractScript`（跟随 `<script src>`，拒绝外部 URL）、
+     `tests/jssource.py::script_text`（所有文本侧守卫的统一入口）、
+     `test_v020_mobile_guards`（`_stylesheet` 读 css、`_function_body` 读 js）、
+     `test_static_assets`（无外链语义改为「禁外部 URL、允许同目录相对」）、
+     `test_review_v019` / `test_low_priority_fixes` / `test_v0110`（改走 `script_text()`）。
+   - **打包必须同步**：`energy-ems.spec` 的 `datas` 与 `build-windows.yml` 的必需清单
+     各加 `app.js` / `app.css`。漏打的表现是**页面能打开但全白**——HTML 正常返回，
+     静态资源 404 只打在控制台，而发布包校验当时也查不出来。现在两处都有守护。
+
+### 二、UI 六项修补（B5）
+
+2. **`prefers-reduced-motion` 支持**（此前完全缺失）：系统开「减少动态效果」后
+   `animation` / `transition` 全停、按压位移取消、滚动改瞬时。是「不动」而非「变快」。
+3. **空状态教学化**：8 处纯文字「暂无数据/暂无控制记录」改为「标题 + 下一步做什么」。
+   例：「还没有控制记录 / 在上方填写设备 ID、点位 ID 和目标值并下发指令后，
+   每次操作的回读值与时间都会记录在这里」。中英双语 key 集合对齐。
+   依据是 Operate 判据——运维看空表时要知道**该去哪儿**，而不是知道「没有数据」。
+4. **清掉 toast 的 side-tab**（左侧 3px 粗色条）：这是检测器判定 AI 生成 UI 的典型特征。
+   改为整圈细边框 + 左侧 8px 状态圆点——成功/失败语义留在圆点色上，去掉粗色条。
+   全库 `border-left: 3px` 已清零（含删除阻塞清单）。
+5. **车间大屏防烧屏**：`@keyframes board-shift` 以 120 秒周期 `steps(1)` 平移 1px，
+   仅作用于 `html[data-board="1"] .app`，不影响 `#toast` 与 `<dialog>`，
+   且自动服从 `prefers-reduced-motion`。
+6. **表格长文本不撑破**：主表与工作台表均 `table-layout: fixed` +
+   `overflow-wrap: anywhere`。中文长表名/长设备名不再把表格撑出容器。
+7. **按钮四态与对比度**：`focus-visible` 2px 焦点环（不能只有颜色变化）、
+   `:disabled` 透明度 + `not-allowed`、6 组主配色对比度 ≥ 4.5:1。
+
+> 六项各配守卫测试，`759 → 765` 条。守卫写法刻意不计宽松：**先剥注释、
+> 再用花括号配平取块体、最后断言块内真有 `animation: none` 之类的实际声明**——
+> 避免「注释里提过一句就算通过」的假绿。
+
+### 验证
+
+- `pytest` **765 passed**，总覆盖率 **89.56%**（门槛 85%）；
+  `api_control.py` 92%、`control.py` 96%、`fk_graph.py` 90%。
+- `node --check dashboard/app.js` 通过；
+  `dashboard_units.cjs --units` 8 场景 / 8 探针输出与拆分前一致（KPI、混合单位文案、图表）。
+- 运行时实测 `/`、`/app.css`、`/app.js` 均 200，MIME 正确
+  （`text/html` / `text/css` / `text/javascript`），字节数与磁盘文件一致。
+- ⚠️ **待真机复核**：`prefers-reduced-motion` 与深色模式属视觉效果，自动化测试抓不到，
+  需浏览器目视确认；Windows 打包与真机升级需在 Windows 上复验（macOS 只能静态检查）。
+
 ## [2.0.0] - 2026-11-29（预发布 / pre-release，`rc5`）
 
 > ⚠️ **这是预发布版。** 各块的验证状态差别很大，请分开看：
