@@ -6,13 +6,14 @@ from __future__ import annotations
 
 import sqlite3
 import time
-from typing import Any, Callable, Coroutine
+from typing import Any, Callable, Coroutine, NamedTuple
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ValidationError
 
 import db
+import fk_graph
 from aggregation import load_retention, save_retention
 from auth import require_auth
 from collector import collector
@@ -56,14 +57,82 @@ MODEL_MAP: dict[str, type[BaseModel]] = {
     "tariff": TariffIn,
 }
 
-# 哪些资源会被 alert_rule 的外键引用（资源名 -> alert_rule 里对应的列）。
-# v0.2.0 批次 2 之后 `DELETE /api/config/device/{id}` 会因为这张表而失败，
-# 所以删除前必须先查一次、把规则名报给现场（见 ConfigService._check_alert_refs）。
-_ALERT_REF_COLUMNS: dict[str, str] = {
-    "device": "device_id",
-    "meter": "meter_id",
-    "point": "point_id",
+# 删除前的引用预检规则：被引用实体 -> 谁引用了它、在界面上该去哪清理。
+#
+# 历史：v0.2.0 只登记了 alert_rule 一张表（原 `_ALERT_REF_COLUMNS`），v13 加的
+# control_command_log、v14 加的 qms_batch、以及 node.parent_id 自引用都没跟上，
+# 结果是「用过一次远程控制的点位 / 开过一次批次的节点，界面上永久删不掉」，
+# 409 兜底文案还把人指向告警配置（评审报告 P0-1~3）。
+#
+# 每条规则自带「标签列」：不是每张表都有 name——control_command_log 用 target_addr，
+# qms_batch 用 batch_no，meter_point 没有可读列（只计数）。
+#
+# 状态码：只被告警规则挡住时沿用 400（v0.2.0 起的既有契约，已有用例锁定）；
+# 其它引用沿用「约束冲突」语义的 409。两种情况都带结构化 blockers（见 _run）。
+#
+# 不登记在这里的外键都在 CLEANUP_RULES 里随实体一起清理（meter 名下的 meter_point）。
+# 控制日志 / 生产批次**不**自动连带删除：它们是审计与对账依据，必须走各自的
+# 「归档后删除」接口（策略 A，见 archive.py）。
+class RefRule(NamedTuple):
+    table: str
+    column: str
+    label: str | None   # 用于列举的可读列；None = 只计数
+    hint: str           # 界面上的叫法
+    action: str         # 让人照着做的下一步；{id} 会替换成被删实体的 id
+    route: str          # 前端跳转（B5 前端用）；{id} 同上
+    status: int         # 400 / 409，见上方说明
+
+
+_REF_RULES: dict[str, tuple[RefRule, ...]] = {
+    "device": (
+        RefRule("alert_rule", "device_id", "name", "告警规则",
+                "请先到「告警配置」删除或改绑这些规则", "/config?tab=alert", 400),
+        RefRule("control_command_log", "device_id", "target_addr", "设备控制记录",
+                "请先归档清理（DELETE /api/control/logs?device_id={id}）",
+                "/control?device={id}&panel=log", 409),
+        RefRule("point", "device_id", "name", "该设备下的点位",
+                "请先删除这些点位", "/config?tab=point&device={id}", 409),
+    ),
+    "point": (
+        RefRule("alert_rule", "point_id", "name", "告警规则",
+                "请先到「告警配置」删除或改绑这些规则", "/config?tab=alert", 400),
+        RefRule("control_command_log", "point_id", "target_addr", "设备控制记录",
+                "请先归档清理（DELETE /api/control/logs?point_id={id}）",
+                "/control?point={id}&panel=log", 409),
+        RefRule("meter_point", "point_id", None, "表-点位关联",
+                "请先到「表-点位关联」解除", "/config?tab=meter_point&point={id}", 409),
+    ),
+    "meter": (
+        RefRule("alert_rule", "meter_id", "name", "告警规则",
+                "请先到「告警配置」删除或改绑这些规则", "/config?tab=alert", 400),
+        RefRule("qms_batch", "meter_id", "batch_no", "生产批次",
+                "请先结束并归档清理（DELETE /api/qms/batches?meter_id={id}）",
+                "/qms?meter={id}", 409),
+    ),
+    "node": (
+        RefRule("node", "parent_id", "name", "组织树子节点",
+                "请先删除或移走这些子节点", "/config?tab=node&parent={id}", 409),
+        RefRule("device", "node_id", "name", "挂在该节点下的设备",
+                "请先删除或改挂这些设备", "/config?tab=device&node={id}", 409),
+        RefRule("meter", "node_id", "name", "挂在该节点下的计量表",
+                "请先删除或改挂这些计量表", "/config?tab=meter&node={id}", 409),
+        RefRule("qms_batch", "node_id", "batch_no", "生产批次",
+                "请先结束并归档清理（DELETE /api/qms/batches?node_id={id}）",
+                "/qms?node={id}", 409),
+    ),
+    "energy_category": (
+        RefRule("meter", "category_id", "name", "使用该分类的计量表",
+                "请先把这些计量表改到其它能源分类", "/config?tab=meter", 409),
+    ),
 }
+
+# 列举名称时最多展示几条（其余以「等 N 条」概括）
+_REF_NAME_LIMIT: int = 5
+
+
+# ReferenceBlocked 定义在 fk_graph：purge() 也要抛它，而本模块已 import fk_graph，
+# 反向定义会循环。这里重新导出，保持 `api_config.ReferenceBlocked` 这个老引用点可用。
+ReferenceBlocked = fk_graph.ReferenceBlocked
 
 
 class ConfigService:
@@ -293,26 +362,97 @@ class ConfigService:
         return updated
 
     def _check_alert_refs(self, resource: str, item_id: int) -> None:
-        """删除前预检：被告警规则引用时给出**具体规则名**，而不是「请先解除关联」。
+        """删除前预检**全部**外部引用：以 `fk_graph` 自动推导为准，`_REF_RULES` 提供人话元数据。
 
-        为什么不能只靠外键报错：`alert_rule` 的 FK 让删除必然失败，但 `_conflict_text`
-        只能看到一句 `FOREIGN KEY constraint failed`，回给现场的是「该记录仍被其它数据
-        引用」——人会在 `meter_point` 里翻半天，永远找不到那条告警规则。
+        为什么由 `fk_graph` 驱动（B1-4 单一事实源）：
+        `_REF_RULES` 负责「界面怎么称呼这张表、取哪个标签列、跳哪个路由」；
+        「到底有哪些表引用了当前实体」由 `fk_graph.fk_referrers()` 从 SQLite
+        `PRAGMA foreign_key_list` 实时读取。若未来新增外键表而漏填 `_REF_RULES`，
+        这里仍会自动拦截并报出表名/列名/条数，不会退化成无提示死锁。
+
+        函数名沿用 v0.2.0（当时只查告警规则），避免改动调用点。
+        只被告警规则挡住时，文案与 v0.2.0 逐字一致（现场与用例都依赖这句话）。
         """
-        column: str | None = _ALERT_REF_COLUMNS.get(resource)
-        if column is None:
+        conn = db.get_conn()
+        cleanup_pairs: set[tuple[str, str]] = set(self.CLEANUP_RULES.get(resource, ()))
+        live_fks = fk_graph.fk_referrers(conn, resource, include_self=True)
+        active_pairs: set[tuple[str, str]] = {
+            (tbl, col)
+            for tbl, col, on_del in live_fks
+            if on_del not in ("CASCADE", "SET NULL") and (tbl, col) not in cleanup_pairs
+        }
+        registered: dict[tuple[str, str], RefRule] = {
+            (r.table, r.column): r for r in _REF_RULES.get(resource, ())
+        }
+        # 先按 _REF_RULES 声明顺序检查（保持提示顺序稳定），再追加 PRAGMA 发现但未登记元数据的新外键
+        rules_to_check: list[RefRule] = [
+            r for r in _REF_RULES.get(resource, ()) if (r.table, r.column) in active_pairs
+        ]
+        for tbl, col in sorted(active_pairs - set(registered)):
+            rules_to_check.append(RefRule(
+                tbl, col, None, f"关联数据（{tbl}.{col}）",
+                f"请先清理 {tbl} 表中 {col}={{id}} 的关联记录",
+                "/config", 409,
+            ))
+
+        blockers: list[dict[str, Any]] = []
+        key: int = int(item_id)
+        for rule in rules_to_check:
+            count_row = db.query_one(
+                f"SELECT COUNT(*) AS c FROM {rule.table} WHERE {rule.column}=?", (key,)
+            )
+            count: int = int(count_row["c"]) if count_row is not None else 0
+            if not count:
+                continue
+            names: list[str] = []
+            if rule.label is not None:
+                rows = db.query(
+                    f"SELECT {rule.label} AS label FROM {rule.table} "
+                    f"WHERE {rule.column}=? ORDER BY rowid LIMIT ?",
+                    (key, _REF_NAME_LIMIT),
+                )
+                names = [str(row["label"]) for row in rows]
+            blockers.append({
+                "table": rule.table,
+                "column": rule.column,
+                "hint": rule.hint,
+                "count": count,
+                "names": names,
+                "action": rule.action.format(id=key),
+                "route": rule.route.format(id=key),
+                "status": rule.status,
+            })
+        if not blockers:
             return
-        rows = db.query(
-            f"SELECT name FROM alert_rule WHERE {column}=? ORDER BY id", (int(item_id),)
-        )
-        if not rows:
-            return
-        names: list[str] = [str(row["name"]) for row in rows]
-        head: str = "、".join(f"「{name}」" for name in names[:5])
-        more: str = f" 等 {len(names)} 条" if len(names) > 5 else ""
-        raise ValueError(
-            f"该记录仍被告警规则引用：{head}{more}；请先到「告警配置」删除或改绑这些规则"
-        )
+        status: int = max(int(b["status"]) for b in blockers)
+        if len(blockers) == 1 and blockers[0]["table"] == "alert_rule":
+            only = blockers[0]
+            head: str = "、".join(f"「{name}」" for name in only["names"])
+            more: str = f" 等 {only['count']} 条" if only["count"] > len(only["names"]) else ""
+            raise ReferenceBlocked(
+                f"该记录仍被告警规则引用：{head}{more}；请先到「告警配置」删除或改绑这些规则",
+                blockers, status,
+            )
+        parts: list[str] = []
+        for item in blockers:
+            listed: str = "、".join(f"「{name}」" for name in item["names"])
+            more = f" 等 {item['count']} 条" if item["count"] > len(item["names"]) else ""
+            detail: str = f"{listed}{more}" if listed else f"{item['count']} 条"
+            parts.append(f"{item['hint']}：{detail}，{item['action']}")
+        raise ReferenceBlocked("该记录仍被引用，处理完才能删除 —— " + "；".join(parts), blockers, status)
+
+    @classmethod
+    def validate_cleanup_rules(cls, conn: sqlite3.Connection) -> None:
+        """校验 `CLEANUP_RULES` 的每一项都属于 `fk_graph.referrers()` 的真实子集。"""
+        for resource, rules in cls.CLEANUP_RULES.items():
+            valid: set[tuple[str, str]] = {
+                (tbl, col) for tbl, col, _ in fk_graph.referrers(conn, resource, include_self=True)
+            }
+            unknown = [f"{tbl}.{col}" for tbl, col in rules if (tbl, col) not in valid]
+            if unknown:
+                raise AssertionError(
+                    f"CLEANUP_RULES[{resource!r}] 含未知引用关系: {', '.join(unknown)}"
+                )
 
     def delete(self, resource: str, item_id: int) -> bool:
         """删除记录，并在同事务内清掉挂在它名下的历史数据。
@@ -465,14 +605,19 @@ def _conflict_text(exc: sqlite3.IntegrityError) -> tuple[str, str]:
     if "UNIQUE" in text:
         return "DUPLICATE_CONFLICT", "该关联已存在，请勿重复添加"
     if "FOREIGN KEY" in text:
-        # 「解除关联」这句话本身没错，但没说是哪张表的关联。v0.2.0 起最常见的引用方
-        # 是 alert_rule（删设备/表/点位会遇到），所以把这条提示写进兜底文案里，
-        # 让人第一时间想到去告警配置页看一眼。
+        # 正常删除路径已由 _check_alert_refs 预检并给出具体引用方；走到这里说明是
+        # 预检没覆盖到的竞态或新外键。旧文案「常见于告警规则、表-点位关联」会把人
+        # 指错方向（评审报告 P0-1），所以只说事实 + 去哪查原文。
         return (
             "FK_CONFLICT",
-            "该记录仍被其它数据引用（常见于告警规则、表-点位关联），请先解除关联后再操作",
+            "该记录仍被其它数据引用，请先处理引用它的数据后再操作（原始信息见事件日志 FK_CONFLICT）",
         )
     return "CONSTRAINT_CONFLICT", "数据约束冲突，请检查关联关系"
+
+
+def _blocked(exc: ReferenceBlocked) -> JSONResponse:
+    """删除被引用挡住：error 保持人话（老前端只读它），data 给结构化阻塞清单。"""
+    return fail(str(exc), exc.status, {"code": "FK_CONFLICT", "blockers": exc.blockers})
 
 
 def _run(action: Callable[[], Any]) -> Any:
@@ -486,6 +631,8 @@ def _run(action: Callable[[], Any]) -> Any:
         code, text = _conflict_text(exc)
         db.log_event("warn", "api", code, f"约束冲突: {exc}")
         return fail(text, 409)
+    except ReferenceBlocked as exc:
+        return _blocked(exc)
     except (ValueError, TypeError, ValidationError) as exc:
         return fail(_err_text(exc), 400)
     except RuntimeError as exc:
@@ -504,6 +651,8 @@ async def _arun(action: Callable[[], Coroutine[Any, Any, Any]]) -> Any:
         code, text = _conflict_text(exc)
         db.log_event("warn", "api", code, f"约束冲突: {exc}")
         return fail(text, 409)
+    except ReferenceBlocked as exc:
+        return _blocked(exc)
     except (ValueError, TypeError, ValidationError) as exc:
         return fail(_err_text(exc), 400)
     except RuntimeError as exc:

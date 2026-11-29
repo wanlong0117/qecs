@@ -2,7 +2,6 @@
 branch = False
 omit =
     tests/*
-    scripts/*
     .venv/*
     build/*
     dist/*

@@ -83,6 +83,19 @@ def dump(payload: dict) -> str:
     return json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=False) + "\n"
 
 
+def _display_path(path: Path) -> str:
+    """尽量显示仓库相对路径；不在仓库内时退回绝对路径，不因相对化失败而崩。
+
+    `Path.relative_to` 在不是子路径时会抛 ValueError。快照默认就在仓库里，
+    但只要有人把路径改到别处（或测试指向临时目录），原来两处调用都会直接
+    崩在 except 之外——用户看到的是一堆 traceback，而不是「快照不存在」这种可操作的提示。
+    """
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        return str(path)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="生成基础控件盒快照")
     group = parser.add_mutually_exclusive_group()
@@ -95,12 +108,12 @@ def main() -> int:
     if args.write:
         SNAPSHOT.parent.mkdir(parents=True, exist_ok=True)
         SNAPSHOT.write_text(text, encoding="utf-8")
-        print(f"已写入 {SNAPSHOT.relative_to(ROOT)}")
+        print(f"已写入 {_display_path(SNAPSHOT)}")
         return 0
 
     if args.check:
         if not SNAPSHOT.is_file():
-            print(f"快照不存在：{SNAPSHOT.relative_to(ROOT)}，先跑 --write", file=sys.stderr)
+            print(f"快照不存在：{_display_path(SNAPSHOT)}，先跑 --write", file=sys.stderr)
             return 1
         current = SNAPSHOT.read_text(encoding="utf-8")
         if current != text:
