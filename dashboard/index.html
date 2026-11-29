@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>能耗管理系统 / Energy EMS</title>
+<title>QECS · 质量与能源管控系统</title>
 <style>
   :root {
     /* 冷中性灰底 —— 不带蓝调的灰，避免"AI 蓝"底色 */
@@ -76,7 +76,7 @@
   .brand-mark svg { width: 20px; height: 20px; }
   .brand-text { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
   .brand-text strong { color: #fff; font-size: 14.5px; letter-spacing: .2px; }
-  .brand-text span { color: #7f8da6; font-size: 11px; letter-spacing: .4px; }
+  .brand-text span { color: #8b939a; font-size: 11px; letter-spacing: .4px; }
   .sidebar nav { display: flex; flex-direction: column; gap: 3px; flex: 1; }
   .sidebar nav button { position: relative; display: flex; align-items: center; gap: 10px;
     width: 100%; padding: 9px 11px; border: 0; border-radius: var(--radius-sm);
@@ -336,7 +336,7 @@
   <aside class="sidebar">
     <div class="brand">
       <div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5Z"/></svg></div>
-      <div class="brand-text"><strong>Energy EMS</strong><span>能耗管理系统</span></div>
+      <div class="brand-text"><strong>QECS</strong><span>质量与能源管控系统</span></div>
     </div>
     <nav id="tabs">
       <button type="button" data-tab="login"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span data-i18n="tab_login">登录</span></button>
@@ -367,7 +367,7 @@
       <div class="login-card" id="loginCard">
         <div class="login-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5Z"/></svg></div>
         <h2 data-i18n="login_title">登录</h2>
-        <p class="login-sub">ENERGY MANAGEMENT SYSTEM</p>
+        <p class="login-sub">QUALITY &amp; ENERGY CONTROL SYSTEM</p>
         <label class="field"><span data-i18n="password">密码</span>
           <input id="password" type="password" autocomplete="current-password"></label>
         <button id="loginBtn" class="primary block" type="button" data-i18n="login_btn">登录</button>
@@ -585,7 +585,7 @@
    `data-theme` 缺省 = 跟随系统，只在用户显式选过时才写属性。 */
 (function () {
   try {
-    var saved = localStorage.getItem("ems-theme");
+    var saved = localStorage.getItem("qecs-theme");
     if (saved === "light" || saved === "dark") {
       document.documentElement.setAttribute("data-theme", saved);
     }
@@ -594,7 +594,7 @@
 /* ===== i18n：右上角 CN/EN 覆盖全部文案 ===== */
 const I18N = {
   zh: {
-    app_title: "能耗管理系统", logout_btn: "退出登录", tab_login: "登录", tab_dashboard: "看板",
+    app_title: "QECS · 质量与能源管控系统", logout_btn: "退出登录", tab_login: "登录", tab_dashboard: "看板",
     tab_config: "配置", tab_report: "报表", tab_manual: "手动录入", tab_events: "事件日志",
     login_title: "登录", password: "密码", login_btn: "登录", login_fail: "登录失败",
     dash_overview: "实时概览", refresh: "刷新", node_filter: "节点", purpose_filter: "用途",
@@ -645,7 +645,7 @@ const I18N = {
     sev_info: "提示", sev_warn: "警告", sev_error: "严重"
   },
   en: {
-    app_title: "Energy EMS", logout_btn: "Logout", tab_login: "Login", tab_dashboard: "Dashboard",
+    app_title: "QECS · Quality & Energy Control System", logout_btn: "Logout", tab_login: "Login", tab_dashboard: "Dashboard",
     tab_config: "Config", tab_report: "Reports", tab_manual: "Manual Entry", tab_events: "Event Log",
     login_title: "Login", password: "Password", login_btn: "Sign in", login_fail: "Login failed",
     dash_overview: "Live Overview", refresh: "Refresh", node_filter: "Node", purpose_filter: "Purpose",
@@ -1925,7 +1925,7 @@ function bind() {
     const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
     const next = (explicit || (systemDark ? "dark" : "light")) === "dark" ? "light" : "dark";
     root.setAttribute("data-theme", next);
-    try { localStorage.setItem("ems-theme", next); } catch (err) { /* 隐私模式忽略 */ }
+    try { localStorage.setItem("qecs-theme", next); } catch (err) { /* 隐私模式忽略 */ }
   };
   $("langBtn").onclick = () => {
     state.lang = state.lang === "zh" ? "en" : "zh";
