@@ -14,10 +14,10 @@
 
 来源：`docs/remediation_roadmap.md` 第 27 行起。三个 P0 同根因：能创建、不能删除、界面不说在哪。
 
-- [ ] B0-1 扩展引用预检：`api_config.py` 的 `_ALERT_REF_COLUMNS` 改成结构化 `[(引用表, 外键列, 清理路径提示)]`
-- [ ] B0-2 给 `control_command_log` / `qms_batch` 提供删除出口（`api_control.py` 追加）
-- [ ] B0-3 `CLEANUP_RULES` 补全实体删除前的清理顺序
-- [ ] 验收：P0-1/2/3 三个删除路径在界面可用，409 返回结构化引用清单
+- [x] B0-1 扩展引用预检：`api_config.py` 的 `_ALERT_REF_COLUMNS` 改成结构化 `[(引用表, 外键列, 清理路径提示)]` ✅ 2026-11-30 已在 PR #8 (`faa2335`) 落地为 `RefRule`/`_REF_RULES` + `fk_graph` 驱动的 `_check_alert_refs` 与结构化 `blockers`；验证：`pytest tests/test_delete_refs.py tests/test_fk_coverage.py` 17 passed，全量 `.venv/bin/python -m pytest -q` 759 passed；改动文件：仅 `PLAN.md`（无需改代码）
+- [x] B0-2 给 `control_command_log` / `qms_batch` 提供删除出口（`api_control.py` 追加） ✅ 2026-11-30 已在 PR #8 (`faa2335`) 按策略 A 落地：`api_control.py` (`DELETE /logs/{log_id}` & `/logs`)、`api_qms.py` (`DELETE /batches/{batch_id}` & `/batches`) + `archive.py` 先归档 CSV 再删库（含 PENDING/RUNNING 防护与鉴权）；验证：`.venv/bin/python -m pytest -q` 759 passed；改动文件：仅 `PLAN.md`（无需改代码）
+- [x] B0-3 `CLEANUP_RULES` 补全实体删除前的清理顺序 ✅ 2026-11-30 已在 `api_config.py` (`CLEANUP_RULES` + `validate_cleanup_rules`) 完整落地：`point` 清理 `manual_reading`/`reading`/`reading_latest`，`meter` 清理 `meter_point`/`hourly`/`daily`，审计类外键（`control_command_log`/`qms_batch`）按策略 A 走 `_REF_RULES` 显式归档清理，`node` 保持显式先删子节点；`test_every_fk_has_delete_strategy` 与 `test_rules_have_no_stale_tables_or_columns` 守卫通过；验证：`.venv/bin/python -m pytest -q` 759 passed；改动文件：仅 `PLAN.md`（无需改代码）
+- [x] 验收：P0-1/2/3 三个删除路径在界面可用，409 返回结构化引用清单 ✅ 2026-11-30 人工复核（不盲信 agent 结论）：`app.js:1322` 生成 `data-del` 按钮 → `app.js:1329` 点击走 askConfirm → `DELETE /api/config/{resource}/{id}` → `FK_CONFLICT` 时 `showBlockers()`（`app.js:271-304`）逐条渲染 blockers 到 `dlgBlocked`。P0-1/2/3 三个场景正是这条同一路径。全量 pytest 759 passed。
 
 ## 阶段 2 · B1 单一事实源重构（治根）
 
