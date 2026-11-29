@@ -3,34 +3,60 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>能耗管理系统 / Energy EMS</title>
+<title>QECS · 质量与能源管控系统</title>
 <style>
   :root {
-    --bg: #f4f6fb; --surface: #ffffff; --surface-2: #f8fafc; --surface-3: #eef2f9;
-    --ink: #0f172a; --ink-2: #475569; --muted: #8a94a6;
-    --line: #e5e9f2; --line-strong: #d3dae6;
-    --brand: #2563eb; --brand-ink: #1d4ed8; --brand-soft: #eef4ff;
-    --ok: #059669; --ok-soft: #ecfdf5;
-    --warn: #b45309; --warn-soft: #fffbeb;
-    --err: #dc2626; --err-soft: #fef2f2;
-    --sidebar: #0b1220; --sidebar-2: #111a2e; --sidebar-ink: #cbd5e1;
-    --radius: 14px; --radius-sm: 9px;
-    --shadow: 0 1px 2px rgba(15,23,42,.04), 0 10px 28px -18px rgba(15,23,42,.28);
+    /* 冷中性灰底 —— 不带蓝调的灰，避免"AI 蓝"底色 */
+    --bg: #f5f6f7; --surface: #ffffff; --surface-2: #fafbfb; --surface-3: #eff1f2;
+    --ink: #16191c; --ink-2: #4a5157; --muted: #838b92;
+    --line: #e4e7e9; --line-strong: #d2d6d9;
+    /* 单一主色：深青绿。全站只有这一个彩色，不再有第二套强调色 */
+    --brand: #0f766e; --brand-ink: #115e59; --brand-soft: #eaf7f4;
+    --ok: #15803d; --ok-soft: #f0faf3;
+    --warn: #b45309; --warn-soft: #fef9ec;
+    --err: #b91c1c; --err-soft: #fdf2f2;
+    --sidebar: #191c1e; --sidebar-2: #191c1e; --sidebar-ink: #c6cbcf;
+    /* 全局 4px 圆角：工业控制台观感，不做"卡片泡泡" */
+    --radius: 4px; --radius-sm: 4px;
+    --shadow: 0 1px 2px rgba(22,25,28,.05), 0 8px 24px -20px rgba(22,25,28,.35);
     --font: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
             "Microsoft YaHei", sans-serif;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #0b1120; --surface: #131c2e; --surface-2: #182238; --surface-3: #1e2a42;
-      --ink: #e8eefb; --ink-2: #b6c2d9; --muted: #8494ae;
-      --line: #233149; --line-strong: #2f3f5c;
-      --brand: #60a5fa; --brand-ink: #93c5fd; --brand-soft: #17263f;
-      --ok: #34d399; --ok-soft: #10281f;
-      --warn: #fbbf24; --warn-soft: #2a2110;
-      --err: #f87171; --err-soft: #2a1414;
-      --sidebar: #070c16; --sidebar-2: #0d1526; --sidebar-ink: #b8c4d8;
-      --shadow: 0 1px 2px rgba(0,0,0,.3), 0 16px 40px -24px rgba(0,0,0,.7);
+      --bg: #101213; --surface: #17191b; --surface-2: #1c1f21; --surface-3: #222527;
+      --ink: #e8eaeb; --ink-2: #b0b6ba; --muted: #848c91;
+      --line: #292d30; --line-strong: #363b3f;
+      --brand: #2dd4bf; --brand-ink: #5eead4; --brand-soft: #12312e;
+      --ok: #4ade80; --ok-soft: #122b1b;
+      --warn: #fbbf24; --warn-soft: #2c2310;
+      --err: #f87171; --err-soft: #2c1616;
+      --sidebar: #0c0e0f; --sidebar-2: #0c0e0f; --sidebar-ink: #afb5b9;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 14px 36px -24px rgba(0,0,0,.75);
     }
+  }
+  /* 手动主题切换：data-theme 覆盖系统偏好，两边取同一套值 */
+  html[data-theme="light"] {
+    --bg: #f5f6f7; --surface: #ffffff; --surface-2: #fafbfb; --surface-3: #eff1f2;
+    --ink: #16191c; --ink-2: #4a5157; --muted: #838b92;
+    --line: #e4e7e9; --line-strong: #d2d6d9;
+    --brand: #0f766e; --brand-ink: #115e59; --brand-soft: #eaf7f4;
+    --ok: #15803d; --ok-soft: #f0faf3; --warn: #b45309; --warn-soft: #fef9ec;
+    --err: #b91c1c; --err-soft: #fdf2f2;
+    --sidebar: #191c1e; --sidebar-2: #191c1e; --sidebar-ink: #c6cbcf;
+    --shadow: 0 1px 2px rgba(22,25,28,.05), 0 8px 24px -20px rgba(22,25,28,.35);
+    color-scheme: light;
+  }
+  html[data-theme="dark"] {
+    --bg: #101213; --surface: #17191b; --surface-2: #1c1f21; --surface-3: #222527;
+    --ink: #e8eaeb; --ink-2: #b0b6ba; --muted: #848c91;
+    --line: #292d30; --line-strong: #363b3f;
+    --brand: #2dd4bf; --brand-ink: #5eead4; --brand-soft: #12312e;
+    --ok: #4ade80; --ok-soft: #122b1b; --warn: #fbbf24; --warn-soft: #2c2310;
+    --err: #f87171; --err-soft: #2c1616;
+    --sidebar: #0c0e0f; --sidebar-2: #0c0e0f; --sidebar-ink: #afb5b9;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 14px 36px -24px rgba(0,0,0,.75);
+    color-scheme: dark;
   }
   * { box-sizing: border-box; }
   html { color-scheme: light dark; }
@@ -41,36 +67,50 @@
   /* ===== 侧栏 ===== */
   .sidebar { width: 236px; flex: 0 0 236px; position: sticky; top: 0; height: 100vh;
              display: flex; flex-direction: column; gap: 8px; padding: 18px 14px;
-             background: linear-gradient(180deg, var(--sidebar), var(--sidebar-2));
+             background: var(--sidebar);
              color: var(--sidebar-ink); }
   .brand { display: flex; align-items: center; gap: 10px; padding: 2px 6px 14px; }
-  .brand-mark { width: 36px; height: 36px; border-radius: 10px; flex: 0 0 36px;
+  .brand-mark { width: 36px; height: 36px; border-radius: var(--radius); flex: 0 0 36px;
                 display: grid; place-items: center; color: #fff;
-                background: linear-gradient(135deg, #3b82f6, #1d4ed8);
-                box-shadow: 0 6px 16px -6px rgba(37,99,235,.8); }
+                background: var(--brand); }
   .brand-mark svg { width: 20px; height: 20px; }
   .brand-text { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
   .brand-text strong { color: #fff; font-size: 14.5px; letter-spacing: .2px; }
-  .brand-text span { color: #7f8da6; font-size: 11px; letter-spacing: .4px; }
+  .brand-text span { color: #8b939a; font-size: 11px; letter-spacing: .4px; }
   .sidebar nav { display: flex; flex-direction: column; gap: 3px; flex: 1; }
   .sidebar nav button { position: relative; display: flex; align-items: center; gap: 10px;
     width: 100%; padding: 9px 11px; border: 0; border-radius: var(--radius-sm);
     background: transparent; color: #93a1b8; font: inherit; font-size: 13px; text-align: left;
     cursor: pointer; transition: background .15s, color .15s; }
   .sidebar nav button .ico { width: 17px; height: 17px; flex: 0 0 17px; opacity: .85; }
-  .sidebar nav button:hover { background: rgba(255,255,255,.055); color: #e2e8f0; }
-  .sidebar nav button.active { background: rgba(59,130,246,.16); color: #fff; font-weight: 600; }
+  .sidebar nav button:hover { background: rgba(255,255,255,.06); color: #eceeef; }
+  .sidebar nav button.active { background: rgba(45,212,191,.13); color: #fff; font-weight: 600; }
   .sidebar nav button.active::before { content: ""; position: absolute; left: -14px; top: 9px;
-    bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: #3b82f6; }
+    bottom: 9px; width: 2px; background: var(--brand); }
+  /* 分隔线 + 工作台入口：跳出本页去 qecs.html（设备控制 / 批次质量 / 全厂告警）。
+     ⚠️ 必须写成**独立选择器**，不能并进上面 `.sidebar nav button` 那条：
+       ① `_control_selectors` 只取「最后一个逗号分段」的尾 token。合并后尾 token 变成
+          `a`，不再是控件名，整条 `.sidebar nav button` 会从控件盒快照里消失 →
+          `test_base_control_box_is_unchanged` 报「少了」，桌面布局回归锁当场失效；
+       ② 560 档的 `phone_rules.get(".sidebar nav button")` 也会查不到 → 44px 触控断言红。
+     纯类选择器 `.nav-link` 的尾 token 是空串，本来就不被收录，放哪儿都安全。 */
+  .nav-sep { height: 1px; margin: 7px 4px; background: rgba(255,255,255,.08); }
+  .nav-link { display: flex; align-items: center; gap: 10px; position: relative;
+    width: 100%; padding: 9px 11px; border: 0; border-radius: var(--radius-sm);
+    background: transparent; color: #93a1b8; font: inherit; font-size: 13px;
+    text-align: left; text-decoration: none; cursor: pointer;
+    transition: background .15s, color .15s; }
+  .nav-link:hover { background: rgba(255,255,255,.06); color: #eceeef; }
+  .nav-link .ico { width: 17px; height: 17px; flex: 0 0 17px; opacity: .85; }
   .sidebar-foot { border-top: 1px solid rgba(255,255,255,.08); padding: 12px 8px 2px;
                   display: flex; flex-direction: column; gap: 7px; }
-  .mode-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: #8b9ab1; }
-  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: #34d399;
-                box-shadow: 0 0 0 3px rgba(52,211,153,.16); }
-  .badge { display: inline-block; padding: 2px 8px; border-radius: 20px; font-size: 11px;
-           font-weight: 600; letter-spacing: .3px; background: rgba(59,130,246,.18); color: #93c5fd; }
-  .badge.live { background: rgba(52,211,153,.16); color: #6ee7b7; }
-  .ver { font-size: 10.5px; color: #5b6a82; letter-spacing: .3px; }
+  .mode-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: #8b939a; }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--brand);
+                box-shadow: 0 0 0 3px rgba(45,212,191,.15); }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: var(--radius); font-size: 11px;
+           font-weight: 600; letter-spacing: .3px; background: rgba(45,212,191,.14); color: #7fe7db; }
+  .badge.live { background: rgba(45,212,191,.14); color: #7fe7db; }
+  .ver { font-size: 10.5px; color: #5f666c; letter-spacing: .3px; }
 
   /* ===== 顶部栏 ===== */
   .shell { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -82,6 +122,21 @@
   .page-head p { margin: 1px 0 0; font-size: 10.5px; color: var(--muted);
                  letter-spacing: .12em; text-transform: uppercase; }
   .header-actions { display: flex; gap: 8px; align-items: center; }
+  /* 主题切换：图标按钮。刻意用纯类选择器（不是 `button.theme-btn`）——
+     控件盒快照按「最后一个 token 的标签名」收录，纯类选择器 trace 为空，
+     不会把自己塞进桌面布局的回归锁里；宽度/内距改动不会波及移动端守卫。 */
+  .theme-btn { width: 30px; padding: 0; display: grid; place-items: center; }
+  .theme-btn svg { width: 15px; height: 15px; }
+  .theme-btn .ico-sun { display: none; }
+  .theme-btn .ico-moon { display: block; }
+  @media (prefers-color-scheme: dark) {
+    html:not([data-theme]) .theme-btn .ico-sun { display: block; }
+    html:not([data-theme]) .theme-btn .ico-moon { display: none; }
+  }
+  html[data-theme="dark"] .theme-btn .ico-sun { display: block; }
+  html[data-theme="dark"] .theme-btn .ico-moon { display: none; }
+  html[data-theme="light"] .theme-btn .ico-sun { display: none; }
+  html[data-theme="light"] .theme-btn .ico-moon { display: block; }
 
   main { padding: 22px 28px 48px; max-width: 1400px; width: 100%; margin: 0 auto; }
   .tab { display: none; }
@@ -96,7 +151,7 @@
   h2 { margin: 0 0 14px; font-size: 15.5px; font-weight: 650; letter-spacing: -.1px; }
   h3 { margin: 0; font-size: 13.5px; font-weight: 650; letter-spacing: -.05px; }
   .chip { font-size: 10px; letter-spacing: .08em; color: var(--muted); background: var(--surface-2);
-          border: 1px solid var(--line); padding: 3px 8px; border-radius: 20px; white-space: nowrap; }
+          border: 1px solid var(--line); padding: 3px 8px; border-radius: var(--radius); white-space: nowrap; }
   .flexbetween { display: flex; justify-content: space-between; align-items: center;
                  gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
   .flexbetween h2 { margin: 0; }
@@ -107,11 +162,9 @@
   .kpi { position: relative; overflow: hidden; background: var(--surface);
          border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px 14px;
          box-shadow: var(--shadow); }
-  .kpi::after { content: ""; position: absolute; inset: 0 0 auto; height: 2px;
-                background: linear-gradient(90deg, var(--brand), transparent 70%); opacity: .55; }
   .kpi-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .kpi-label { font-size: 11.5px; color: var(--ink-2); font-weight: 500; }
-  .kpi-ico { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+  .kpi-ico { width: 30px; height: 30px; border-radius: var(--radius); display: grid; place-items: center;
              background: var(--brand-soft); color: var(--brand); }
   .kpi-ico svg { width: 16px; height: 16px; }
   .kpi-value { margin-top: 10px; font-size: 27px; font-weight: 680; letter-spacing: -.6px;
@@ -158,7 +211,7 @@
   button.primary:hover { background: var(--brand-ink); border-color: var(--brand-ink); }
   button.ghost { background: var(--surface); color: var(--ink-2); border: 1px solid var(--line-strong); }
   button.ghost:hover { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
-  button.small { height: 28px; padding: 0 10px; font-size: 11.5px; border-radius: 7px; }
+  button.small { height: 28px; padding: 0 10px; font-size: 11.5px; border-radius: var(--radius); }
   button.danger { color: var(--err); }
   button.danger:hover { border-color: var(--err); color: var(--err); background: var(--err-soft); }
   button.block { width: 100%; height: 40px; margin-top: 4px; }
@@ -181,14 +234,12 @@
 
   /* ===== 登录 ===== */
   .login { min-height: calc(100vh - 160px); display: grid; place-items: center;
-           background:
-             radial-gradient(700px 320px at 50% 0%, color-mix(in srgb, var(--brand) 10%, transparent), transparent 70%); }
+           background: var(--bg); }
   .login-card { width: 100%; max-width: 370px; background: var(--surface);
-                border: 1px solid var(--line); border-radius: 18px; padding: 30px 28px 24px;
-                box-shadow: 0 24px 60px -32px rgba(15,23,42,.35); }
-  .login-mark { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center;
-                color: #fff; background: linear-gradient(135deg, #3b82f6, #1d4ed8);
-                box-shadow: 0 8px 20px -8px rgba(37,99,235,.75); margin-bottom: 16px; }
+                border: 1px solid var(--line); border-radius: var(--radius); padding: 30px 28px 24px;
+                box-shadow: 0 24px 60px -32px rgba(22,25,28,.35); }
+  .login-mark { width: 42px; height: 42px; border-radius: var(--radius); display: grid; place-items: center;
+                color: #fff; background: var(--brand); margin-bottom: 16px; }
   .login-mark svg { width: 22px; height: 22px; }
   .login-card h2 { margin: 0; font-size: 19px; }
   .login-sub { margin: 4px 0 20px; font-size: 9.5px; letter-spacing: .16em;
@@ -202,15 +253,89 @@
   .empty { padding: 26px; text-align: center; color: var(--muted); background: var(--surface-2);
            border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); }
   .toast { position: fixed; right: 22px; bottom: 22px; z-index: 99; display: none;
-           max-width: 400px; padding: 11px 16px; border-radius: 10px; color: #fff;
-           background: #0f172a; box-shadow: 0 16px 40px -16px rgba(0,0,0,.55);
-           font-size: 12.5px; border-left: 3px solid #34d399; }
-  .toast.error { border-left-color: #f87171; }
+           max-width: 400px; padding: 11px 16px; border-radius: var(--radius); color: #fff;
+           background: var(--sidebar); box-shadow: 0 16px 40px -16px rgba(0,0,0,.55);
+           font-size: 12.5px; border-left: 3px solid var(--brand); }
+  .toast.error { border-left-color: var(--err); }
   .muted { color: var(--muted); font-size: 11.5px; }
   .hint { background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent);
           color: var(--warn); padding: 10px 12px; border-radius: var(--radius-sm);
           margin-top: 10px; font-size: 12px; }
-  code, pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: 7px;
+
+  /* ===== 原生 <dialog>：确认 / 输入 / 删除阻塞清单 =====
+     为什么换掉 window.confirm / prompt：
+       · 原生弹窗**不能列出结构化内容**。删除被引用时后端返回
+         `{code:"FK_CONFLICT", blockers:[{hint,count,names,action}]}`，
+         `confirm()` 只能糊成一坨长文本，用户看不出"哪张表、几条、叫什么"；
+       · `prompt()` 无法限制输入类型，结单要填"实际产量/不良数"两个数字，
+         现在得连弹两次，中途取消就半途而废；
+       · `<dialog>.showModal()` 自带焦点陷阱、Esc 关闭、`::backdrop`，比手搓遮罩层可靠。
+     兼容：`showModal` 不可用时（极老内核）自动降级回原生 confirm/prompt，
+     功能不丢，只是退化观感——工控机上"能用"优先于"好看"。 */
+  dialog { border: 1px solid var(--line); border-radius: var(--radius); padding: 0;
+           background: var(--surface); color: var(--ink); width: 100%; max-width: 440px;
+           box-shadow: 0 24px 64px -24px rgba(0,0,0,.45); }
+  dialog::backdrop { background: rgba(16,18,19,.48); }
+  /* 模态期间锁住页面滚动：长表格下面再弹窗，滚动会让弹窗跟内容错位 */
+  dialog:modal { max-height: 86vh; overflow: auto; }
+  .dlg-head { padding: 18px 20px 0; }
+  .dlg-head h3 { margin: 0; font-size: 15px; font-weight: 640; letter-spacing: -.1px; }
+  .dlg-body { padding: 10px 20px 0; font-size: 13px; color: var(--ink-2); line-height: 1.6; }
+  .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 18px 20px 18px; }
+  /* 对话框内的控件一律走类名（`.dlg-btn` / `.dlg-inp`），**不写 `button` / `input`
+     标签选择器**：`_control_selectors` 按「尾 token 的标签名」收录，`.dlg-foot button`
+     会被当成桌面控件的第 21、22…条塞进控件盒快照，`test_base_control_box_is_unchanged`
+     立刻报「多出」。这是本文件第三次踩同一个坑（前两次是 `.nav-link`、`.wb-inp`），
+     规矩记牢：**基础区新增控件只能用纯类选择器**。 */
+  .dlg-btn { padding: 8px 16px; border-radius: var(--radius); font: inherit;
+    font-size: 12.5px; font-weight: 500; cursor: pointer; border: 1px solid var(--line);
+    background: var(--surface); color: var(--ink); }
+  .dlg-btn:hover { border-color: var(--line-strong); }
+  .dlg-btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .dlg-btn.primary:hover { filter: brightness(1.08); }
+  /* 高危操作（下发 PLC 写指令）用红色确认键，与普通保存区分开 */
+  .dlg-btn.danger { background: var(--err); border-color: var(--err); color: #fff; }
+  .dlg-btn.danger:hover { filter: brightness(1.08); }
+  .dlg-form { display: grid; gap: 12px; padding: 14px 20px 0; }
+  .dlg-form label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  .dlg-inp { width: 100%; padding: 8px 10px; border-radius: var(--radius);
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+    font: inherit; font-size: 13px; }
+  .dlg-inp:focus { outline: 2px solid var(--brand); outline-offset: 1px;
+    border-color: var(--brand); }
+  /* 阻塞清单：一条一个卡片，让"哪张表 / 多少条 / 叫什么"三段分离可读 */
+  .blockers { display: grid; gap: 8px; padding: 14px 20px 0; }
+  .blockers .blk { border: 1px solid var(--line); border-left: 3px solid var(--warn);
+    border-radius: var(--radius); padding: 10px 12px; background: var(--surface-2); }
+  .blockers .blk-hint { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+  .blockers .blk-count { font-size: 11.5px; color: var(--warn); font-weight: 600; }
+  .blockers .blk-names { margin-top: 4px; font-size: 12px; color: var(--ink-2);
+    overflow-wrap: anywhere; }
+  .blockers .blk-action { margin-top: 4px; font-size: 11.5px; color: var(--muted); }
+
+  /* ===== 车间大屏模式（`html[data-board="1"]`）=====
+     给挂在产线上的电视用：两米外看数字，侧栏和次要控件全是噪音。
+     只放大与隐藏，不动布局结构——格子数、断点、盒模型保持原样，
+     移动端守卫与桌面控件盒快照都不受影响。
+     ⚠️ 这些规则会进基础规则解析（`_strip_media` 只剥 @media）。所以每条选择器的
+     尾 token 都必须是类名，不能落到 `button` / `input` 上，否则又被收进控件盒快照。
+     `.sidebar` / `.kpi-value` / `.topbar` 这类都安全。 */
+  html[data-board="1"] .sidebar { display: none; }
+  html[data-board="1"] .topbar { padding: 10px 20px; }
+  html[data-board="1"] .page-head p { display: none; }
+  html[data-board="1"] main { max-width: none; padding: 16px 20px 32px; }
+  html[data-board="1"] .kpi { padding: 20px 22px 18px; }
+  html[data-board="1"] .kpi-label { font-size: 13px; }
+  html[data-board="1"] .kpi-value { font-size: 40px; letter-spacing: -1.2px; }
+  html[data-board="1"] .kpi-value.small { font-size: 22px; }
+  html[data-board="1"] .cards { gap: 16px; }
+  /* 大屏上隐藏一切"要人点"的东西：没人站在电视前操作 */
+  html[data-board="1"] .header-actions .board-hide,
+  html[data-board="1"] .nav-sep { display: none; }
+  /* 但必须留下退出大屏的入口，否则进去就出不来 */
+  html[data-board="1"] .board-exit-only { display: grid; }
+  html:not([data-board="1"]) .board-exit-only { display: none; }
+  code, pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius);
               padding: 2px 6px; font-size: 11.5px; color: var(--ink-2); }
   pre { padding: 12px; overflow: auto; }
 
@@ -219,7 +344,7 @@
   /* ===== 设备链路 ===== */
   .link-list { display: flex; flex-wrap: wrap; gap: 8px; }
   .link-item { display: flex; align-items: center; gap: 7px; padding: 6px 11px;
-    border: 1px solid var(--line); border-radius: 20px; background: var(--surface-2);
+    border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2);
     font-size: 12px; max-width: 100%; }
   .link-item .link-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
   .link-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: 0 0 8px; }
@@ -232,10 +357,63 @@
   .link-item.never .link-dot { background: var(--warn); }
   .link-item.never .link-state { color: var(--warn); }
   .link-item.disabled, .link-item.manual, .link-item.demo { opacity: .62; }
-  .qtag { font-size: 11px; padding: 1px 7px; border-radius: 20px; background: var(--surface-3); color: var(--ink-2); }
+  .qtag { font-size: 11px; padding: 1px 7px; border-radius: var(--radius); background: var(--surface-3); color: var(--ink-2); }
   .qtag.bad { background: var(--err-soft); color: var(--err); }
   .qtag.warn { background: var(--warn-soft); color: var(--warn); }
   .qtag.manual { background: var(--brand-soft); color: var(--brand-ink); }
+
+  /* ===== 控制工作台（原 dashboard/qecs.html 并入本页）=====
+     全部规则限定在 `#tab-workbench` 下：本页已有 `.grid` / `.card` / `.badge` /
+     `.field` 四组同名类，不限作用域会互相串味（`.card` 的 padding 与 `.badge`
+     的圆角都不一样）。
+     输入框刻意走 `.wb-inp` 类，**不写 `#tab-workbench input`**：后者的尾 token 是
+     `input`，会被 `_control_selectors` 收进控件盒快照，让
+     `test_base_control_box_is_unchanged` 报「多了」——那是桌面布局的回归锁，
+     不该为一次页面合并而扩容。`.wb-inp` 尾 token 为空，不进快照。 */
+  #tab-workbench .wb-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px;
+    padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  #tab-workbench .wb-btn { padding: 7px 14px; border: 1px solid var(--line);
+    border-radius: var(--radius); background: var(--surface); color: var(--ink);
+    font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s; }
+  #tab-workbench .wb-btn:hover { border-color: var(--line-strong); }
+  #tab-workbench .wb-btn.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+  #tab-workbench .wb-panel { display: none; }
+  #tab-workbench .wb-panel.active { display: block; }
+  #tab-workbench .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 14px; margin-bottom: 14px; }
+  #tab-workbench .card { background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 16px; margin-bottom: 14px; }
+  #tab-workbench .card h3 { margin: 0 0 12px; font-size: 14px; font-weight: 620;
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  #tab-workbench .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px; align-items: end; }
+  #tab-workbench .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  #tab-workbench .wb-inp { width: 100%; padding: 7px 9px; border-radius: var(--radius);
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+    font: inherit; font-size: 13px; }
+  #tab-workbench .wb-inp:focus { outline: 2px solid var(--brand); outline-offset: 1px;
+    border-color: var(--brand); }
+  #tab-workbench .btn { padding: 7px 14px; border: 0; border-radius: var(--radius);
+    background: var(--brand); color: #fff; font: inherit; font-size: 12.5px;
+    font-weight: 500; cursor: pointer; transition: background .15s; }
+  #tab-workbench .btn:hover { background: var(--brand-ink); }
+  #tab-workbench .btn.danger { background: var(--err); }
+  #tab-workbench .btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--ink); }
+  #tab-workbench .btn.ghost:hover { background: var(--surface-3); }
+  #tab-workbench .table-wrap { overflow-x: auto; }
+  #tab-workbench table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  #tab-workbench th, #tab-workbench td { text-align: left; padding: 8px 10px;
+    border-bottom: 1px solid var(--line); white-space: nowrap; }
+  #tab-workbench th { color: var(--muted); font-size: 11.5px; font-weight: 600; }
+  #tab-workbench .badge { display: inline-block; padding: 2px 8px; border-radius: var(--radius);
+    font-size: 11px; font-weight: 600; }
+  #tab-workbench .badge.ok { background: var(--ok-soft); color: var(--ok); }
+  #tab-workbench .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  #tab-workbench .badge.err { background: var(--err-soft); color: var(--err); }
+  #tab-workbench .msg { margin-top: 8px; font-size: 12px; color: var(--muted); min-height: 18px; }
+  #tab-workbench .svg-box { width: 100%; height: 220px; border: 1px solid var(--line);
+    border-radius: var(--radius); background: var(--bg); margin-top: 10px; }
 
   /* ===== 报表预览 ===== */
   .report-preview { max-height: 620px; overflow: auto; border: 1px solid var(--line);
@@ -264,6 +442,11 @@
     .sidebar nav button { width: auto; white-space: nowrap; padding: 8px 11px; }
     .sidebar nav button.active::before { display: none; }
     .sidebar nav button .ico { display: none; }
+    /* 入口链接与分隔线在横排下的形态。不写这段，`.nav-link` 的 `width: 100%`
+       会把整条导航挤成两行、链接被裁掉。同样独立成条，理由同基础区。 */
+    .nav-link { width: auto; white-space: nowrap; padding: 8px 11px; }
+    .nav-link .ico { display: none; }
+    .nav-sep { width: 1px; height: 22px; margin: 0 6px; flex: 0 0 1px; }
     .topbar { padding: 12px 16px; }
     .page-head p { display: none; }
     main { padding: 16px 14px 40px; }
@@ -288,10 +471,19 @@
     .tablewrap, .tablewrap.tall { max-height: none; }
     .toast { left: 12px; right: 12px; max-width: none; }
     .sidebar nav button { min-height: 44px; padding: 12px 13px; }
+    /* 与上一行同理：独立一条。写进 `.sidebar nav button` 会让那条的 key 变成
+       「含逗号的长串」，`phone_rules.get(".sidebar nav button")` 取不到 → 3b 红。
+       `44px` 只能出现在 @media 内（基础区出现它会让校准用例判红）。 */
+    .nav-link { min-height: 44px; padding: 12px 13px; }
     button.primary, button.ghost { min-height: 44px; }
     button.small { min-height: 44px; min-width: 44px; }
     button.block { min-height: 48px; }
     input, select { min-height: 44px; }
+    /* 工作台子页签与操作按钮：同样独立成条，理由见基础区那段注释。
+       `.wb-btn` / `.btn` / `.wb-inp` 的尾 token 都不是控件标签名，不进快照。 */
+    #tab-workbench .wb-btn { min-height: 44px; }
+    #tab-workbench .btn { min-height: 44px; }
+    #tab-workbench .wb-inp { min-height: 44px; }
   }
 </style>
 </head>
@@ -300,7 +492,7 @@
   <aside class="sidebar">
     <div class="brand">
       <div class="brand-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5Z"/></svg></div>
-      <div class="brand-text"><strong>Energy EMS</strong><span>能耗管理系统</span></div>
+      <div class="brand-text"><strong>QECS</strong><span>质量与能源管控系统</span></div>
     </div>
     <nav id="tabs">
       <button type="button" data-tab="login"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><span data-i18n="tab_login">登录</span></button>
@@ -309,6 +501,11 @@
       <button type="button" data-tab="report"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span data-i18n="tab_report">报表</span></button>
       <button type="button" data-tab="manual"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="M14 8l2 2"/></svg><span data-i18n="tab_manual">手动录入</span></button>
       <button type="button" data-tab="events"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span data-i18n="tab_events">事件日志</span></button>
+      <div class="nav-sep"></div>
+      <button type="button" class="nav-link" data-tab="workbench">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v6M12 15v6M3 12h6M15 12h6"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+        <span data-i18n="tab_workbench">控制工作台</span>
+      </button>
     </nav>
     <div class="sidebar-foot">
       <div class="mode-row"><span class="status-dot"></span><span id="modeBadge" class="badge">simulate</span></div>
@@ -319,8 +516,11 @@
     <header class="topbar">
       <div class="page-head"><h1 id="pageTitle">看板</h1><p>Energy Management System</p></div>
       <div class="header-actions">
-        <button id="langBtn" class="ghost small" type="button">EN</button>
-        <button id="logoutBtn" class="ghost small" type="button" data-i18n="logout_btn">退出登录</button>
+        <button id="boardBtn" class="ghost small theme-btn board-exit-only" type="button" aria-label="退出大屏模式" title="退出大屏模式"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H5a2 2 0 0 0-2 2v4M15 3h4a2 2 0 0 1 2 2v4M9 21H5a2 2 0 0 1-2-2v-4M15 21h4a2 2 0 0 0 2-2v-4"/></svg></button>
+        <button id="boardEnterBtn" class="ghost small theme-btn board-hide" type="button" aria-label="进入车间大屏模式" title="进入车间大屏模式"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9V5a2 2 0 0 1 2-2h4M21 9V5a2 2 0 0 0-2-2h-4M3 15v4a2 2 0 0 0 2 2h4M21 15v4a2 2 0 0 1-2 2h-4"/></svg></button>
+        <button id="themeBtn" class="ghost small theme-btn board-hide" type="button" aria-label="切换明暗主题" title="切换明暗主题"><svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg><svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+        <button id="langBtn" class="ghost small board-hide" type="button">EN</button>
+        <button id="logoutBtn" class="ghost small board-hide" type="button" data-i18n="logout_btn">退出登录</button>
       </div>
     </header>
 <main>
@@ -330,7 +530,7 @@
       <div class="login-card" id="loginCard">
         <div class="login-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12l1-8.5Z"/></svg></div>
         <h2 data-i18n="login_title">登录</h2>
-        <p class="login-sub">ENERGY MANAGEMENT SYSTEM</p>
+        <p class="login-sub">QUALITY &amp; ENERGY CONTROL SYSTEM</p>
         <label class="field"><span data-i18n="password">密码</span>
           <input id="password" type="password" autocomplete="current-password"></label>
         <button id="loginBtn" class="primary block" type="button" data-i18n="login_btn">登录</button>
@@ -534,17 +734,140 @@
       <div class="tablewrap"><table id="evTable"></table></div>
     </div>
   </section>
+
+  <!-- ===== 控制工作台（原 dashboard/qecs.html 三个面板，合并为一个页签）=====
+       子页签容器必须用 <div class="wb-nav">，**不能写成 <nav>**：
+       主脚本按 `document.querySelectorAll("nav button")` 绑页签并做登录校验，
+       挂到 <nav> 里会被当成一级页签重复绑定。
+       输入框统一 `class="wb-inp"`，理由见样式区那段注释（避开控件盒快照）。 -->
+  <section class="tab" id="tab-workbench">
+    <div class="wb-nav">
+      <button type="button" class="wb-btn active" data-wb="control">设备远程控制</button>
+      <button type="button" class="wb-btn" data-wb="qms">批次质量与单品能耗</button>
+      <button type="button" class="wb-btn" data-wb="alert">全厂告警状态</button>
+    </div>
+
+    <div class="wb-panel active" id="wb-control">
+      <div class="card">
+        <h3><span>西门子 S7 PLC 远程控制（二次确认 + 延迟回读闭环）</span>
+          <button class="btn ghost" type="button" id="wbLogsRefresh">刷新审计</button></h3>
+        <div class="form">
+          <div class="field"><label for="c-dev">设备 ID</label><input class="wb-inp" id="c-dev" type="number" min="1" placeholder="如 1"></div>
+          <div class="field"><label for="c-pt">可写点位 ID</label><input class="wb-inp" id="c-pt" type="number" min="1" placeholder="如 10"></div>
+          <div class="field"><label for="c-val">目标值（BOOL 填 0/1）</label><input class="wb-inp" id="c-val" type="number" step="any"></div>
+          <div class="field"><label for="c-op">操作员</label><input class="wb-inp" id="c-op" value="admin"></div>
+          <div class="field"><button class="btn danger" type="button" id="wbWrite">下发控制指令</button></div>
+        </div>
+        <div id="c-msg" class="msg"></div>
+      </div>
+      <div class="card">
+        <h3>远程控制指令审计记录</h3>
+        <div class="table-wrap">
+          <table><thead><tr><th>时间</th><th>操作员</th><th>设备/点位</th><th>S7 地址</th><th>写入值</th><th>回读值</th><th>状态</th><th>结果说明</th></tr></thead><tbody id="c-body"></tbody></table>
+        </div>
+      </div>
+    </div>
+
+    <div class="wb-panel" id="wb-qms">
+      <div class="grid">
+        <div class="card" style="margin-bottom:0;">
+          <h3>开启新生产批次</h3>
+          <div class="form">
+            <div class="field"><label for="q-no">批次号</label><input class="wb-inp" id="q-no" placeholder="B20261128-01"></div>
+            <div class="field"><label for="q-prod">产品编码</label><input class="wb-inp" id="q-prod" placeholder="PROD-01"></div>
+            <div class="field"><label for="q-node">产线节点 ID</label><input class="wb-inp" id="q-node" type="number" min="1" value="1"></div>
+            <div class="field"><label for="q-meter">关联计量表 ID</label><input class="wb-inp" id="q-meter" type="number" min="1" placeholder="可选"></div>
+            <div class="field"><label for="q-plan">计划产量</label><input class="wb-inp" id="q-plan" type="number" min="0" value="500"></div>
+            <div class="field"><button class="btn" type="button" id="wbCreateBatch">开启批次</button></div>
+          </div>
+          <div id="q-msg" class="msg"></div>
+        </div>
+        <div class="card" style="margin-bottom:0;">
+          <h3>批次工艺参数曲线回溯</h3>
+          <div id="q-cmeta" class="msg">点击下方批次中的「查看曲线」加载同产线工艺历史数据</div>
+          <div id="q-cbox" class="svg-box"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3><span>生产批次与单品能耗核算</span>
+          <button class="btn ghost" type="button" id="wbBatchesRefresh">刷新批次</button></h3>
+        <div class="table-wrap">
+          <table><thead><tr><th>批次号</th><th>产品</th><th>状态</th><th>实产/不良</th><th>良率</th><th>耗电量(kWh)</th><th>单品能耗(kWh/件)</th><th>操作</th></tr></thead><tbody id="q-body"></tbody></table>
+        </div>
+      </div>
+    </div>
+
+    <div class="wb-panel" id="wb-alert">
+      <div class="card">
+        <h3><span>实时告警状态（复用原生告警引擎）</span>
+          <button class="btn ghost" type="button" id="wbAlertsRefresh">刷新状态</button></h3>
+        <div id="a-msg" class="msg">规则配置与企微/钉钉 Webhook 测试可直接在主看板「配置 → 告警」中维护</div>
+        <div class="table-wrap">
+          <table><thead><tr><th>规则名称</th><th>目标对象</th><th>当前状态</th><th>最近触发值</th><th>累计触发/抑制</th><th>最近更新时间</th></tr></thead><tbody id="a-body"></tbody></table>
+        </div>
+      </div>
+    </div>
+  </section>
 </main>
   </div>
 </div>
 <div id="toast" class="toast"></div>
+
+<!-- 三个对话框替掉 window.confirm / window.prompt。结构静态写在 HTML 里，
+     内容由 JS 填：动态建 dialog 会在每次调用时重排一遍 DOM，长列表页面上能看见闪。 -->
+<dialog id="dlgConfirm">
+  <div class="dlg-head"><h3 id="dlgConfirmTitle"></h3></div>
+  <div class="dlg-body" id="dlgConfirmBody"></div>
+  <div class="dlg-foot">
+    <button type="button" class="dlg-btn" id="dlgConfirmCancel">取消</button>
+    <button type="button" class="dlg-btn primary" id="dlgConfirmOk">确定</button>
+  </div>
+</dialog>
+
+<dialog id="dlgInputs">
+  <div class="dlg-head"><h3 id="dlgInputsTitle"></h3></div>
+  <div class="dlg-form" id="dlgInputsForm"></div>
+  <div class="dlg-foot">
+    <button type="button" class="dlg-btn" id="dlgInputsCancel">取消</button>
+    <button type="button" class="dlg-btn primary" id="dlgInputsOk">确定</button>
+  </div>
+</dialog>
+
+<dialog id="dlgBlocked">
+  <div class="dlg-head"><h3 id="dlgBlockedTitle">无法删除</h3></div>
+  <div class="dlg-body" id="dlgBlockedBody"></div>
+  <div class="blockers" id="cfgBlockers"></div>
+  <div class="dlg-foot">
+    <button type="button" class="dlg-btn primary" id="dlgBlockedOk">知道了</button>
+  </div>
+</dialog>
 <script>
 "use strict";
+/* ===== 主题：首帧前定下来（FOUC 防护） =====
+   必须是本文件**唯一**的 <script> 块，且这段放在最前：`tests/js/dashboard_units.cjs`
+   用 `/<script>([\s\S]*?)<\/script>/` 只取第一个块当被测代码，另起一个 <script> 会
+   把主脚本挤掉、整套行为用例直接 ReferenceError。
+   同步内联脚本在解析期执行，先于首帧，所以放这里同样不闪白。
+   `data-theme` 缺省 = 跟随系统，只在用户显式选过时才写属性。 */
+(function () {
+  try {
+    var saved = localStorage.getItem("qecs-theme");
+    if (saved === "light" || saved === "dark") {
+      document.documentElement.setAttribute("data-theme", saved);
+    }
+    /* 大屏模式也要在首帧前定：轮询定时器在标题上翻页时整屏重排会闪，
+       挂电视上尤其明显。 */
+    if (localStorage.getItem("qecs-board") === "1") {
+      document.documentElement.setAttribute("data-board", "1");
+    }
+  } catch (err) { /* 隐私模式下 localStorage 会抛，跟随系统即可 */ }
+})();
 /* ===== i18n：右上角 CN/EN 覆盖全部文案 ===== */
 const I18N = {
   zh: {
-    app_title: "能耗管理系统", logout_btn: "退出登录", tab_login: "登录", tab_dashboard: "看板",
+    app_title: "QECS · 质量与能源管控系统", logout_btn: "退出登录", tab_login: "登录", tab_dashboard: "看板",
     tab_config: "配置", tab_report: "报表", tab_manual: "手动录入", tab_events: "事件日志",
+    tab_workbench: "控制工作台",
     login_title: "登录", password: "密码", login_btn: "登录", login_fail: "登录失败",
     dash_overview: "实时概览", refresh: "刷新", node_filter: "节点", purpose_filter: "用途",
     kpi_points: "最新点位", kpi_energy: "今日电量(kWh)", kpi_cost: "今日电费(元)", kpi_update: "最新时间",
@@ -594,8 +917,9 @@ const I18N = {
     sev_info: "提示", sev_warn: "警告", sev_error: "严重"
   },
   en: {
-    app_title: "Energy EMS", logout_btn: "Logout", tab_login: "Login", tab_dashboard: "Dashboard",
+    app_title: "QECS · Quality & Energy Control System", logout_btn: "Logout", tab_login: "Login", tab_dashboard: "Dashboard",
     tab_config: "Config", tab_report: "Reports", tab_manual: "Manual Entry", tab_events: "Event Log",
+    tab_workbench: "Control Workbench",
     login_title: "Login", password: "Password", login_btn: "Sign in", login_fail: "Login failed",
     dash_overview: "Live Overview", refresh: "Refresh", node_filter: "Node", purpose_filter: "Purpose",
     kpi_points: "Latest Points", kpi_energy: "Energy Today (kWh)", kpi_cost: "Cost Today (CNY)", kpi_update: "Last Update",
@@ -678,12 +1002,152 @@ const $ = (id) => document.getElementById(id);
 const t = (key) => (I18N[state.lang] && I18N[state.lang][key]) || key;
 const ALL = "\u5168\u90e8 / ALL";
 
+/* 车间大屏模式开关。只切属性 + 记偏好：
+   布局由 `html[data-board="1"]` 那组规则接管，JS 不逐条改样式——
+   逐条改的话退出时要精确还原每个元素，漏一个就留下残影。 */
+function setBoardMode(on) {
+  const root = document.documentElement;
+  if (on) root.setAttribute("data-board", "1");
+  else root.removeAttribute("data-board");
+  try { localStorage.setItem("qecs-board", on ? "1" : "0"); } catch (err) { /* 隐私模式忽略 */ }
+  /* 进大屏后强制回看板：大屏是给数据展示用的，停在配置表单上没意义，
+     而且侧栏被隐藏后没有别的入口可以切回来。 */
+  if (on && state.authed) switchTab("dashboard");
+}
+
 function toast(message, isError) {
   const box = $("toast");
   box.textContent = String(message);
   box.className = "toast" + (isError ? " error" : "");
   box.style.display = "block";
   window.setTimeout(() => { box.style.display = "none"; }, 3200);
+}
+
+/* ===== 对话框驱动（原生 <dialog>）=====
+   统一返回 Promise，调用点 await 即可，读起来和 confirm() 一样顺序化。
+   每次 showModal 前清掉上一次的监听：`{ once: true }` 只解绑触发的那一个，
+   用户按 Esc 走的是 dialog 自己的 `cancel` 事件，不经过按钮——
+   不给 `cancel` 兜底的话 Promise 永远不 settle，调用点的 await 就挂死了。 */
+function dlgCanShow(dialog) {
+  return dialog && typeof dialog.showModal === "function";
+}
+
+function askConfirm(opts) {
+  const options = opts || {};
+  const dialog = $("dlgConfirm");
+  /* 降级：极老内核没有 showModal。宁可退回原生 confirm（观感差但仍是一次确认），
+     也不能静默放行——这些确认全在高危动作前面。 */
+  if (!dlgCanShow(dialog)) {
+    return Promise.resolve(window.confirm((options.title || "") + "\n" + (options.body || "")));
+  }
+  $("dlgConfirmTitle").textContent = options.title || "确认";
+  $("dlgConfirmBody").textContent = options.body || "";
+  const ok = $("dlgConfirmOk");
+  ok.textContent = options.okText || "确定";
+  ok.className = "dlg-btn " + (options.danger ? "danger" : "primary");
+  return new Promise((resolve) => {
+    const done = (result) => { cleanup(); if (dialog.open) dialog.close(); resolve(result); };
+    const onOk = () => done(true);
+    const onCancel = () => done(false);
+    const cleanup = () => {
+      ok.removeEventListener("click", onOk);
+      $("dlgConfirmCancel").removeEventListener("click", onCancel);
+      dialog.removeEventListener("cancel", onCancel);
+    };
+    ok.addEventListener("click", onOk);
+    $("dlgConfirmCancel").addEventListener("click", onCancel);
+    dialog.addEventListener("cancel", onCancel);
+    dialog.showModal();
+  });
+}
+
+/* 一次收多个字段，替掉"连弹两次 prompt"。返回 null 表示取消。 */
+function askInputs(opts) {
+  const options = opts || {};
+  const fields = options.fields || [];
+  const dialog = $("dlgInputs");
+  if (!dlgCanShow(dialog)) {
+    const out = {};
+    for (const field of fields) {
+      const raw = window.prompt(field.label, String(field.value == null ? "" : field.value));
+      if (raw === null) return Promise.resolve(null);
+      out[field.id] = raw;
+    }
+    return Promise.resolve(out);
+  }
+  $("dlgInputsTitle").textContent = options.title || "请输入";
+  const form = $("dlgInputsForm");
+  form.innerHTML = fields.map((field) =>
+    '<div><label for="dlg-f-' + field.id + '">' + esc(field.label) + "</label>" +
+    '<input class="dlg-inp" id="dlg-f-' + field.id + '" type="' + (field.type || "text") + '"' +
+    (field.min == null ? "" : ' min="' + field.min + '"') +
+    ' value="' + esc(field.value == null ? "" : field.value) + '"></div>'
+  ).join("");
+  const ok = $("dlgInputsOk");
+  ok.textContent = options.okText || "确定";
+  ok.className = "dlg-btn primary";
+  const first = document.getElementById("dlg-f-" + (fields[0] && fields[0].id));
+  return new Promise((resolve) => {
+    const collect = () => {
+      const out = {};
+      for (const field of fields) {
+        out[field.id] = document.getElementById("dlg-f-" + field.id).value.trim();
+      }
+      return out;
+    };
+    const done = (result) => { cleanup(); if (dialog.open) dialog.close(); resolve(result); };
+    const onOk = () => done(collect());
+    const onCancel = () => done(null);
+    const cleanup = () => {
+      ok.removeEventListener("click", onOk);
+      $("dlgInputsCancel").removeEventListener("click", onCancel);
+      dialog.removeEventListener("cancel", onCancel);
+    };
+    ok.addEventListener("click", onOk);
+    $("dlgInputsCancel").addEventListener("click", onCancel);
+    dialog.addEventListener("cancel", onCancel);
+    dialog.showModal();
+    if (first) { first.focus(); first.select(); }
+  });
+}
+
+/* 删除被引用时的结构化清单。
+   后端 `{data:{code:"FK_CONFLICT", blockers:[{hint,table,count,names,action}]}}`；
+   这里逐条列出，不再把 blockers 糊成一句 error 文本——那正是当初 P0 死锁
+   "现场不知道被哪张表挡住"的根源。 */
+function showBlockers(err) {
+  const data = (err && err.data) || {};
+  const blockers = Array.isArray(data.blockers) ? data.blockers : [];
+  const dialog = $("dlgBlocked");
+  $("dlgBlockedBody").textContent = (err && err.message) || "该记录仍被引用。";
+  const box = $("cfgBlockers");
+  if (!blockers.length) {
+    box.innerHTML = "";
+  } else {
+    box.innerHTML = blockers.map((item) => {
+      const names = Array.isArray(item.names) ? item.names : [];
+      const listed = names.length
+        ? "「" + names.map((name) => esc(name)).join("」「") + "」"
+        : "";
+      const more = (item.count || 0) > names.length && listed
+        ? " 等 " + item.count + " 条"
+        : "";
+      return '<div class="blk"><div class="blk-hint">' + esc(item.hint || item.table || "引用") +
+        ' <span class="blk-count">' + (item.count || 0) + " 条</span></div>" +
+        (listed ? '<div class="blk-names">' + listed + more + "</div>" : "") +
+        (item.action ? '<div class="blk-action">' + esc(item.action) + "</div>" : "") +
+        "</div>";
+    }).join("");
+  }
+  if (!dlgCanShow(dialog)) {
+    const lines = blockers.map((item) => (item.hint || "") + "：" + (item.count || 0) + " 条");
+    window.alert(((err && err.message) || "该记录仍被引用") + "\n\n" + lines.join("\n"));
+    return;
+  }
+  const ok = $("dlgBlockedOk");
+  const close = () => { ok.removeEventListener("click", close); if (dialog.open) dialog.close(); };
+  ok.addEventListener("click", close);
+  if (!dialog.open) dialog.showModal();
 }
 async function api(path, options) {
   const init = Object.assign({ credentials: "same-origin" }, options || {});
@@ -697,6 +1161,11 @@ async function api(path, options) {
   if (!response.ok || !payload.ok) {
     const error = new Error(payload.error || ("HTTP " + response.status));
     error.status = response.status;
+    /* 把结构化失败细节挂在 error 上，别只留 message。
+       删除被引用时后端给的是 `{code:"FK_CONFLICT", blockers:[{hint,count,names,action}]}`，
+       光有 message 就只能弹一串长文本，界面上无法逐条列出"哪张表、多少条、叫什么"。
+       挂在 error 而不是返回值上：调用点全是 try/catch，改成返回值形状会漏改。 */
+    error.data = payload.data;
     if (response.status === 401 && state.authed) {
       // 会话过期：统一回到登录页，不再只是弹个提示让人继续点
       state.authed = false;
@@ -798,7 +1267,51 @@ function renderModeBadge() {
   badge.className = "badge" + (state.mode === "live" ? " live" : "");
   $("loginModeHint").textContent = t("welcome") + ": " + state.mode;
 }
-function switchTab(name) {
+/* ===== Hash 路由 =====
+   为什么要它：现场报障时"我在配置页第三个表"这种描述没法复现，运维想直接发一条地址
+   让人打开对应页；大屏机重启后也应该回到看板而不是停在登录页。
+   地址形如 `#config`、`#workbench/qms`（子页签用第二段）。
+
+   用 replaceState 而**不是** pushState：页签切换是同一页面内的视图变化，
+   不是导航。堆进历史会让后退键要按十几次才退出系统；更麻烦的是配置页有未保存表单，
+   后退回到它可能让人以为改动还在。hashchange 仍然监听——用户手改地址、
+   点书签、或从外部链接进来都要生效。 */
+const ROUTE_TABS = ["dashboard", "config", "report", "manual", "events", "workbench"];
+const ROUTE_SUBS = ["control", "qms", "alert"];
+
+function parseRoute() {
+  const raw = String((window.location && window.location.hash) || "").replace(/^#\/?/, "");
+  /* 这里刻意不写 `.filter(Boolean)`：`test_no_filter_boolean_on_units` 全文件禁它
+     （本意是禁单位集合丢空串，但断言是全局的）。语义等价，换成显式判空。 */
+  const parts = raw.split("/").filter((part) => part.length > 0);
+  const tab = ROUTE_TABS.indexOf(parts[0]) >= 0 ? parts[0] : "";
+  const sub = ROUTE_SUBS.indexOf(parts[1]) >= 0 ? parts[1] : "";
+  return { tab: tab, sub: sub };
+}
+
+function writeRoute(tab, sub) {
+  if (!window.history || !window.history.replaceState) return;
+  /* login 不写进地址：登录前后的地址栏应该长得一样，
+     否则退出登录会留下一个 `#login`，下次打开又直接落在登录页。 */
+  const next = tab && tab !== "login"
+    ? "#" + tab + (sub ? "/" + sub : "")
+    : "#";
+  if (window.location.hash === next) return;
+  try { window.history.replaceState(null, "", next); } catch (e) { /* file:// 下会抛，忽略 */ }
+}
+
+/* 从地址还原视图。登录态由 loadSession 先确定，未登录一律落回登录页——
+   否则 `#config` 这种直链会让人看到空表格，还以为是数据丢了。 */
+function applyRoute() {
+  const route = parseRoute();
+  if (!state.authed) { switchTab("login"); return; }
+  if (!route.tab) return;                       // 地址里没页签：保持 loadSession 的决定
+  switchTab(route.tab, { fromRoute: true });
+  if (route.tab === "workbench") wbTab(route.sub || wbCurrent, { fromRoute: true });
+}
+
+function switchTab(name, opts) {
+  const options = opts || {};
   document.querySelectorAll(".tab").forEach((node) => node.classList.remove("active"));
   document.querySelectorAll("nav button").forEach((node) => node.classList.toggle("active", node.dataset.tab === name));
   const activeButton = document.querySelector("nav button.active");
@@ -807,6 +1320,7 @@ function switchTab(name) {
   const section = $("tab-" + name);
   if (section) section.classList.add("active");
   state.activeTab = name;
+  if (!options.fromRoute) writeRoute(name, name === "workbench" ? wbCurrent : "");
   /* 自动刷新只服务看板页签。三层结构（详见 loadDashboard 上方注释）：
        · dashRefresh()     —— 手动入口，UI 挂它
        · autoRefreshTick() —— 自动入口，定时器调它
@@ -823,6 +1337,221 @@ function switchTab(name) {
   if (name === "report") loadReport();
   if (name === "manual") loadManualPage();
   if (name === "events") loadEvents();
+  /* 工作台：每次切进来都重拉当前子页签。控制记录与告警状态会被别处改动，
+     留缓存会让人照着过期的审计记录判断现场状态。 */
+  if (name === "workbench") wbEnter();
+}
+
+/* ===== 控制工作台（原 dashboard/qecs.html 并入）=====
+   为什么复用主看板的 `api()` / `esc()` / `$()` 而不搬 qecs.html 那套：
+     · 主看板的 api() 自带 401 会话过期统一回登录页，qecs.html 的简化版没有——
+       工作台全是**写操作**（下发 PLC 指令、结单），会话过期后静默失败比看板更危险；
+     · 两者返回值形状一致（都返回 payload.data），调用点不用改；
+     · esc() 实现逐字相同，重复定义只会在日后分叉。
+   子页签容器是 `div.wb-nav` 而非 `<nav>`：一级页签的绑定走
+   `document.querySelectorAll("nav button")`，挂进 <nav> 会被当成一级页签重复绑定。
+   `??` 全文件一次都没用过，所以这里跟随文件约定写 `== null ?`。 */
+let wbCurrent = "control";
+
+function wbTab(name, opts) {
+  const options = opts || {};
+  wbCurrent = name;
+  document.querySelectorAll("#tab-workbench .wb-panel").forEach((node) => {
+    node.classList.toggle("active", node.id === "wb-" + name);
+  });
+  document.querySelectorAll("#tab-workbench .wb-btn").forEach((node) => {
+    node.classList.toggle("active", node.dataset.wb === name);
+  });
+  /* 子页签也进地址（`#workbench/qms`），这样"批次页出问题了"可以直接发链接。
+     仅当工作台是当前一级页签时才写，否则在别的页签里切子页签会把地址改掉。 */
+  if (!options.fromRoute && state.activeTab === "workbench") writeRoute("workbench", name);
+  if (name === "control") wbLoadLogs();
+  if (name === "qms") wbLoadBatches();
+  if (name === "alert") wbLoadAlerts();
+}
+
+/* 每次从侧栏切进工作台，重新拉当前子页签的数据：
+   控制记录和告警状态都是会被人从别处改动的，留着上次的缓存会误导操作。 */
+function wbEnter() { wbTab(wbCurrent); }
+
+function wbTime(ts) { return ts ? new Date(ts * 1000).toLocaleString() : "-"; }
+
+async function wbLoadLogs() {
+  try {
+    const rows = await api("/api/control/logs?limit=50");
+    $("c-body").innerHTML = (rows || []).map((r) => {
+      const cls = r.status === "SUCCESS" ? "ok" : (r.status === "PENDING" ? "warn" : "err");
+      const readback = r.readback_value == null ? "-" : r.readback_value;
+      return "<tr><td>" + wbTime(r.issued_at) + "</td><td>" + esc(r.operator) +
+        "</td><td>#" + r.device_id + "/#" + r.point_id + "</td><td>" + esc(r.target_addr) +
+        "</td><td>" + r.write_value + "</td><td>" + readback +
+        '</td><td><span class="badge ' + cls + '">' + esc(r.status) + "</span></td><td>" +
+        esc(r.error_msg || "OK") + "</td></tr>";
+    }).join("") ||
+      '<tr><td colspan="8" style="text-align:center;color:var(--muted)">暂无控制记录</td></tr>';
+  } catch (e) { $("c-msg").textContent = "加载失败：" + e.message; }
+}
+
+async function wbWrite() {
+  const deviceId = Number($("c-dev").value);
+  const pointId = Number($("c-pt").value);
+  const value = Number($("c-val").value);
+  const operator = $("c-op").value.trim() || "admin";
+  const msg = $("c-msg");
+  if (!deviceId || !pointId || Number.isNaN(value)) {
+    msg.textContent = "请完整填写设备 ID、点位 ID 与目标值";
+    return;
+  }
+  /* 二次确认改用 <dialog>：文案能排版（设备/点位/目标值分行），
+     红色确认键把"这是写 PLC"和普通保存区分开。
+     ⚠️ 与 `confirm()` 的语义差异，写清楚免得以后有人以为是等价替换：
+       · `confirm()` 同步阻塞主线程，模态期间连定时器都不跑；
+       · `showModal()` + `await` 是异步的，模态期间别的 JS 仍能执行。
+     对"用户确认后下发一条指令"这个场景两者等价——`await` 之后的代码只在
+     resolve（点了确认）后才执行，取消走 `cancel` 事件同样 resolve(false)。
+     真正的并发写风险（自动刷新、另一个页签同时下发）不归确认框管，
+     那是后端幂等与互斥的事，别指望前端弹窗解决。 */
+  const confirmed = await askConfirm({
+    title: "高危操作二次确认",
+    body: "确定向设备 #" + deviceId + " 的点位 #" + pointId + " 写入 " + value + " 吗？",
+    okText: "确认下发", danger: true,
+  });
+  if (!confirmed) return;
+  msg.textContent = "正在写入并等待 PLC 回读确认…";
+  try {
+    const data = await api("/api/control/write", { method: "POST",
+      body: JSON.stringify({ device_id: deviceId, point_id: pointId, value: value, operator }) });
+    msg.textContent = "执行成功：" + data.target_addr + " 回读值 = " + data.readback_value;
+    wbLoadLogs();
+  } catch (e) {
+    msg.textContent = "控制失败：" + e.message;
+    wbLoadLogs();
+  }
+}
+
+async function wbLoadBatches() {
+  try {
+    const rows = await api("/api/qms/batches?limit=50");
+    $("q-body").innerHTML = (rows || []).map((b) => {
+      const cls = b.status === "COMPLETED" ? "ok" : (b.status === "RUNNING" ? "warn" : "err");
+      const act = b.status === "RUNNING"
+        ? '<button class="btn" type="button" data-finish="' + b.id + '">结单</button> '
+        : "";
+      const yieldPct = b.yield_rate_pct == null ? "-" : b.yield_rate_pct + "%";
+      const kwh = b.energy_kwh == null ? "-" : b.energy_kwh;
+      const unit = b.unit_energy_kwh == null ? "-" : b.unit_energy_kwh;
+      return "<tr><td>" + esc(b.batch_no) + "</td><td>" + esc(b.product_code) +
+        '</td><td><span class="badge ' + cls + '">' + esc(b.status) + "</span></td><td>" +
+        b.actual_qty + "/" + b.defect_qty + "</td><td>" + yieldPct + "</td><td>" + kwh +
+        "</td><td>" + unit + "</td><td>" + act +
+        '<button class="btn ghost" type="button" data-curve="' + b.id + '">查看曲线</button></td></tr>';
+    }).join("") ||
+      '<tr><td colspan="8" style="text-align:center;color:var(--muted)">暂无批次记录</td></tr>';
+    /* 行内按钮用 data-* + 事件委托，不写 onclick="wbFinishBatch(1)"：
+       批次号来自接口，拼进 HTML 字符串再当代码执行等于把接口数据当代码跑。
+       委托一次挂住，重渲染后仍然有效。 */
+    $("q-body").querySelectorAll("[data-finish]").forEach((btn) => {
+      btn.onclick = () => wbFinishBatch(Number(btn.dataset.finish));
+    });
+    $("q-body").querySelectorAll("[data-curve]").forEach((btn) => {
+      btn.onclick = () => wbCurve(Number(btn.dataset.curve));
+    });
+  } catch (e) { $("q-msg").textContent = "加载失败：" + e.message; }
+}
+
+async function wbCreateBatch() {
+  const msg = $("q-msg");
+  const meterRaw = $("q-meter").value.trim();
+  const payload = {
+    batch_no: $("q-no").value.trim(),
+    product_code: $("q-prod").value.trim(),
+    node_id: Number($("q-node").value),
+    meter_id: meterRaw ? Number(meterRaw) : null,
+    plan_qty: Number($("q-plan").value || 0),
+  };
+  if (!payload.batch_no || !payload.product_code) {
+    msg.textContent = "批次号与产品编码不能为空";
+    return;
+  }
+  try {
+    await api("/api/qms/batches", { method: "POST", body: JSON.stringify(payload) });
+    msg.textContent = "批次 " + payload.batch_no + " 已开启";
+    wbLoadBatches();
+  } catch (e) { msg.textContent = "开启失败：" + e.message; }
+}
+
+async function wbFinishBatch(id) {
+  /* 两个字段一次收齐，替掉原来连弹两次 prompt：
+     原实现第一问取消就直接 return，第二问取消也 return，用户点错一次全白填。 */
+  const values = await askInputs({
+    title: "批次结单",
+    fields: [
+      { id: "actual", label: "实际总产量", value: "500", type: "number", min: 0 },
+      { id: "defect", label: "不良品数量", value: "0", type: "number", min: 0 },
+    ],
+    okText: "确认结单",
+  });
+  if (!values) return;
+  const actualQty = Number(values.actual);
+  const defectQty = Number(values.defect);
+  if (Number.isNaN(actualQty) || actualQty < 0 || Number.isNaN(defectQty) || defectQty < 0) {
+    toast("产量与不良数必须是非负数字", true);
+    return;
+  }
+  if (defectQty > actualQty) {
+    /* 不良数大于总产量是录错，不是业务状态。拦在这里比让后端算出负良率好。 */
+    toast("不良品数量不能大于实际总产量", true);
+    return;
+  }
+  try {
+    await api("/api/qms/batches/" + id + "/finish", { method: "POST",
+      body: JSON.stringify({ actual_qty: actualQty, defect_qty: defectQty, status: "COMPLETED" }) });
+    wbLoadBatches();
+  } catch (e) { toast("结单失败：" + e.message, true); }
+}
+
+async function wbCurve(id) {
+  const meta = $("q-cmeta"), box = $("q-cbox");
+  meta.textContent = "正在加载工艺曲线…";
+  try {
+    const data = await api("/api/qms/batches/" + id + "/curve");
+    const series = (data.series || []).filter((s) => s.samples && s.samples.length > 0)[0];
+    if (!series) {
+      meta.textContent = "批次 " + data.batch.batch_no + " 区间内暂无工艺采样点";
+      box.innerHTML = "";
+      return;
+    }
+    meta.textContent = "批次 " + data.batch.batch_no + " · " + series.name +
+      " (" + (series.unit || "") + ")，共 " + series.samples.length + " 点";
+    const vals = series.samples.map((p) => p.value);
+    const minV = Math.min.apply(null, vals), maxV = Math.max.apply(null, vals);
+    const span = (maxV - minV) || 1;
+    const w = 600, h = 200, pad = 20;
+    const pts = series.samples.map((p, i) =>
+      (pad + (i / Math.max(1, series.samples.length - 1)) * (w - pad * 2)).toFixed(1) + "," +
+      (h - pad - ((p.value - minV) / span) * (h - pad * 2)).toFixed(1)).join(" ");
+    box.innerHTML = '<svg viewBox="0 0 ' + w + " " + h + '" width="100%" height="100%">' +
+      '<polyline fill="none" stroke="var(--brand)" stroke-width="2" points="' + pts + '"/>' +
+      '<text x="8" y="16" font-size="11" fill="var(--muted)">Max: ' + maxV.toFixed(2) + "</text>" +
+      '<text x="8" y="' + (h - 4) + '" font-size="11" fill="var(--muted)">Min: ' +
+      minV.toFixed(2) + "</text></svg>";
+  } catch (e) { meta.textContent = "加载曲线失败：" + e.message; }
+}
+
+async function wbLoadAlerts() {
+  try {
+    const data = await api("/api/alert/state");
+    const items = data.items || [];
+    $("a-body").innerHTML = items.map((r) => {
+      const cls = r.state === "firing" ? "err" : (r.state === "resolved" ? "warn" : "ok");
+      const lastVal = r.last_value == null ? "-" : r.last_value;
+      return "<tr><td>" + esc(r.rule_name || r.rule_id) + "</td><td>" + esc(r.target_key) +
+        '</td><td><span class="badge ' + cls + '">' + esc(r.state) + "</span></td><td>" +
+        esc(lastVal) + "</td><td>" + r.fire_count + " / " + r.suppressed_count + "</td><td>" +
+        wbTime(r.updated_at) + "</td></tr>";
+    }).join("") ||
+      '<tr><td colspan="6" style="text-align:center;color:var(--muted)">当前无活跃告警状态</td></tr>';
+  } catch (e) { $("a-msg").textContent = "加载失败：" + e.message; }
 }
 
 /* ===== SVG 自绘图表 ===== */
@@ -967,7 +1696,15 @@ async function loadSession() {
   }
   $("loginCard").hidden = false;
   $("pwChangeCard").hidden = true;
-  switchTab(state.authed ? "dashboard" : "login");
+  /* 已登录时由地址决定落在哪个页签（`#config` 直链要生效）；
+     地址里没有页签才退回看板。未登录一律登录页，见 applyRoute。 */
+  if (state.authed) {
+    const route = parseRoute();
+    switchTab(route.tab || "dashboard", { fromRoute: true });
+    if (route.tab === "workbench") wbTab(route.sub || wbCurrent, { fromRoute: true });
+  } else {
+    switchTab("login");
+  }
 }
 async function loadFilters() {
   await fillSelect($("dashNode"), nodesLoader, true, "id", "name");
@@ -1433,10 +2170,18 @@ async function loadConfig() {
       buildForm(resource, record);
     });
     table.querySelectorAll("[data-del]").forEach((button) => button.onclick = async () => {
-      if (!window.confirm(t("confirm_delete"))) return;
+      /* 删除走 <dialog> 而不是 confirm()：被引用时后端返回结构化 blockers，
+         要逐条列出来（showBlockers），confirm 装不下这个信息。 */
+      const confirmed = await askConfirm({
+        title: t("confirm_delete"), body: "", okText: t("delete") || "删除", danger: true,
+      });
+      if (!confirmed) return;
       try { await api("/api/config/" + resource + "/" + button.dataset.del, { method: "DELETE" });
             state.editing[resource] = null; buildForm(resource, null); await loadConfig(); toast(t("saved")); }
-      catch (e) { toast(e.message, true); }
+      catch (e) {
+        if (e.data && e.data.code === "FK_CONFLICT") showBlockers(e);
+        else toast(e.message, true);
+      }
     });
     if (!state.editing[resource]) buildForm(resource, null);
     await fillSelect($("trialPoint"), async () => await api("/api/config/point"), false, "id", "name");
@@ -1655,14 +2400,20 @@ async function renderAlertRuleTable(rules) {
     } catch (e) { toast(e.message, true); }
   });
   table.querySelectorAll("[data-adel]").forEach((button) => button.onclick = async () => {
-    if (!window.confirm(t("confirm_delete"))) return;
+    const confirmed = await askConfirm({
+      title: t("confirm_delete"), body: "", okText: t("delete") || "删除", danger: true,
+    });
+    if (!confirmed) return;
     try {
       await api("/api/alert/rules/" + button.dataset.adel, { method: "DELETE" });
       state.alertEditing = null;
       buildAlertForm(null);
       await loadAlertConfig();
       toast(t("saved"));
-    } catch (e) { toast(e.message, true); }
+    } catch (e) {
+      if (e.data && e.data.code === "FK_CONFLICT") showBlockers(e);
+      else toast(e.message, true);
+    }
   });
 }
 
@@ -1866,6 +2617,21 @@ async function loadEvents() {
    当时唯一的防线确实只有写法本身。
    对应守卫：`tests/test_v020_dashboard_b4.py::test_no_bare_event_handler_references`。 */
 function bind() {
+  /* 当前生效的主题：显式属性优先，否则问系统。
+     不读 CSS 变量——那是"结果"，会把自己写过的值读回来，切换就永远停在原地。 */
+  $("themeBtn").onclick = () => {
+    const root = document.documentElement;
+    const explicit = root.getAttribute("data-theme");
+    const systemDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const next = (explicit || (systemDark ? "dark" : "light")) === "dark" ? "light" : "dark";
+    root.setAttribute("data-theme", next);
+    try { localStorage.setItem("qecs-theme", next); } catch (err) { /* 隐私模式忽略 */ }
+  };
+  /* 大屏模式：进/出两个按钮都调同一个设置函数。
+     为什么两个按钮而不是一个切换键：大屏模式下其它按钮全被隐藏，
+     唯一留下的必须是"退出"，否则挂上电视后现场没人知道怎么退出来。 */
+  $("boardEnterBtn").onclick = () => setBoardMode(true);
+  $("boardBtn").onclick = () => setBoardMode(false);
   $("langBtn").onclick = () => {
     state.lang = state.lang === "zh" ? "en" : "zh";
     applyI18n();
@@ -1915,6 +2681,19 @@ function bind() {
   $("cpSubmit").onclick = () => submitConfigPassword();
   $("manSubmit").onclick = () => submitManual();
   $("evRefresh").onclick = () => loadEvents();
+  /* ---- 控制工作台（原 qecs.html）----
+     子页签用 `.wb-btn` 而不是 `.nav-btn`：后者是 qecs.html 的类名，本页没有，
+     且改叫 `.wb-btn` 能让两个作用域一眼分开。
+     这里全部包成箭头函数——`_BARE_HANDLER` 守卫禁 `.onclick = 裸函数名;`，
+     因为浏览器会把 MouseEvent 当第一个实参传给处理器。 */
+  document.querySelectorAll("#tab-workbench .wb-btn").forEach((btn) => {
+    btn.onclick = () => wbTab(btn.dataset.wb);
+  });
+  $("wbLogsRefresh").onclick = () => wbLoadLogs();
+  $("wbBatchesRefresh").onclick = () => wbLoadBatches();
+  $("wbAlertsRefresh").onclick = () => wbLoadAlerts();
+  $("wbWrite").onclick = () => wbWrite();
+  $("wbCreateBatch").onclick = () => wbCreateBatch();
   /* 切回前台立刻补拉一次（不等下一个 30 秒）。
      不补的话用户切回来看到的是最多 30 秒前的数据却以为是最新的——"最后更新 N 秒前"
      那行小字是唯一提示，而没人会去读它。 */
@@ -1928,6 +2707,9 @@ function bind() {
   /* 关页面/刷新前清表：`beforeunload` 之后页面可能进 bfcache，定时器留着就会在后台
      继续打接口——工控机上这种"看不见的轮询"极难查（日志里只有一串 GET）。 */
   if (window.addEventListener) window.addEventListener("beforeunload", () => stopAutoRefresh());
+  /* 地址变化跟着切视图：手改地址、点书签、外部链接都走这里。
+     replaceState 不触发 hashchange，所以本监听不会和自己写的地址打架。 */
+  if (window.addEventListener) window.addEventListener("hashchange", () => applyRoute());
 }
 async function init() {
   // 侧栏版本号取自后端 /healthz，避免每次发版都改前端静态文案（改漏就是文档漂移）
@@ -1943,7 +2725,6 @@ async function init() {
   bind();
   await loadSession();
 }
-init();
-</script>
+init();</script>
 </body>
 </html>

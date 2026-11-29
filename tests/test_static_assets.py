@@ -115,7 +115,9 @@ def test_dashboard_alert_region_is_wired_and_shows_relative_heartbeat(isolated_d
     )
 
     # ④ 心跳定时器：config 分支启动，非 config 分支必须停
-    switch_match = re.search(r"function switchTab\(name\)\s*\{(.*?)\n\}", text, re.S)
+    # 参数表允许有第二参（路由加了 `opts`）。这里守的是"函数体里有没有那两个分支"，
+    # 把签名写死会让一次纯签名的改动把这条守卫打成红——那不是它要检查的东西。
+    switch_match = re.search(r"function switchTab\(name[^)]*\)\s*\{(.*?)\n\}", text, re.S)
     assert switch_match, "找不到 switchTab 函数体"
     switch_body = switch_match.group(1)
     assert "startAlertHeart()" in switch_body, "切到「配置」应启动心跳重算"

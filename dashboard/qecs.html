@@ -1,224 +1,72 @@
 <!DOCTYPE html>
 <html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>QECS 2.0 扩展工作台（设备控制 / 批次质量 / 实时告警）</title>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>QECS · 控制工作台已并入主看板</title>
   <style>
     :root {
-      --bg: #f4f6fb; --card: #ffffff; --border: #e5e9f2; --text: #0f172a; --muted: #64748b;
-      --brand: #2563eb; --danger: #dc2626; --ok: #059669; --warn: #b45309;
+      --bg: #f5f6f7; --surface: #ffffff; --line: #e4e7e9;
+      --ink: #16191c; --ink-2: #4a5157; --muted: #838b92; --brand: #0f766e;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #0b1120; --card: #131c2e; --border: #233149; --text: #e8eefb; --muted: #8494ae;
-        --brand: #60a5fa; --danger: #f87171; --ok: #34d399; --warn: #fbbf24;
+        --bg: #101213; --surface: #17191b; --line: #292d30;
+        --ink: #e8eaeb; --ink-2: #b0b6ba; --muted: #848c91; --brand: #2dd4bf;
       }
     }
+    html[data-theme="light"] {
+      --bg: #f5f6f7; --surface: #ffffff; --line: #e4e7e9;
+      --ink: #16191c; --ink-2: #4a5157; --muted: #838b92; --brand: #0f766e;
+      color-scheme: light;
+    }
+    html[data-theme="dark"] {
+      --bg: #101213; --surface: #17191b; --line: #292d30;
+      --ink: #e8eaeb; --ink-2: #b0b6ba; --muted: #848c91; --brand: #2dd4bf;
+      color-scheme: dark;
+    }
     * { box-sizing: border-box; }
-    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; margin: 0; padding: 20px; background: var(--bg); color: var(--text); font-size: 13.5px; }
-    .topbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 18px; }
-    .topbar h1 { margin: 0 auto 0 0; font-size: 18px; }
-    .nav-btn { padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--text); cursor: pointer; font-weight: 500; }
-    .nav-btn.active { background: var(--brand); color: #fff; border-color: var(--brand); }
-    .panel { display: none; }
-    .panel.active { display: block; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; margin-bottom: 16px; }
-    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
-    .card h3 { margin: 0 0 12px 0; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
-    .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; }
-    .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-    .field input { width: 100%; padding: 7px 9px; border-radius: 7px; border: 1px solid var(--border); background: var(--bg); color: var(--text); }
-    .btn { padding: 7px 14px; border-radius: 7px; border: none; background: var(--brand); color: #fff; cursor: pointer; font-weight: 500; }
-    .btn.danger { background: var(--danger); }
-    .btn.ghost { background: transparent; border: 1px solid var(--border); color: var(--text); }
-    .table-wrap { overflow-x: auto; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
-    th { color: var(--muted); font-size: 12px; }
-    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
-    .badge.ok { background: rgba(5,150,105,.15); color: var(--ok); }
-    .badge.warn { background: rgba(180,83,9,.15); color: var(--warn); }
-    .badge.err { background: rgba(220,38,38,.15); color: var(--danger); }
-    .msg { margin-top: 8px; font-size: 12px; color: var(--muted); min-height: 18px; }
-    .svg-box { width: 100%; height: 220px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); margin-top: 10px; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+      background: var(--bg); color: var(--ink); font-size: 13.5px;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+    .box { width: 100%; max-width: 460px; background: var(--surface);
+      border: 1px solid var(--line); border-radius: 4px; padding: 28px 26px; }
+    h1 { margin: 0 0 6px; font-size: 17px; font-weight: 650; }
+    p { margin: 0 0 16px; color: var(--ink-2); line-height: 1.65; }
+    ul { margin: 0 0 20px; padding-left: 20px; color: var(--muted); line-height: 1.8; font-size: 13px; }
+    a { display: inline-block; padding: 8px 16px; border-radius: 4px;
+      background: var(--brand); color: #fff; text-decoration: none; font-weight: 500; }
+    a:hover { filter: brightness(1.08); }
+    .hint { margin: 14px 0 0; font-size: 12px; color: var(--muted); }
   </style>
-</head>
-<body>
-  <div class="topbar">
-    <h1>QECS 2.0 生产控制与质量工作台</h1>
-    <button class="nav-btn active" data-tab="p-control" onclick="QECS.tab('p-control')">设备远程控制</button>
-    <button class="nav-btn" data-tab="p-qms" onclick="QECS.tab('p-qms')">批次质量与单品能耗</button>
-    <button class="nav-btn" data-tab="p-alert" onclick="QECS.tab('p-alert')">全厂告警状态 (EMS 0.2.0)</button>
-    <a class="nav-btn" href="/" style="text-decoration:none;">← 返回能源主看板</a>
-  </div>
-
-  <section id="p-control" class="panel active">
-    <div class="card">
-      <h3><span>西门子 S7 PLC 远程控制（二次确认 + 延迟回读闭环）</span><button class="btn ghost" onclick="QECS.loadLogs()">刷新审计</button></h3>
-      <div class="form">
-        <div class="field"><label>设备 ID</label><input id="c-dev" type="number" min="1" placeholder="如 1" /></div>
-        <div class="field"><label>可写点位 ID</label><input id="c-pt" type="number" min="1" placeholder="如 10" /></div>
-        <div class="field"><label>目标值 (BOOL填0/1)</label><input id="c-val" type="number" step="any" /></div>
-        <div class="field"><label>操作员</label><input id="c-op" value="admin" /></div>
-        <div class="field"><button class="btn danger" onclick="QECS.writeCmd()">下发控制指令</button></div>
-      </div>
-      <div id="c-msg" class="msg"></div>
-    </div>
-    <div class="card">
-      <h3>远程控制指令审计记录</h3>
-      <div class="table-wrap">
-        <table><thead><tr><th>时间</th><th>操作员</th><th>设备/点位</th><th>S7地址</th><th>写入值</th><th>回读值</th><th>状态</th><th>结果说明</th></tr></thead><tbody id="c-body"></tbody></table>
-      </div>
-    </div>
-  </section>
-
-  <section id="p-qms" class="panel">
-    <div class="grid">
-      <div class="card" style="margin-bottom:0;">
-        <h3>开启新生产批次</h3>
-        <div class="form">
-          <div class="field"><label>批次号</label><input id="q-no" placeholder="B20261128-01" /></div>
-          <div class="field"><label>产品编码</label><input id="q-prod" placeholder="PROD-01" /></div>
-          <div class="field"><label>产线节点 ID</label><input id="q-node" type="number" min="1" value="1" /></div>
-          <div class="field"><label>关联计量表 ID</label><input id="q-meter" type="number" min="1" placeholder="可选" /></div>
-          <div class="field"><label>计划产量</label><input id="q-plan" type="number" min="0" value="500" /></div>
-          <div class="field"><button class="btn" onclick="QECS.createBatch()">开启批次</button></div>
-        </div>
-        <div id="q-msg" class="msg"></div>
-      </div>
-      <div class="card" style="margin-bottom:0;">
-        <h3>批次工艺参数曲线回溯</h3>
-        <div id="q-cmeta" class="msg">点击下方批次中的「查看曲线」加载同产线工艺历史数据</div>
-        <div id="q-cbox" class="svg-box"></div>
-      </div>
-    </div>
-    <div class="card">
-      <h3><span>生产批次与单品能耗核算</span><button class="btn ghost" onclick="QECS.loadBatches()">刷新批次</button></h3>
-      <div class="table-wrap">
-        <table><thead><tr><th>批次号</th><th>产品</th><th>状态</th><th>实产/不良</th><th>良率</th><th>耗电量(kWh)</th><th>单品能耗(kWh/件)</th><th>操作</th></tr></thead><tbody id="q-body"></tbody></table>
-      </div>
-    </div>
-  </section>
-
-  <section id="p-alert" class="panel">
-    <div class="card">
-      <h3><span>实时告警状态（复用 EMS 0.2.0 原生告警引擎）</span><button class="btn ghost" onclick="QECS.loadAlerts()">刷新状态</button></h3>
-      <div id="a-msg" class="msg">规则配置与企微/钉钉 Webhook 测试可直接在主看板「配置 → 告警」中维护</div>
-      <div class="table-wrap">
-        <table><thead><tr><th>规则名称</th><th>目标对象</th><th>当前状态</th><th>最近触发值</th><th>累计触发/抑制</th><th>最近更新时间</th></tr></thead><tbody id="a-body"></tbody></table>
-      </div>
-    </div>
-  </section>
-
   <script>
-    window.QECS = (() => {
-      const fmt = (ts) => ts ? new Date(ts * 1000).toLocaleString() : "-";
-      const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
-      async function api(url, opts = {}) {
-        const res = await fetch(url, { credentials: "same-origin", headers: { "Content-Type": "application/json", ...(opts.headers || {}) }, ...opts });
-        const body = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
-        if (!res.ok || body.ok === false) throw new Error(body.error || `请求失败 (${res.status})`);
-        return body.data;
-      }
-      function tab(id) {
-        document.querySelectorAll(".panel").forEach((el) => el.classList.toggle("active", el.id === id));
-        document.querySelectorAll(".nav-btn").forEach((el) => el.classList.toggle("active", el.dataset.tab === id));
-        if (id === "p-control") loadLogs();
-        if (id === "p-qms") loadBatches();
-        if (id === "p-alert") loadAlerts();
-      }
-      async function loadLogs() {
-        try {
-          const rows = await api("/api/control/logs?limit=50");
-          document.getElementById("c-body").innerHTML = rows.map((r) => {
-            const cls = r.status === "SUCCESS" ? "ok" : (r.status === "PENDING" ? "warn" : "err");
-            return `<tr><td>${fmt(r.issued_at)}</td><td>${esc(r.operator)}</td><td>#${r.device_id}/#${r.point_id}</td><td>${esc(r.target_addr)}</td><td>${r.write_value}</td><td>${r.readback_value ?? "-"}</td><td><span class="badge ${cls}">${esc(r.status)}</span></td><td>${esc(r.error_msg || "OK")}</td></tr>`;
-          }).join("") || `<tr><td colspan="8" style="text-align:center;color:var(--muted)">暂无控制记录</td></tr>`;
-        } catch (e) { document.getElementById("c-msg").textContent = "加载失败: " + e.message; }
-      }
-      async function writeCmd() {
-        const device_id = Number(document.getElementById("c-dev").value);
-        const point_id = Number(document.getElementById("c-pt").value);
-        const value = Number(document.getElementById("c-val").value);
-        const operator = document.getElementById("c-op").value.trim() || "admin";
-        const msg = document.getElementById("c-msg");
-        if (!device_id || !point_id || Number.isNaN(value)) { msg.textContent = "请完整填写设备 ID、点位 ID 与目标值"; return; }
-        if (!window.confirm(`【高危操作二次确认】\n确定向设备 #${device_id} 的点位 #${point_id} 写入 ${value} 吗？`)) return;
-        msg.textContent = "正在写入并等待 PLC 回读确认...";
-        try {
-          const d = await api("/api/control/write", { method: "POST", body: JSON.stringify({ device_id, point_id, value, operator }) });
-          msg.textContent = `执行成功：${d.target_addr} 回读值 = ${d.readback_value}`;
-          loadLogs();
-        } catch (e) { msg.textContent = "控制失败: " + e.message; loadLogs(); }
-      }
-      async function loadBatches() {
-        try {
-          const rows = await api("/api/qms/batches?limit=50");
-          document.getElementById("q-body").innerHTML = rows.map((b) => {
-            const cls = b.status === "COMPLETED" ? "ok" : (b.status === "RUNNING" ? "warn" : "err");
-            const act = b.status === "RUNNING" ? `<button class="btn" onclick="QECS.finishBatch(${b.id})">结单</button> ` : "";
-            return `<tr><td>${esc(b.batch_no)}</td><td>${esc(b.product_code)}</td><td><span class="badge ${cls}">${esc(b.status)}</span></td><td>${b.actual_qty}/${b.defect_qty}</td><td>${b.yield_rate_pct != null ? b.yield_rate_pct + "%" : "-"}</td><td>${b.energy_kwh ?? "-"}</td><td>${b.unit_energy_kwh ?? "-"}</td><td>${act}<button class="btn ghost" onclick="QECS.curve(${b.id})">查看曲线</button></td></tr>`;
-          }).join("") || `<tr><td colspan="8" style="text-align:center;color:var(--muted)">暂无批次记录</td></tr>`;
-        } catch (e) { document.getElementById("q-msg").textContent = "加载失败: " + e.message; }
-      }
-      async function createBatch() {
-        const msg = document.getElementById("q-msg");
-        const m = document.getElementById("q-meter").value.trim();
-        const payload = {
-          batch_no: document.getElementById("q-no").value.trim(),
-          product_code: document.getElementById("q-prod").value.trim(),
-          node_id: Number(document.getElementById("q-node").value),
-          meter_id: m ? Number(m) : null,
-          plan_qty: Number(document.getElementById("q-plan").value || 0),
-        };
-        try {
-          await api("/api/qms/batches", { method: "POST", body: JSON.stringify(payload) });
-          msg.textContent = `批次 ${payload.batch_no} 已开启`;
-          loadBatches();
-        } catch (e) { msg.textContent = "开启失败: " + e.message; }
-      }
-      async function finishBatch(id) {
-        const rawA = window.prompt("请输入实际总产量：", "500");
-        if (rawA === null || rawA.trim() === "") return;
-        const actual_qty = Number(rawA);
-        if (Number.isNaN(actual_qty) || actual_qty < 0) return;
-        const rawD = window.prompt("请输入不良品数量：", "0");
-        if (rawD === null || rawD.trim() === "") return;
-        const defect_qty = Number(rawD);
-        if (Number.isNaN(defect_qty) || defect_qty < 0) return;
-        try {
-          await api(`/api/qms/batches/${id}/finish`, { method: "POST", body: JSON.stringify({ actual_qty, defect_qty, status: "COMPLETED" }) });
-          loadBatches();
-        } catch (e) { alert("结单失败: " + e.message); }
-      }
-      async function curve(id) {
-        const meta = document.getElementById("q-cmeta"), box = document.getElementById("q-cbox");
-        meta.textContent = "正在加载工艺曲线...";
-        try {
-          const data = await api(`/api/qms/batches/${id}/curve`);
-          const s = (data.series || []).find((x) => x.samples && x.samples.length > 0);
-          if (!s) { meta.textContent = `批次 ${data.batch.batch_no} 区间内暂无工艺采样点`; box.innerHTML = ""; return; }
-          meta.textContent = `批次 ${data.batch.batch_no} · ${s.name} (${s.unit || ""})，共 ${s.samples.length} 点`;
-          const vals = s.samples.map((p) => p.value), minV = Math.min(...vals), maxV = Math.max(...vals), span = (maxV - minV) || 1;
-          const w = 600, h = 200, pad = 20;
-          const pts = s.samples.map((p, i) => `${(pad + (i / Math.max(1, s.samples.length - 1)) * (w - pad * 2)).toFixed(1)},${(h - pad - ((p.value - minV) / span) * (h - pad * 2)).toFixed(1)}`).join(" ");
-          box.innerHTML = `<svg viewBox="0 0 ${w} ${h}" width="100%" height="100%"><polyline fill="none" stroke="var(--brand)" stroke-width="2" points="${pts}" /><text x="8" y="16" font-size="11" fill="var(--muted)">Max: ${maxV.toFixed(2)}</text><text x="8" y="${h - 4}" font-size="11" fill="var(--muted)">Min: ${minV.toFixed(2)}</text></svg>`;
-        } catch (e) { meta.textContent = "加载曲线失败: " + e.message; }
-      }
-      async function loadAlerts() {
-        try {
-          const data = await api("/api/alert/state");
-          const items = data.items || [];
-          document.getElementById("a-body").innerHTML = items.map((r) => {
-            const cls = r.state === "firing" ? "err" : (r.state === "resolved" ? "warn" : "ok");
-            return `<tr><td>${esc(r.rule_name || r.rule_id)}</td><td>${esc(r.target_key)}</td><td><span class="badge ${cls}">${esc(r.state)}</span></td><td>${esc(r.last_value ?? "-")}</td><td>${r.fire_count} / ${r.suppressed_count}</td><td>${fmt(r.updated_at)}</td></tr>`;
-          }).join("") || `<tr><td colspan="6" style="text-align:center;color:var(--muted)">当前无活跃告警状态</td></tr>`;
-        } catch (e) { document.getElementById("a-msg").textContent = "加载失败: " + e.message; }
-      }
-      loadLogs();
-      return { tab, loadLogs, writeCmd, loadBatches, createBatch, finishBatch, curve, loadAlerts };
+    (function () {
+      try {
+        var saved = localStorage.getItem("qecs-theme");
+        if (saved === "light" || saved === "dark") {
+          document.documentElement.setAttribute("data-theme", saved);
+        }
+      } catch (err) { /* 隐私模式：跟随系统 */ }
     })();
   </script>
+</head>
+<body>
+  <!-- 本页原先承担「设备远程控制 / 批次质量 / 全厂告警」三块功能。
+       它们已并入 dashboard/index.html 的「控制工作台」页签，两份实现会各自漂移，
+       所以这里只留一个说明页，不再复制面板与脚本。
+       保留本文件而不是删掉：`test_qecs_control_qms.py` 断言 /qecs.html 返回 200
+       且能被静态挂载取到，`test_packaging_spec.py` 断言它在 PyInstaller datas 里；
+       更重要的是**旧书签和现场快捷方式**指着这个 URL，404 会让人以为系统坏了。 -->
+  <div class="box">
+    <h1>控制工作台已并入主看板</h1>
+    <p>以下三块功能现在都在主看板左侧的「控制工作台」里，不用再单独打开本页。</p>
+    <ul>
+      <li>设备远程控制（S7 PLC 写入 + 二次确认 + 回读闭环）</li>
+      <li>批次质量与单品能耗核算</li>
+      <li>全厂告警状态</li>
+    </ul>
+    <a href="/">前往主看板</a>
+    <p class="hint">进入后点左侧导航分隔线下方的「控制工作台」。</p>
+  </div>
 </body>
 </html>
