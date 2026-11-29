@@ -71,7 +71,24 @@ const I18N = {
     alert_state_firing: "告警中", alert_state_resolved: "已恢复",
     alert_delete_hint: "删除规则会一并清掉它的告警状态",
     rt_device_offline: "设备断线", rt_power_anomaly: "功率异常", rt_settle_missing: "日结缺失", rt_collect_fail: "采集失败",
-    sev_info: "提示", sev_warn: "警告", sev_error: "严重"
+    sev_info: "提示", sev_warn: "警告", sev_error: "严重",
+    alert_no_rules_hint: "在上方选择规则类型（最常用的是「设备断线」）并保存，引擎就会按周期自动评估。",
+    empty_ctrl_title: "还没有控制记录",
+    empty_ctrl_hint: "在上方填写设备 ID、点位 ID 和目标值并下发指令后，每次操作的回读值与时间都会记录在这里。",
+    empty_batch_title: "还没有生产批次",
+    empty_batch_hint: "在上方填写批次号和产品编码并开启新批次后，系统会自动关联对应产线的电表和工艺参数。",
+    empty_alert_state_title: "当前无活跃告警",
+    empty_alert_state_hint: "所有已启用规则均未触发；如需新增监控项，可前往「配置」页的告警规则区创建。",
+    empty_latest_title: "还没有最新读数",
+    empty_latest_hint: "在「配置」页新增设备与点位，或切换到「手动录入」提交首条数值后，读数就会出现在这里。",
+    empty_cfg_title: "当前资源还没有记录",
+    empty_cfg_hint: "在下方表单填写字段后点击「保存」，即可新增第一条配置记录。",
+    empty_report_title: "该时间范围内没有汇总数据",
+    empty_report_hint: "调整上方起止日期或统计类型后点击「预览」；如刚接入设备，请待采集或手动录入后再查看。",
+    empty_manual_title: "还没有手动录入记录",
+    empty_manual_hint: "在上方选择点位、时间和数值并点击「提交」，补录或人工抄表记录就会显示在这里。",
+    empty_events_title: "没有符合条件的事件日志",
+    empty_events_hint: "系统运行、采集异常与配置变更会自动写入这里；可放宽上方「级别」或「来源」筛选条件重试。"
   },
   en: {
     app_title: "QECS · Quality & Energy Control System", logout_btn: "Logout", tab_login: "Login", tab_dashboard: "Dashboard",
@@ -125,7 +142,24 @@ const I18N = {
     alert_state_firing: "Firing", alert_state_resolved: "Resolved",
     alert_delete_hint: "Deleting a rule also clears its alert state",
     rt_device_offline: "Device offline", rt_power_anomaly: "Power anomaly", rt_settle_missing: "Missing settlement", rt_collect_fail: "Collect failure",
-    sev_info: "Info", sev_warn: "Warning", sev_error: "Critical"
+    sev_info: "Info", sev_warn: "Warning", sev_error: "Critical",
+    alert_no_rules_hint: "Choose a rule type above (e.g. Device offline) and save; the alert engine will evaluate it automatically.",
+    empty_ctrl_title: "No control records yet",
+    empty_ctrl_hint: "Fill in Device ID, Point ID, and target value above to send a command; each readback and timestamp will appear here.",
+    empty_batch_title: "No production batches yet",
+    empty_batch_hint: "Enter a batch number and product code above to start a batch; it will automatically link the line's meter and process data.",
+    empty_alert_state_title: "No active alerts",
+    empty_alert_state_hint: "No enabled rules are firing. To add monitoring rules, open the Alert Rules section in the Config tab.",
+    empty_latest_title: "No readings yet",
+    empty_latest_hint: "Add devices and points in Config, or submit a value in Manual Entry, and readings will appear here.",
+    empty_cfg_title: "No records for this resource yet",
+    empty_cfg_hint: "Fill in the form below and click Save to create the first record.",
+    empty_report_title: "No summary data in this range",
+    empty_report_hint: "Adjust the date range or report kind above and click Preview, or check back after data is collected or entered.",
+    empty_manual_title: "No manual entries yet",
+    empty_manual_hint: "Select a point, timestamp, and value above and click Submit to record your first manual reading.",
+    empty_events_title: "No matching events",
+    empty_events_hint: "System activity, collection errors, and config changes appear here; widen the Level or Source filter to see more."
   }
 };
 const state = { lang: "zh", authed: false, mode: "simulate", mustChangePassword: false,
@@ -396,11 +430,18 @@ function unitsOf(rows) {
 function unitLabel(unit) {
   return unit === "" ? t("unit_unknown") : String(unit);
 }
-function htmlTable(target, rows, columns) {
+function emptyRow(colspan, titleKey, hintKey) {
+  return '<tr><td colspan="' + colspan + '" class="empty-cell">' +
+    '<div class="empty-state">' +
+      '<div class="empty-title">' + esc(t(titleKey)) + "</div>" +
+      (hintKey ? '<div class="empty-hint">' + esc(t(hintKey)) + "</div>" : "") +
+    "</div></td></tr>";
+}
+function htmlTable(target, rows, columns, emptyTitleKey, emptyHintKey) {
   const head = "<table><thead><tr>" + columns.map((col) => "<th>" + esc(col) + "</th>").join("") + "</tr></thead><tbody>";
   const body = rows.length
     ? rows.map((row) => "<tr>" + columns.map((col) => "<td>" + esc(row[col]) + "</td>").join("") + "</tr>").join("")
-    : '<tr><td colspan="' + columns.length + '">' + esc(t("no_data")) + "</td></tr>";
+    : emptyRow(columns.length, emptyTitleKey || "empty_report_title", emptyHintKey || "empty_report_hint");
   target.innerHTML = head + body + "</tbody></table>";
 }
 function esc(value) {
@@ -545,7 +586,7 @@ async function wbLoadLogs() {
         '</td><td><span class="badge ' + cls + '">' + esc(r.status) + "</span></td><td>" +
         esc(r.error_msg || "OK") + "</td></tr>";
     }).join("") ||
-      '<tr><td colspan="8" style="text-align:center;color:var(--muted)">暂无控制记录</td></tr>';
+      emptyRow(8, "empty_ctrl_title", "empty_ctrl_hint");
   } catch (e) { $("c-msg").textContent = "加载失败：" + e.message; }
 }
 
@@ -603,7 +644,7 @@ async function wbLoadBatches() {
         "</td><td>" + unit + "</td><td>" + act +
         '<button class="btn ghost" type="button" data-curve="' + b.id + '">查看曲线</button></td></tr>';
     }).join("") ||
-      '<tr><td colspan="8" style="text-align:center;color:var(--muted)">暂无批次记录</td></tr>';
+      emptyRow(8, "empty_batch_title", "empty_batch_hint");
     /* 行内按钮用 data-* + 事件委托，不写 onclick="wbFinishBatch(1)"：
        批次号来自接口，拼进 HTML 字符串再当代码执行等于把接口数据当代码跑。
        委托一次挂住，重渲染后仍然有效。 */
@@ -707,7 +748,7 @@ async function wbLoadAlerts() {
         esc(lastVal) + "</td><td>" + r.fire_count + " / " + r.suppressed_count + "</td><td>" +
         wbTime(r.updated_at) + "</td></tr>";
     }).join("") ||
-      '<tr><td colspan="6" style="text-align:center;color:var(--muted)">当前无活跃告警状态</td></tr>';
+      emptyRow(6, "empty_alert_state_title", "empty_alert_state_hint");
   } catch (e) { $("a-msg").textContent = "加载失败：" + e.message; }
 }
 
@@ -1037,7 +1078,7 @@ async function loadDashboard(opts = {}) {
       (state.latest.length ? state.latest.slice(0, 100).map((row) =>
         "<tr><td>" + esc(row.point_id) + "</td><td>" + esc(row.name) + "</td><td>" + esc(fmtValue(row.value)) +
         "</td><td>" + esc(row.unit || "") + "</td><td>" + qualityTag(row.quality) + "</td><td>" + esc(fmtTime(row.ts)) + "</td></tr>"
-      ).join("") : '<tr><td colspan="6">' + esc(t("no_data")) + "</td></tr>") + "</tbody>";
+      ).join("") : emptyRow(6, "empty_latest_title", "empty_latest_hint")) + "</tbody>";
     await loadDeviceLink();
     state.lastLoadedAt = Date.now();
     state.failStreak = 0;
@@ -1320,7 +1361,7 @@ async function loadConfig() {
         columns.map((c) => "<td>" + esc(row[c]) + "</td>").join("") +
         '<td><button class="ghost small" data-edit="' + esc(row.id) + '">' + esc(t("edit")) + '</button> ' +
         '<button class="ghost small danger" data-del="' + esc(row.id) + '">' + esc(t("delete")) + "</button></td></tr>").join("")
-        : '<tr><td colspan="' + (columns.length + 2) + '">' + esc(t("no_data")) + "</td></tr>") + "</tbody>";
+        : emptyRow(columns.length + 2, "empty_cfg_title", "empty_cfg_hint")) + "</tbody>";
     table.querySelectorAll("[data-edit]").forEach((button) => button.onclick = () => {
       const record = rows.find((row) => String(row.id) === button.dataset.edit);
       state.editing[resource] = record.id;
@@ -1514,7 +1555,7 @@ async function renderAlertRuleTable(rules) {
     esc(t("alert_severity")) + "</th><th>" + esc(t("alert_col_target")) + "</th><th>" +
     esc(t("alert_col_state")) + "</th><th>op</th></tr></thead>";
   if (!rules.length) {
-    table.innerHTML = head + '<tbody><tr><td colspan="6">' + esc(t("alert_no_rules")) + "</td></tr></tbody>";
+    table.innerHTML = head + "<tbody>" + emptyRow(6, "alert_no_rules", "alert_no_rules_hint") + "</tbody>";
     return;
   }
   const targetOf = (row) => {
@@ -1719,7 +1760,7 @@ async function loadManualList() {
       (rows.length ? rows.map((row) => "<tr><td>" + esc(row.id) + "</td><td>" + esc(row.point_name || row.point_id) +
         "</td><td>" + esc(fmtTime(row.ts)) + "</td><td>" + esc(row.value) + "</td><td>" + esc(row.operator) +
         "</td><td>" + esc(row.remark || "") + "</td></tr>").join("")
-        : '<tr><td colspan="6">' + esc(t("no_data")) + "</td></tr>") + "</tbody>";
+        : emptyRow(6, "empty_manual_title", "empty_manual_hint")) + "</tbody>";
   } catch (e) { toast(e.message, true); }
 }
 async function submitManual() {
@@ -1757,7 +1798,7 @@ async function loadEvents() {
       (rows.length ? rows.map((row) => "<tr><td>" + esc(row.id) + "</td><td>" + esc(fmtTime(row.ts)) +
         "</td><td>" + esc(row.level) + "</td><td>" + esc(row.source) + "</td><td>" + esc(row.code || "") +
         "</td><td>" + esc(row.message) + "</td></tr>").join("")
-        : '<tr><td colspan="6">' + esc(t("no_data")) + "</td></tr>") + "</tbody>";
+        : emptyRow(6, "empty_events_title", "empty_events_hint")) + "</tbody>";
   } catch (e) { toast(e.message, true); }
 }
 

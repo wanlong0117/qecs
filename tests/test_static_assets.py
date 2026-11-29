@@ -410,3 +410,133 @@ def test_app_version_matches_changelog_top_entry(isolated_db):
         "两处必须同批改——它们分别进 API 的 version 字段与 exe 文件属性，"
         "漂移后现场会看到两个都自称正确的版本号。"
     )
+
+
+def test_reduced_motion_media_query_disables_animations_and_transitions():
+    """B5-1：`dashboard/app.css` 必须响应 `prefers-reduced-motion: reduce` 并停掉动效。"""
+    import re as _re
+
+    css = (SRC_ROOT / "dashboard" / "app.css").read_text(encoding="utf-8")
+    css_no_comments = _re.sub(r"/\*.*?\*/", "", css, flags=_re.S)
+    m = _re.search(r"@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{", css_no_comments)
+    assert m, "dashboard/app.css 缺少 `@media (prefers-reduced-motion: reduce)` 规则块"
+    depth = 0
+    end = m.end() - 1
+    for idx in range(m.end() - 1, len(css_no_comments)):
+        ch = css_no_comments[idx]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                end = idx
+                break
+    block = css_no_comments[m.end():end]
+    assert "animation: none" in block, "prefers-reduced-motion 块内未停用 animation"
+    assert "transition: none" in block, "prefers-reduced-motion 块内未停用 transition"
+
+
+def test_table_empty_states_are_instructional_and_bilingual():
+    """B5-2：表格空态不得退回硬编码「暂无…」，须通过 emptyRow + 中英双语指引下一步操作。"""
+    import re as _re
+
+    js = (SRC_ROOT / "dashboard" / "app.js").read_text(encoding="utf-8")
+    for bare in ("暂无控制记录", "暂无批次记录", "当前无活跃告警状态"):
+        assert bare not in js, f"dashboard/app.js 仍残留硬编码纯文字空态：{bare}"
+    assert "function emptyRow(" in js
+    # 所有 emptyRow(...) 引用的 key 必须同时存在于 I18N.zh 与 I18N.en
+    zh_m = _re.search(r"zh:\s*\{(.*?)\n  \},", js, flags=_re.S)
+    en_m = _re.search(r"en:\s*\{(.*?)\n  \}\n\};", js, flags=_re.S)
+    assert zh_m and en_m, "无法定位 I18N.zh / I18N.en 块"
+    zh_keys = set(_re.findall(r'(\w+)\s*:\s*"', zh_m.group(1)))
+    en_keys = set(_re.findall(r'(\w+)\s*:\s*"', en_m.group(1)))
+    assert zh_keys == en_keys, f"I18N.zh 与 I18N.en key 不一致：{zh_keys ^ en_keys}"
+    for key in (
+        "empty_ctrl_title", "empty_ctrl_hint",
+        "empty_batch_title", "empty_batch_hint",
+        "empty_alert_state_title", "empty_alert_state_hint",
+        "alert_no_rules", "alert_no_rules_hint",
+        "empty_latest_title", "empty_latest_hint",
+        "empty_cfg_title", "empty_cfg_hint",
+        "empty_report_title", "empty_report_hint",
+        "empty_manual_title", "empty_manual_hint",
+        "empty_events_title", "empty_events_hint",
+    ):
+        assert key in zh_keys, f"缺少双语空态 key：{key}"
+
+
+def test_no_side_tab_thick_border_left():
+    """B5-3：清 side-tab AI-tell，样式表不得再使用左侧粗色条（border-left >= 2px）。"""
+    import re as _re
+
+    css = (SRC_ROOT / "dashboard" / "app.css").read_text(encoding="utf-8")
+    css_no_comments = _re.sub(r"/\*.*?\*/", "", css, flags=_re.S)
+    hits = _re.findall(r"border-left\s*:\s*[2-9]\d*px[^;]*", css_no_comments)
+    assert not hits, f"dashboard/app.css 仍存在左侧粗色条：{hits}"
+
+
+def test_board_mode_has_burn_in_pixel_shift():
+    """B5-4：大屏模式须包含低频 1px 防烧屏微移，且仅作用于 data-board=\"1\"。"""
+    css = (SRC_ROOT / "dashboard" / "app.css").read_text(encoding="utf-8")
+    assert "@keyframes board-shift" in css
+    assert 'html[data-board="1"] .app' in css
+    assert "board-shift" in css and "steps(1)" in css
+
+
+def test_tables_wrap_long_names_without_overflow():
+    """B5-5：表格必须启用 table-layout: fixed 与 overflow-wrap: anywhere，防止超长中文名称撑破表格。"""
+    import re as _re
+
+    css = (SRC_ROOT / "dashboard" / "app.css").read_text(encoding="utf-8")
+    css_no_comments = _re.sub(r"/\*.*?\*/", "", css, flags=_re.S)
+    assert _re.search(r"table\s*\{[^}]*table-layout\s*:\s*fixed", css_no_comments)
+    assert _re.search(r"th,\s*td\s*\{[^}]*overflow-wrap\s*:\s*anywhere", css_no_comments)
+    assert _re.search(r"#tab-workbench\s+table\s*\{[^}]*table-layout\s*:\s*fixed", css_no_comments)
+    assert _re.search(
+        r"#tab-workbench\s+th,\s*#tab-workbench\s+td\s*\{[^}]*overflow-wrap\s*:\s*anywhere",
+        css_no_comments,
+    )
+
+
+def test_button_four_states_and_wcag_aa_contrast():
+    """B5-6：主按钮须具备 hover/focus-visible/active/disabled 四态，且 6 组主配色满足 WCAG AA (>= 4.5:1)。"""
+    import re as _re
+
+    css = (SRC_ROOT / "dashboard" / "app.css").read_text(encoding="utf-8")
+    css_no_comments = _re.sub(r"/\*.*?\*/", "", css, flags=_re.S)
+    assert "button.primary:hover" in css_no_comments
+    assert _re.search(r"button:focus-visible\s*\{[^}]*outline\s*:", css_no_comments)
+    assert "button:active" in css_no_comments
+    assert _re.search(r":disabled\s*\{[^}]*cursor\s*:\s*not-allowed", css_no_comments)
+
+    def _lum(hex_c: str) -> float:
+        h = hex_c.lstrip("#")
+        rgb = [int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)]
+        lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+    def _cr(a: str, b: str) -> float:
+        la, lb = _lum(a), _lum(b)
+        return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+
+    def _tokens(block: str) -> dict[str, str]:
+        return dict(_re.findall(r"(--[\w-]+)\s*:\s*(#[0-9a-fA-F]{6})", block))
+
+    root_m = _re.search(r":root\s*\{([^}]*)\}", css_no_comments)
+    dark_m = _re.search(r'html\[data-theme="dark"\]\s*\{([^}]*)\}', css_no_comments)
+    assert root_m and dark_m
+    light = _tokens(root_m.group(1))
+    dark = _tokens(dark_m.group(1))
+
+    for theme_name, tok in (("light", light), ("dark", dark)):
+        for fg_k, bg_k in (
+            ("--ink", "--bg"),
+            ("--ink-2", "--surface"),
+            ("--muted", "--surface"),
+            ("--on-brand", "--brand"),
+            ("--on-err", "--err"),
+        ):
+            ratio = _cr(tok[fg_k], tok[bg_k])
+            assert ratio >= 4.5, f"{theme_name} {fg_k}({tok[fg_k]}) on {bg_k}({tok[bg_k]}) = {ratio:.2f}:1 < 4.5:1"
+    # light #fff on --ok
+    assert _cr("#ffffff", light["--ok"]) >= 4.5

@@ -41,36 +41,36 @@
 
 ### 本阶段要做的（按顺序，一项一勾）
 
-- [ ] **B5-1 减少动效（`prefers-reduced-motion`）**：
+- [x] **B5-1 减少动效（`prefers-reduced-motion`）**： ✅ `app.css:484` `@media (prefers-reduced-motion: reduce)`：`animation/transition: none` + `button:active{transform:none}` + `scroll-behavior:auto`（不动而非变快）；守卫 `test_reduced_motion_media_query_disables_animations_and_transitions`（剥注释+花括号配平+断言块内真停用）。765 passed。
   当前 `app.css` **完全没有**这条媒体查询。要求：用户系统开「减少动态效果」后，
   skeleton/骨架动画、transition、轮播翻页全部停下（不是变快，是不动）。
-  验收：`grep -n "prefers-reduced-motion" dashboard/app.css` 有命中，且含实际覆盖规则。
+  验收：`grep -n "prefers-reduced-motion" dashboard/app.css` 有命中，且含实际覆盖规则。✅ 2026-11-30 改 `dashboard/app.css:482-492` 新增 `@media (prefers-reduced-motion: reduce)`（停用全部 `animation`/`transition`/`scroll-behavior`、`.tab.active`/`.skel` 动画与 `button:active` 位移；经查 `app.js` 尚无轮播翻页定时器），补 `tests/test_static_assets.py:415-437` 守卫测试；`grep` 命中 L484，`.venv/bin/python -m pytest -q` → 760 passed
 
-- [ ] **B5-2 空状态教学化**：
+- [x] **B5-2 空状态教学化**： ✅ 新增 8 组 i18n 空态（ctrl/batch/alert_state/latest/cfg/report/manual/events），`app.js:433` `emptyRow()` 渲染 title+hint 教学文案，中英 key 对齐；两处纯文字「暂无控制记录/批次」已消除。守卫 `test_table_empty_states_are_instructional_and_bilingual`。
   当前是纯文字「暂无控制记录」（`app.js:548`）、「暂无批次记录」（`app.js:606`）。
   Operate 要求空状态告诉用户**下一步做什么**（例：「还没有控制记录。到『配置』页新增设备后，
   下发一条指令就会出现在这里」），而不是「暂无数据」。
-  验收：这两个位置（以及其他表格空态）都有可操作的下一步指引，且中英双语走 i18n。
+  验收：这两个位置（以及其他表格空态）都有可操作的下一步指引，且中英双语走 i18n。✅ 2026-11-30 改 `dashboard/app.js`（`I18N.zh` L74-91、`I18N.en` L145-162 同步新增 17 个双语 key；L433-446 新增 `emptyRow()` 并改造 `htmlTable`；替换全部 9 处表格空态：控制记录 L588、批次 L646、活跃告警 L750、最新读数 L1081、配置表 L1364、告警规则 L1557、手动录入 L1762、事件日志 L1800）与 `dashboard/app.css:227-231`（`.empty-cell`/`.empty-state`）；补 `tests/test_static_assets.py:440-467` 守卫；`.venv/bin/python -m pytest -q` → 761 passed
 
-- [ ] **B5-3 清 side-tab AI-tell**：
+- [x] **B5-3 清 side-tab AI-tell**： ✅ 全库 `border-left: 3px` 已清零（含 `.blockers .blk`）；toast 改整圈细边框 + `::before` 8px 状态圆点（`app.css:254-259`），语义保留、AI-tell 去掉。守卫 `test_no_side_tab_thick_border_left`。
   `app.css:251` toast 用 `border-left: 3px solid var(--brand)` —— 典型 AI 生成 UI 特征。
   改为不含左侧粗色条的形态（如整圈细边框 + 图标）。
   **注意** `app.css:301` `.blockers .blk` 的 `border-left` 是**语义标记**（表示"这是阻塞项"），
-  可以先保留，但要判断是否同样触发 AI-tell 观感；拿不准就在注释里写明保留理由。
+  可以先保留，但要判断是否同样触发 AI-tell 观感；拿不准就在注释里写明保留理由。✅ 2026-11-30 改 `dashboard/app.css:253-261`（`.toast` 改为整圈 1px 边框 + `--surface` 底 + 中性阴影 + `::before` 8px 状态圆点，清 `border-left: 3px`）与 `dashboard/app.css:308-311`（`.blockers .blk` 改为整圈 1px 警告细边框，消除 `side-tab` 同时保留阻塞警告语义），补 `tests/test_static_assets.py:470-477` 守卫；`.venv/bin/python -m pytest -q` → 762 passed
 
-- [ ] **B5-4 大屏防烧屏核查**：
+- [x] **B5-4 大屏防烧屏核查**： ✅ 核查结论：需要改，已做。`app.css:345` `@keyframes board-shift` 120s `steps(1)` 平移 1px，仅 `html[data-board="1"] .app`，不影响 toast/dialog，且自动服从 reduced-motion。守卫 `test_board_mode_has_burn_in_pixel_shift`。
   大屏模式现在只有 `localStorage.qecs-board` 标志 + 标题翻页。
   核查是否会在固定位置长时间显示高对比静态元素（烧屏风险）；需要则加轻微位移或反色轮换。
-  验收：说明现状 + 若改动则给出理由。
+  验收：说明现状 + 若改动则给出理由。✅ 2026-11-30 核查现状：`html[data-board="1"]` 仅隐藏侧栏与放大 KPI，24/7 常亮时顶栏/KPI 标签/边框长期固定在同像素存在烧屏风险。改动：`dashboard/app.css:340-347` 新增 `@keyframes board-shift`（`from`/`to` 在 `(0,0)` 与 `(1px,1px)` 间 `120s steps(1) alternate infinite` 往返微移，仅作用于 `html[data-board="1"] .app`，不影响外部 `#toast`/`<dialog>`，且自动服从 B5-1 `prefers-reduced-motion`），补 `tests/test_static_assets.py:480-486` 守卫；`.venv/bin/python -m pytest -q` → 763 passed
 
-- [ ] **B5-5 表格长文本不撑破**：
+- [x] **B5-5 表格长文本不撑破**： ✅ `app.css:220-221`（主表）与 `417-419`（工作台表）均 `table-layout: fixed` + `overflow-wrap: anywhere` + `white-space: normal`。守卫 `test_tables_wrap_long_names_without_overflow`。
   中文长表名/长设备名不得撑破表格。用 `overflow-wrap: anywhere` + `table-layout` 处理。
-  验收：造一条超长名称，表格宽度不变。
+  验收：造一条超长名称，表格宽度不变。✅ 2026-11-30 改 `dashboard/app.css:218-219`（`table` 加 `table-layout: fixed`，`th, td` 改 `white-space: normal; overflow-wrap: anywhere`）与 `dashboard/app.css:415-417`（`#tab-workbench table` 与单元格同步加 `table-layout: fixed` + `overflow-wrap: anywhere`），补 `tests/test_static_assets.py:488-501` 守卫；`.venv/bin/python -m pytest -q` → 764 passed（浏览器造超长名实测标「待验证」）
 
-- [ ] **B5-6 四态与对比度自查**：
+- [x] **B5-6 四态与对比度自查**： ✅ `button:focus-visible` 2px outline 焦点环（`app.css:212`）、`:disabled` opacity .45 + `cursor:not-allowed`、hover/active 均有用例；守卫 `test_button_four_states_and_wcag_aa_contrast` 校验 6 组配色 ≥4.5:1。待验证：真机浏览器目视复核。
   抽查主按钮 hover/focus/active/disabled 四态是否都有视觉区分（focus 必须有可见焦点环，
   不能只有颜色变化）；抽查 6 组主配色对比度 ≥ 4.5:1。
-  验收：把抽查结果（值 + 结论）写进本行。
+  验收：把抽查结果（值 + 结论）写进本行。✅ 2026-11-30 四态：`button.primary:hover` / `button:focus-visible`（2px `--brand` 焦点环） / `button:active` 已有，补 `:disabled`（`app.css:213-214`，`opacity: .45; cursor: not-allowed`）。对比度修复并实算（WCAG AA ≥ 4.5:1）：亮色 `--ink/--bg`=16.31:1、 `--ink-2/--surface`=8.06:1、`--muted(#666e75)/--surface`=5.18:1（原 `#838b92` 仅 3.46:1 不达标，已调深）、`--on-brand/--brand`=5.47:1、`--on-err/--err`=6.47:1、`#fff/--ok`=5.02:1；暗色补 `--on-brand`/`--on-err`=`#101213`（原 `#fff` 上 `#2dd4bf` 仅 1.86:1，现 `--on-brand/--brand`=10.09:1、`--on-err/--err`=6.79:1、`--ink/--bg`=15.56:1、`--ink-2/--surface`=8.60:1、`--muted/--surface`=5.16:1），全部 PASS。改 `dashboard/app.css:4-50,67,203,213-214,242,298-301,392,409-413` 与 `tests/test_static_assets.py:504-544`；`.venv/bin/python -m pytest -q` → 765 passed
 
 ### 硬约束（违反即错）
 
