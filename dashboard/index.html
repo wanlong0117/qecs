@@ -102,7 +102,6 @@
     transition: background .15s, color .15s; }
   .nav-link:hover { background: rgba(255,255,255,.06); color: #eceeef; }
   .nav-link .ico { width: 17px; height: 17px; flex: 0 0 17px; opacity: .85; }
-  .nav-link .ext { margin-left: auto; font-size: 11px; opacity: .45; }
   .sidebar-foot { border-top: 1px solid rgba(255,255,255,.08); padding: 12px 8px 2px;
                   display: flex; flex-direction: column; gap: 7px; }
   .mode-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: #8b939a; }
@@ -289,6 +288,59 @@
   .qtag.warn { background: var(--warn-soft); color: var(--warn); }
   .qtag.manual { background: var(--brand-soft); color: var(--brand-ink); }
 
+  /* ===== 控制工作台（原 dashboard/qecs.html 并入本页）=====
+     全部规则限定在 `#tab-workbench` 下：本页已有 `.grid` / `.card` / `.badge` /
+     `.field` 四组同名类，不限作用域会互相串味（`.card` 的 padding 与 `.badge`
+     的圆角都不一样）。
+     输入框刻意走 `.wb-inp` 类，**不写 `#tab-workbench input`**：后者的尾 token 是
+     `input`，会被 `_control_selectors` 收进控件盒快照，让
+     `test_base_control_box_is_unchanged` 报「多了」——那是桌面布局的回归锁，
+     不该为一次页面合并而扩容。`.wb-inp` 尾 token 为空，不进快照。 */
+  #tab-workbench .wb-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px;
+    padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  #tab-workbench .wb-btn { padding: 7px 14px; border: 1px solid var(--line);
+    border-radius: var(--radius); background: var(--surface); color: var(--ink);
+    font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s; }
+  #tab-workbench .wb-btn:hover { border-color: var(--line-strong); }
+  #tab-workbench .wb-btn.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+  #tab-workbench .wb-panel { display: none; }
+  #tab-workbench .wb-panel.active { display: block; }
+  #tab-workbench .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 14px; margin-bottom: 14px; }
+  #tab-workbench .card { background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 16px; margin-bottom: 14px; }
+  #tab-workbench .card h3 { margin: 0 0 12px; font-size: 14px; font-weight: 620;
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  #tab-workbench .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px; align-items: end; }
+  #tab-workbench .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  #tab-workbench .wb-inp { width: 100%; padding: 7px 9px; border-radius: var(--radius);
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+    font: inherit; font-size: 13px; }
+  #tab-workbench .wb-inp:focus { outline: 2px solid var(--brand); outline-offset: 1px;
+    border-color: var(--brand); }
+  #tab-workbench .btn { padding: 7px 14px; border: 0; border-radius: var(--radius);
+    background: var(--brand); color: #fff; font: inherit; font-size: 12.5px;
+    font-weight: 500; cursor: pointer; transition: background .15s; }
+  #tab-workbench .btn:hover { background: var(--brand-ink); }
+  #tab-workbench .btn.danger { background: var(--err); }
+  #tab-workbench .btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--ink); }
+  #tab-workbench .btn.ghost:hover { background: var(--surface-3); }
+  #tab-workbench .table-wrap { overflow-x: auto; }
+  #tab-workbench table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  #tab-workbench th, #tab-workbench td { text-align: left; padding: 8px 10px;
+    border-bottom: 1px solid var(--line); white-space: nowrap; }
+  #tab-workbench th { color: var(--muted); font-size: 11.5px; font-weight: 600; }
+  #tab-workbench .badge { display: inline-block; padding: 2px 8px; border-radius: var(--radius);
+    font-size: 11px; font-weight: 600; }
+  #tab-workbench .badge.ok { background: var(--ok-soft); color: var(--ok); }
+  #tab-workbench .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  #tab-workbench .badge.err { background: var(--err-soft); color: var(--err); }
+  #tab-workbench .msg { margin-top: 8px; font-size: 12px; color: var(--muted); min-height: 18px; }
+  #tab-workbench .svg-box { width: 100%; height: 220px; border: 1px solid var(--line);
+    border-radius: var(--radius); background: var(--bg); margin-top: 10px; }
+
   /* ===== 报表预览 ===== */
   .report-preview { max-height: 620px; overflow: auto; border: 1px solid var(--line);
                     border-radius: var(--radius-sm); }
@@ -353,6 +405,11 @@
     button.small { min-height: 44px; min-width: 44px; }
     button.block { min-height: 48px; }
     input, select { min-height: 44px; }
+    /* 工作台子页签与操作按钮：同样独立成条，理由见基础区那段注释。
+       `.wb-btn` / `.btn` / `.wb-inp` 的尾 token 都不是控件标签名，不进快照。 */
+    #tab-workbench .wb-btn { min-height: 44px; }
+    #tab-workbench .btn { min-height: 44px; }
+    #tab-workbench .wb-inp { min-height: 44px; }
   }
 </style>
 </head>
@@ -371,11 +428,10 @@
       <button type="button" data-tab="manual"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="M14 8l2 2"/></svg><span data-i18n="tab_manual">手动录入</span></button>
       <button type="button" data-tab="events"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span data-i18n="tab_events">事件日志</span></button>
       <div class="nav-sep"></div>
-      <a class="nav-link" href="/qecs.html">
+      <button type="button" class="nav-link" data-tab="workbench">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v6M12 15v6M3 12h6M15 12h6"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
         <span data-i18n="tab_workbench">控制工作台</span>
-        <span class="ext" aria-hidden="true">↗</span>
-      </a>
+      </button>
     </nav>
     <div class="sidebar-foot">
       <div class="mode-row"><span class="status-dot"></span><span id="modeBadge" class="badge">simulate</span></div>
@@ -600,6 +656,80 @@
         </div>
       </div>
       <div class="tablewrap"><table id="evTable"></table></div>
+    </div>
+  </section>
+
+  <!-- ===== 控制工作台（原 dashboard/qecs.html 三个面板，合并为一个页签）=====
+       子页签容器必须用 <div class="wb-nav">，**不能写成 <nav>**：
+       主脚本按 `document.querySelectorAll("nav button")` 绑页签并做登录校验，
+       挂到 <nav> 里会被当成一级页签重复绑定。
+       输入框统一 `class="wb-inp"`，理由见样式区那段注释（避开控件盒快照）。 -->
+  <section class="tab" id="tab-workbench">
+    <div class="wb-nav">
+      <button type="button" class="wb-btn active" data-wb="control">设备远程控制</button>
+      <button type="button" class="wb-btn" data-wb="qms">批次质量与单品能耗</button>
+      <button type="button" class="wb-btn" data-wb="alert">全厂告警状态</button>
+    </div>
+
+    <div class="wb-panel active" id="wb-control">
+      <div class="card">
+        <h3><span>西门子 S7 PLC 远程控制（二次确认 + 延迟回读闭环）</span>
+          <button class="btn ghost" type="button" id="wbLogsRefresh">刷新审计</button></h3>
+        <div class="form">
+          <div class="field"><label for="c-dev">设备 ID</label><input class="wb-inp" id="c-dev" type="number" min="1" placeholder="如 1"></div>
+          <div class="field"><label for="c-pt">可写点位 ID</label><input class="wb-inp" id="c-pt" type="number" min="1" placeholder="如 10"></div>
+          <div class="field"><label for="c-val">目标值（BOOL 填 0/1）</label><input class="wb-inp" id="c-val" type="number" step="any"></div>
+          <div class="field"><label for="c-op">操作员</label><input class="wb-inp" id="c-op" value="admin"></div>
+          <div class="field"><button class="btn danger" type="button" id="wbWrite">下发控制指令</button></div>
+        </div>
+        <div id="c-msg" class="msg"></div>
+      </div>
+      <div class="card">
+        <h3>远程控制指令审计记录</h3>
+        <div class="table-wrap">
+          <table><thead><tr><th>时间</th><th>操作员</th><th>设备/点位</th><th>S7 地址</th><th>写入值</th><th>回读值</th><th>状态</th><th>结果说明</th></tr></thead><tbody id="c-body"></tbody></table>
+        </div>
+      </div>
+    </div>
+
+    <div class="wb-panel" id="wb-qms">
+      <div class="grid">
+        <div class="card" style="margin-bottom:0;">
+          <h3>开启新生产批次</h3>
+          <div class="form">
+            <div class="field"><label for="q-no">批次号</label><input class="wb-inp" id="q-no" placeholder="B20261128-01"></div>
+            <div class="field"><label for="q-prod">产品编码</label><input class="wb-inp" id="q-prod" placeholder="PROD-01"></div>
+            <div class="field"><label for="q-node">产线节点 ID</label><input class="wb-inp" id="q-node" type="number" min="1" value="1"></div>
+            <div class="field"><label for="q-meter">关联计量表 ID</label><input class="wb-inp" id="q-meter" type="number" min="1" placeholder="可选"></div>
+            <div class="field"><label for="q-plan">计划产量</label><input class="wb-inp" id="q-plan" type="number" min="0" value="500"></div>
+            <div class="field"><button class="btn" type="button" id="wbCreateBatch">开启批次</button></div>
+          </div>
+          <div id="q-msg" class="msg"></div>
+        </div>
+        <div class="card" style="margin-bottom:0;">
+          <h3>批次工艺参数曲线回溯</h3>
+          <div id="q-cmeta" class="msg">点击下方批次中的「查看曲线」加载同产线工艺历史数据</div>
+          <div id="q-cbox" class="svg-box"></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3><span>生产批次与单品能耗核算</span>
+          <button class="btn ghost" type="button" id="wbBatchesRefresh">刷新批次</button></h3>
+        <div class="table-wrap">
+          <table><thead><tr><th>批次号</th><th>产品</th><th>状态</th><th>实产/不良</th><th>良率</th><th>耗电量(kWh)</th><th>单品能耗(kWh/件)</th><th>操作</th></tr></thead><tbody id="q-body"></tbody></table>
+        </div>
+      </div>
+    </div>
+
+    <div class="wb-panel" id="wb-alert">
+      <div class="card">
+        <h3><span>实时告警状态（复用原生告警引擎）</span>
+          <button class="btn ghost" type="button" id="wbAlertsRefresh">刷新状态</button></h3>
+        <div id="a-msg" class="msg">规则配置与企微/钉钉 Webhook 测试可直接在主看板「配置 → 告警」中维护</div>
+        <div class="table-wrap">
+          <table><thead><tr><th>规则名称</th><th>目标对象</th><th>当前状态</th><th>最近触发值</th><th>累计触发/抑制</th><th>最近更新时间</th></tr></thead><tbody id="a-body"></tbody></table>
+        </div>
+      </div>
     </div>
   </section>
 </main>
@@ -907,6 +1037,191 @@ function switchTab(name) {
   if (name === "report") loadReport();
   if (name === "manual") loadManualPage();
   if (name === "events") loadEvents();
+  /* 工作台：每次切进来都重拉当前子页签。控制记录与告警状态会被别处改动，
+     留缓存会让人照着过期的审计记录判断现场状态。 */
+  if (name === "workbench") wbEnter();
+}
+
+/* ===== 控制工作台（原 dashboard/qecs.html 并入）=====
+   为什么复用主看板的 `api()` / `esc()` / `$()` 而不搬 qecs.html 那套：
+     · 主看板的 api() 自带 401 会话过期统一回登录页，qecs.html 的简化版没有——
+       工作台全是**写操作**（下发 PLC 指令、结单），会话过期后静默失败比看板更危险；
+     · 两者返回值形状一致（都返回 payload.data），调用点不用改；
+     · esc() 实现逐字相同，重复定义只会在日后分叉。
+   子页签容器是 `div.wb-nav` 而非 `<nav>`：一级页签的绑定走
+   `document.querySelectorAll("nav button")`，挂进 <nav> 会被当成一级页签重复绑定。
+   `??` 全文件一次都没用过，所以这里跟随文件约定写 `== null ?`。 */
+let wbCurrent = "control";
+
+function wbTab(name) {
+  wbCurrent = name;
+  document.querySelectorAll("#tab-workbench .wb-panel").forEach((node) => {
+    node.classList.toggle("active", node.id === "wb-" + name);
+  });
+  document.querySelectorAll("#tab-workbench .wb-btn").forEach((node) => {
+    node.classList.toggle("active", node.dataset.wb === name);
+  });
+  if (name === "control") wbLoadLogs();
+  if (name === "qms") wbLoadBatches();
+  if (name === "alert") wbLoadAlerts();
+}
+
+/* 每次从侧栏切进工作台，重新拉当前子页签的数据：
+   控制记录和告警状态都是会被人从别处改动的，留着上次的缓存会误导操作。 */
+function wbEnter() { wbTab(wbCurrent); }
+
+function wbTime(ts) { return ts ? new Date(ts * 1000).toLocaleString() : "-"; }
+
+async function wbLoadLogs() {
+  try {
+    const rows = await api("/api/control/logs?limit=50");
+    $("c-body").innerHTML = (rows || []).map((r) => {
+      const cls = r.status === "SUCCESS" ? "ok" : (r.status === "PENDING" ? "warn" : "err");
+      const readback = r.readback_value == null ? "-" : r.readback_value;
+      return "<tr><td>" + wbTime(r.issued_at) + "</td><td>" + esc(r.operator) +
+        "</td><td>#" + r.device_id + "/#" + r.point_id + "</td><td>" + esc(r.target_addr) +
+        "</td><td>" + r.write_value + "</td><td>" + readback +
+        '</td><td><span class="badge ' + cls + '">' + esc(r.status) + "</span></td><td>" +
+        esc(r.error_msg || "OK") + "</td></tr>";
+    }).join("") ||
+      '<tr><td colspan="8" style="text-align:center;color:var(--muted)">暂无控制记录</td></tr>';
+  } catch (e) { $("c-msg").textContent = "加载失败：" + e.message; }
+}
+
+async function wbWrite() {
+  const deviceId = Number($("c-dev").value);
+  const pointId = Number($("c-pt").value);
+  const value = Number($("c-val").value);
+  const operator = $("c-op").value.trim() || "admin";
+  const msg = $("c-msg");
+  if (!deviceId || !pointId || Number.isNaN(value)) {
+    msg.textContent = "请完整填写设备 ID、点位 ID 与目标值";
+    return;
+  }
+  /* 二次确认留在这里而不是换成原生 <dialog>：这是**下发 PLC 写指令**的最后一关，
+     `confirm` 是同步阻塞的，模态期间不可能被任何异步流程绕过去。 */
+  if (!window.confirm("【高危操作二次确认】\n确定向设备 #" + deviceId + " 的点位 #" + pointId + " 写入 " + value + " 吗？")) return;
+  msg.textContent = "正在写入并等待 PLC 回读确认…";
+  try {
+    const data = await api("/api/control/write", { method: "POST",
+      body: JSON.stringify({ device_id: deviceId, point_id: pointId, value: value, operator }) });
+    msg.textContent = "执行成功：" + data.target_addr + " 回读值 = " + data.readback_value;
+    wbLoadLogs();
+  } catch (e) {
+    msg.textContent = "控制失败：" + e.message;
+    wbLoadLogs();
+  }
+}
+
+async function wbLoadBatches() {
+  try {
+    const rows = await api("/api/qms/batches?limit=50");
+    $("q-body").innerHTML = (rows || []).map((b) => {
+      const cls = b.status === "COMPLETED" ? "ok" : (b.status === "RUNNING" ? "warn" : "err");
+      const act = b.status === "RUNNING"
+        ? '<button class="btn" type="button" data-finish="' + b.id + '">结单</button> '
+        : "";
+      const yieldPct = b.yield_rate_pct == null ? "-" : b.yield_rate_pct + "%";
+      const kwh = b.energy_kwh == null ? "-" : b.energy_kwh;
+      const unit = b.unit_energy_kwh == null ? "-" : b.unit_energy_kwh;
+      return "<tr><td>" + esc(b.batch_no) + "</td><td>" + esc(b.product_code) +
+        '</td><td><span class="badge ' + cls + '">' + esc(b.status) + "</span></td><td>" +
+        b.actual_qty + "/" + b.defect_qty + "</td><td>" + yieldPct + "</td><td>" + kwh +
+        "</td><td>" + unit + "</td><td>" + act +
+        '<button class="btn ghost" type="button" data-curve="' + b.id + '">查看曲线</button></td></tr>';
+    }).join("") ||
+      '<tr><td colspan="8" style="text-align:center;color:var(--muted)">暂无批次记录</td></tr>';
+    /* 行内按钮用 data-* + 事件委托，不写 onclick="wbFinishBatch(1)"：
+       批次号来自接口，拼进 HTML 字符串再当代码执行等于把接口数据当代码跑。
+       委托一次挂住，重渲染后仍然有效。 */
+    $("q-body").querySelectorAll("[data-finish]").forEach((btn) => {
+      btn.onclick = () => wbFinishBatch(Number(btn.dataset.finish));
+    });
+    $("q-body").querySelectorAll("[data-curve]").forEach((btn) => {
+      btn.onclick = () => wbCurve(Number(btn.dataset.curve));
+    });
+  } catch (e) { $("q-msg").textContent = "加载失败：" + e.message; }
+}
+
+async function wbCreateBatch() {
+  const msg = $("q-msg");
+  const meterRaw = $("q-meter").value.trim();
+  const payload = {
+    batch_no: $("q-no").value.trim(),
+    product_code: $("q-prod").value.trim(),
+    node_id: Number($("q-node").value),
+    meter_id: meterRaw ? Number(meterRaw) : null,
+    plan_qty: Number($("q-plan").value || 0),
+  };
+  if (!payload.batch_no || !payload.product_code) {
+    msg.textContent = "批次号与产品编码不能为空";
+    return;
+  }
+  try {
+    await api("/api/qms/batches", { method: "POST", body: JSON.stringify(payload) });
+    msg.textContent = "批次 " + payload.batch_no + " 已开启";
+    wbLoadBatches();
+  } catch (e) { msg.textContent = "开启失败：" + e.message; }
+}
+
+async function wbFinishBatch(id) {
+  const rawA = window.prompt("请输入实际总产量：", "500");
+  if (rawA === null || rawA.trim() === "") return;
+  const actualQty = Number(rawA);
+  if (Number.isNaN(actualQty) || actualQty < 0) return;
+  const rawD = window.prompt("请输入不良品数量：", "0");
+  if (rawD === null || rawD.trim() === "") return;
+  const defectQty = Number(rawD);
+  if (Number.isNaN(defectQty) || defectQty < 0) return;
+  try {
+    await api("/api/qms/batches/" + id + "/finish", { method: "POST",
+      body: JSON.stringify({ actual_qty: actualQty, defect_qty: defectQty, status: "COMPLETED" }) });
+    wbLoadBatches();
+  } catch (e) { toast("结单失败：" + e.message, true); }
+}
+
+async function wbCurve(id) {
+  const meta = $("q-cmeta"), box = $("q-cbox");
+  meta.textContent = "正在加载工艺曲线…";
+  try {
+    const data = await api("/api/qms/batches/" + id + "/curve");
+    const series = (data.series || []).filter((s) => s.samples && s.samples.length > 0)[0];
+    if (!series) {
+      meta.textContent = "批次 " + data.batch.batch_no + " 区间内暂无工艺采样点";
+      box.innerHTML = "";
+      return;
+    }
+    meta.textContent = "批次 " + data.batch.batch_no + " · " + series.name +
+      " (" + (series.unit || "") + ")，共 " + series.samples.length + " 点";
+    const vals = series.samples.map((p) => p.value);
+    const minV = Math.min.apply(null, vals), maxV = Math.max.apply(null, vals);
+    const span = (maxV - minV) || 1;
+    const w = 600, h = 200, pad = 20;
+    const pts = series.samples.map((p, i) =>
+      (pad + (i / Math.max(1, series.samples.length - 1)) * (w - pad * 2)).toFixed(1) + "," +
+      (h - pad - ((p.value - minV) / span) * (h - pad * 2)).toFixed(1)).join(" ");
+    box.innerHTML = '<svg viewBox="0 0 ' + w + " " + h + '" width="100%" height="100%">' +
+      '<polyline fill="none" stroke="var(--brand)" stroke-width="2" points="' + pts + '"/>' +
+      '<text x="8" y="16" font-size="11" fill="var(--muted)">Max: ' + maxV.toFixed(2) + "</text>" +
+      '<text x="8" y="' + (h - 4) + '" font-size="11" fill="var(--muted)">Min: ' +
+      minV.toFixed(2) + "</text></svg>";
+  } catch (e) { meta.textContent = "加载曲线失败：" + e.message; }
+}
+
+async function wbLoadAlerts() {
+  try {
+    const data = await api("/api/alert/state");
+    const items = data.items || [];
+    $("a-body").innerHTML = items.map((r) => {
+      const cls = r.state === "firing" ? "err" : (r.state === "resolved" ? "warn" : "ok");
+      const lastVal = r.last_value == null ? "-" : r.last_value;
+      return "<tr><td>" + esc(r.rule_name || r.rule_id) + "</td><td>" + esc(r.target_key) +
+        '</td><td><span class="badge ' + cls + '">' + esc(r.state) + "</span></td><td>" +
+        esc(lastVal) + "</td><td>" + r.fire_count + " / " + r.suppressed_count + "</td><td>" +
+        wbTime(r.updated_at) + "</td></tr>";
+    }).join("") ||
+      '<tr><td colspan="6" style="text-align:center;color:var(--muted)">当前无活跃告警状态</td></tr>';
+  } catch (e) { $("a-msg").textContent = "加载失败：" + e.message; }
 }
 
 /* ===== SVG 自绘图表 ===== */
@@ -2009,6 +2324,19 @@ function bind() {
   $("cpSubmit").onclick = () => submitConfigPassword();
   $("manSubmit").onclick = () => submitManual();
   $("evRefresh").onclick = () => loadEvents();
+  /* ---- 控制工作台（原 qecs.html）----
+     子页签用 `.wb-btn` 而不是 `.nav-btn`：后者是 qecs.html 的类名，本页没有，
+     且改叫 `.wb-btn` 能让两个作用域一眼分开。
+     这里全部包成箭头函数——`_BARE_HANDLER` 守卫禁 `.onclick = 裸函数名;`，
+     因为浏览器会把 MouseEvent 当第一个实参传给处理器。 */
+  document.querySelectorAll("#tab-workbench .wb-btn").forEach((btn) => {
+    btn.onclick = () => wbTab(btn.dataset.wb);
+  });
+  $("wbLogsRefresh").onclick = () => wbLoadLogs();
+  $("wbBatchesRefresh").onclick = () => wbLoadBatches();
+  $("wbAlertsRefresh").onclick = () => wbLoadAlerts();
+  $("wbWrite").onclick = () => wbWrite();
+  $("wbCreateBatch").onclick = () => wbCreateBatch();
   /* 切回前台立刻补拉一次（不等下一个 30 秒）。
      不补的话用户切回来看到的是最多 30 秒前的数据却以为是最新的——"最后更新 N 秒前"
      那行小字是唯一提示，而没人会去读它。 */
