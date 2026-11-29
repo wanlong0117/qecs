@@ -276,13 +276,10 @@ def test_warn_if_reprice_does_not_requery_after_preload(ready_db, monkeypatch):
 
 def test_report_preview_carries_covered_and_shutdown_columns(isolated_db):
     """看板报表预览必须能显示覆盖/停机小时，且周/月明确留「—」。"""
-    from pathlib import Path
+    import jssource
 
-    import main
-
-    text = (Path(main.__file__).resolve().parent / "dashboard" / "index.html").read_text(
-        encoding="utf-8"
-    )
+    # rc5 起看板逻辑在 dashboard/app.js（index.html 只是外壳）
+    text = jssource.script_text()
     assert 't("rep_covered")' in text and 't("rep_shutdown")' in text
     assert 'cell(row, "covered_hours")' in text
     assert 'cell(row, "shutdown_hours")' in text

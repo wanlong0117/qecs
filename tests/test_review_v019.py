@@ -26,6 +26,7 @@ from fastapi.testclient import TestClient
 
 import auth
 import db
+import jssource
 import main
 import modbus
 from aggregation import Aggregator
@@ -281,7 +282,8 @@ def test_transaction_state_does_not_leak_after_the_block(isolated_db):
 
 # ---------------------------------------------------------------- FE 前端静态契约
 def _html() -> str:
-    return (SRC_ROOT / "dashboard" / "index.html").read_text(encoding="utf-8")
+    """看板**逻辑源码**。rc5 起逻辑在 dashboard/app.js，跟随 `<script src>` 取全文。"""
+    return jssource.script_text()
 
 
 def test_login_checks_session_before_loading_filters():

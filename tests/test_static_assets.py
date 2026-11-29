@@ -1,31 +1,57 @@
-"""v2 单文件看板与 Win11 打包静态校验：无外链/6 页签/CN-EN 双语/SVG 自绘、spec/bat/CI 产物。"""
+"""v2 看板与 Win11 打包静态校验：无外链/6 页签/CN-EN 双语/SVG 自绘、spec/bat/CI 产物。
+
+rc5 起看板拆成 `index.html` + `app.js` + `app.css`（外壳只留 `<script src>` /
+`<link href>`）。**"无外链"这条约束的语义不变**——它防的是工控机现场没外网，
+不是防多文件：同目录相对路径不依赖任何外部服务，所以允许；`http(s)://`
+与协议相对 `//` 仍然禁止。结构断言看 HTML，逻辑断言看 JS，两者分开读。
+"""
 from __future__ import annotations
 
 import re
 from pathlib import Path
 
+import jssource
 import main
 
 SRC_ROOT = Path(main.__file__).resolve().parent
 SIX_TABS = ("login", "dashboard", "config", "report", "manual", "events")
 TAB_KEYS = ("tab_login", "tab_dashboard", "tab_config", "tab_report", "tab_manual", "tab_events")
 
+#: 外部资源判定：http(s)、协议相对、以及任何绝对路径/上级目录跳出。
+_REMOTE = re.compile(r"^\s*(?:[a-z][\w+.-]*:|//|/|\.\./)", re.I)
+
 
 def _html() -> str:
     path = SRC_ROOT / "dashboard" / "index.html"
-    assert path.is_file(), "单文件看板必须存在"
+    assert path.is_file(), "看板外壳必须存在"
     return path.read_text(encoding="utf-8")
 
 
+def _js() -> str:
+    """看板逻辑源码：跟随 `<script src>` 读外部文件（rc5 起不再内联）。"""
+    return jssource.script_text(SRC_ROOT / "dashboard" / "index.html")
+
+
 def test_dashboard_has_no_external_links_or_chart_js(isolated_db):
-    """Arrange/Act: 读取看板源码。Assert: 无 script src / link href / CDN / Chart.js 外链。"""
+    """Arrange/Act: 读取看板外壳与脚本。Assert: 无外部 URL / CDN / Chart.js。
+
+    允许 `<script src="app.js">` / `<link href="app.css">` 这种**同目录相对**引用
+    （拆文件后必需），但不允许任何 http(s)、协议相对、绝对路径、上级目录跳出。
+    同时校验被引用的文件真实存在——否则线上就是一个 404 的空白页，
+    而"无外链"这条断言会毫无察觉地全绿。
+    """
     text = _html()
-    assert not re.search(r"<script[^>]*\bsrc\s*=", text, re.I), "不得有外链脚本"
-    assert not re.search(r"<link[^>]*\bhref\s*=", text, re.I), "不得有外链样式"
+    for tag, attr in (("script", "src"), ("link", "href")):
+        for ref in re.findall(rf"<{tag}[^>]*\b{attr}\s*=\s*\"([^\"]*)\"", text, re.I):
+            assert not _REMOTE.match(ref), f"{tag} {attr} 不允许外部/越界引用: {ref!r}"
+            assert (SRC_ROOT / "dashboard" / ref).is_file(), (
+                f"<{tag} {attr}={ref!r}> 指向的文件不存在（打包会漏它）"
+            )
+
     assert not re.search(r"https?://", text, re.I), "不得引用任何外部 URL"
     assert "chart.js" not in text.lower()
     assert "@import" not in text
-    # 图表为内联 SVG 自绘
+    # 图表为内联 SVG 自绘（标记在 HTML，绘制函数在 JS）
     assert "<svg" in text and "lineChart" in text and "barChart" in text
 
 
@@ -36,8 +62,10 @@ def test_dashboard_has_six_tabs_and_bilingual_i18n(isolated_db):
         assert f'data-tab="{tab}"' in text, f"缺页签 {tab}"
         assert f'id="tab-{tab}"' in text, f"缺页签区块 {tab}"
 
-    zh_part = text.split("zh: {", 1)[1].split("en: {", 1)[0]
-    en_part = text.split("en: {", 1)[1].split("};", 1)[0]
+    # i18n 字典在 JS 里（拆文件后不在 HTML 外壳中）
+    js = _js()
+    zh_part = js.split("zh: {", 1)[1].split("en: {", 1)[0]
+    en_part = js.split("en: {", 1)[1].split("};", 1)[0]
     zh_keys = set(re.findall(r"(\w+)\s*:\s*\"", zh_part))
     en_keys = set(re.findall(r"(\w+)\s*:\s*\"", en_part))
     assert zh_keys == en_keys, "CN/EN 字典 key 必须完全一致"
@@ -52,7 +80,7 @@ def test_dashboard_has_six_tabs_and_bilingual_i18n(isolated_db):
 
 def test_dashboard_has_no_hardcoded_mock_data(isolated_db):
     """Arrange/Act: 读取看板 JS。Assert: 数据全部来自真实 /api，无 mock/fake 硬编码数据。"""
-    text = _html().lower()
+    text = _js().lower()
     for marker in ("mock", "fake_data", "dummy", "math.random"):
         assert marker not in text, f"看板不得含 mock 数据标记: {marker}"
     for endpoint in ("/api/latest", "/api/hourly", "/api/daily",
@@ -75,12 +103,13 @@ def test_dashboard_alert_region_is_wired_and_shows_relative_heartbeat(isolated_d
       · **心跳定时器在离开页签时没停**——后台养一个没人看的 interval，
         表现是「切走很久回来，数字是旧的但还在跳」。
     """
-    text = _html()
+    html = _html()  # ① 是结构断言
+    js = _js()  # ②③④⑤ 是行为断言
 
     # ① 区域位置：必须在 tab-config 区块内（不新增第 7 个页签）
-    config_start = text.index('id="tab-config"')
-    next_section = text.find('<section class="tab"', config_start)
-    region = text[config_start:next_section if next_section != -1 else len(text)]
+    config_start = html.index('id="tab-config"')
+    next_section = html.find('<section class="tab"', config_start)
+    region = html[config_start:next_section if next_section != -1 else len(html)]
     for node_id in ("alertRuleTable", "alertHeartbeat", "alertChannel", "alertBanner"):
         assert f'id="{node_id}"' in region, f"告警区的 {node_id} 必须落在「配置」页签内"
 
@@ -90,7 +119,7 @@ def test_dashboard_alert_region_is_wired_and_shows_relative_heartbeat(isolated_d
         button_id, handler = pair
         # 用 [^\n]* 而不是 [^;]*：处理器体内可以有分号（`{ a(); b(); }`），
         # 按分号截断会把「接了线但写了两个语句」的按钮判成没接线——假红。
-        assert re.search(rf'\$\("{button_id}"\)\.onclick\s*=[^\n]*{handler}', text), (
+        assert re.search(rf'\$\("{button_id}"\)\.onclick\s*=[^\n]*{handler}', js), (
             f"{button_id} 没有接到 {handler} 上——按钮画了但点了没反应"
         )
 
@@ -98,7 +127,7 @@ def test_dashboard_alert_region_is_wired_and_shows_relative_heartbeat(isolated_d
     #    第一版写成「全文不得出现 last_evaluated_at」，而那是**后端字段名**，
     #    前端 state 里叫 alertLastEval —— 那条断言永远不会红（变异测试实测：改成
     #    裸时间戳后它照样通过）。一条不会红的断言比没有断言更坏，因为它占着位置。
-    heart_match = re.search(r"function renderAlertHeartbeat\(\)\s*\{(.*?)\n\}", text, re.S)
+    heart_match = re.search(r"function renderAlertHeartbeat\(\)\s*\{(.*?)\n\}", js, re.S)
     assert heart_match, "找不到 renderAlertHeartbeat 函数体"
     heart_body = heart_match.group(1)
     assigns = re.findall(r"textContent\s*=\s*([^;]+);", heart_body)
@@ -117,7 +146,7 @@ def test_dashboard_alert_region_is_wired_and_shows_relative_heartbeat(isolated_d
     # ④ 心跳定时器：config 分支启动，非 config 分支必须停
     # 参数表允许有第二参（路由加了 `opts`）。这里守的是"函数体里有没有那两个分支"，
     # 把签名写死会让一次纯签名的改动把这条守卫打成红——那不是它要检查的东西。
-    switch_match = re.search(r"function switchTab\(name[^)]*\)\s*\{(.*?)\n\}", text, re.S)
+    switch_match = re.search(r"function switchTab\(name[^)]*\)\s*\{(.*?)\n\}", js, re.S)
     assert switch_match, "找不到 switchTab 函数体"
     switch_body = switch_match.group(1)
     assert "startAlertHeart()" in switch_body, "切到「配置」应启动心跳重算"
@@ -138,10 +167,12 @@ def test_dashboard_alert_region_is_wired_and_shows_relative_heartbeat(isolated_d
 
 
 def test_pyinstaller_spec_has_datas_and_hiddenimports(isolated_db):
-    """Arrange/Act: 读取 spec。Assert: datas 含 schema.sql+dashboard、hiddenimports、onedir COLLECT。"""
+    """Arrange/Act: 读取 spec。Assert: datas 含 schema.sql+看板三件、hiddenimports、onedir COLLECT。"""
     spec = (SRC_ROOT / "energy-ems.spec").read_text(encoding="utf-8")
     assert "schema.sql" in spec
-    assert "dashboard/index.html" in spec
+    # 看板拆三件后缺一即白屏：HTML 能开，但脚本/样式 404 只打在控制台。
+    for asset in ("dashboard/index.html", "dashboard/app.js", "dashboard/app.css"):
+        assert asset in spec, f"spec 的 datas 漏了 {asset}（打包后表现为白屏）"
     assert "hiddenimports" in spec
     for dep in ("openpyxl", "reportlab", "serial"):
         assert dep in spec, f"hiddenimports 应含 {dep}"
@@ -261,6 +292,8 @@ def test_package_verifier_handles_pyinstaller_onedir_layout(isolated_db):
         "energy_ems.exe",
         "_internal/schema.sql",
         "_internal/dashboard/index.html",
+        "_internal/dashboard/app.js",
+        "_internal/dashboard/app.css",
         "licenses/LICENSE",
         "licenses/THIRD_PARTY_NOTICES.md",
         "build_win11.bat",
@@ -272,6 +305,8 @@ def test_package_verifier_handles_pyinstaller_onedir_layout(isolated_db):
         "energy_ems.exe",
         "schema.sql",
         "dashboard/index.html",
+        "dashboard/app.js",
+        "dashboard/app.css",
         "licenses/LICENSE",
         "licenses/THIRD_PARTY_NOTICES.md",
     ]

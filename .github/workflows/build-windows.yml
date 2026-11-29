@@ -145,6 +145,10 @@ jobs:
             '^licenses/THIRD_PARTY_NOTICES\.md$',
             '(^|/)schema\.sql$',
             '(^|/)dashboard/index\.html$',
+            # rc5 起看板拆三件：外壳 + 脚本 + 样式。缺 app.js/app.css 的表现是
+            # 页面能开、但全白且控制台只有两个 404 —— 发布包校验必须拦住它。
+            '(^|/)dashboard/app\.js$',
+            '(^|/)dashboard/app\.css$',
             # 离线 Swagger：纯内网工控机打不开 CDN，资源必须随包
             '(^|/)dashboard/vendor/swagger-ui/swagger-ui-bundle\.js$',
             '(^|/)dashboard/vendor/swagger-ui/swagger-ui\.css$',

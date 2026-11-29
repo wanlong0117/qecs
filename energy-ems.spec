@@ -1,8 +1,8 @@
 # -*- mode: python ; coding: utf-8 -*-
 """PyInstaller onedir 打包规格（Win11 x64，由 GitHub Actions windows-latest 执行）。
 
-- datas：只读资源 schema.sql、单文件看板 dashboard/（含 index.html 与 qecs.html）、
-  Swagger UI、许可证文本放入 _MEIPASS；
+- datas：只读资源 schema.sql、看板 dashboard/（index.html 外壳 + app.js + app.css
+  三件，缺一白屏）、Swagger UI、许可证文本放入 _MEIPASS；
 - binaries：snap7.dll（QECS 2.0 的西门子 S7 依赖，LGPL-3.0，动态链接）；
 - hiddenimports：openpyxl / reportlab / pyserial / snap7 及其子模块，保证随包可用；
 - 可写数据（config.json / energy.db）由 settings.app_dir() 解析到 exe 同级目录。
@@ -18,6 +18,12 @@ block_cipher = None
 datas = [
     ("schema.sql", "."),
     ("dashboard/index.html", "dashboard"),
+    # rc5 起看板拆成三件：index.html（外壳）+ app.js + app.css。
+    # 外壳里是 `<script src="app.js">` / `<link href="app.css">`，
+    # 漏打这两个文件的表现是「页面能打开、但全白且没有任何报错」——
+    # 因为 HTML 正常返回、静态资源 404 只打在控制台。**必须单独列，不能靠通配。**
+    ("dashboard/app.js", "dashboard"),
+    ("dashboard/app.css", "dashboard"),
     # QECS 2.0 工作台。**单独列出来而不是靠目录通配**：
     # 漏了它的表现是「/api/control 正常、点进工作台 404」，
     # 而 404 会被误当成权限问题查半天。

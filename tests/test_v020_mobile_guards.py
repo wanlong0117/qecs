@@ -65,18 +65,20 @@ import sys
 
 import pytest
 
-HTML_PATH = pathlib.Path(__file__).resolve().parents[1] / "dashboard" / "index.html"
+DASHBOARD_DIR = pathlib.Path(__file__).resolve().parents[1] / "dashboard"
+HTML_PATH = DASHBOARD_DIR / "index.html"
+#: rc5 起看板拆三件：样式在 app.css、逻辑在 app.js，HTML 外壳只留结构。
+CSS_PATH = DASHBOARD_DIR / "app.css"
+JS_PATH = DASHBOARD_DIR / "app.js"
 
 #: 期望的窄屏断点（手机档）。860 与 560 之间是平板竖屏。
 PHONE_BREAKPOINT = 560
 
 
 def _stylesheet() -> str:
-    """取 `<style>` 块并去掉注释——注释里出现的 `44px` 不算声明。"""
-    html = HTML_PATH.read_text(encoding="utf-8")
-    start = html.index("<style>") + len("<style>")
-    end = html.index("</style>", start)
-    return re.sub(r"/\*.*?\*/", "", html[start:end], flags=re.S)
+    """取样式表并去掉注释——注释里出现的 `44px` 不算声明。"""
+    css = CSS_PATH.read_text(encoding="utf-8")
+    return re.sub(r"/\*.*?\*/", "", css, flags=re.S)
 
 
 def _media_blocks(css: str) -> list[tuple[int, str, int, int]]:
@@ -307,18 +309,18 @@ def _function_body(name: str) -> str:
     只会让后面所有 `in body` 断言在短文本里找字符串：绿的时候一文不值，
     红的时候指错地方。那种签名请用 `tests/jssource.py` 的 `declaration_block()`。
     """
-    html = HTML_PATH.read_text(encoding="utf-8")
-    match = re.search(rf"function\s+{name}\s*\([^)]*\)\s*\{{", html)
+    js = JS_PATH.read_text(encoding="utf-8")
+    match = re.search(rf"function\s+{name}\s*\([^)]*\)\s*\{{", js)
     if match is None:
         return ""
     depth = 0
-    for cursor in range(match.end() - 1, len(html)):
-        if html[cursor] == "{":
+    for cursor in range(match.end() - 1, len(js)):
+        if js[cursor] == "{":
             depth += 1
-        elif html[cursor] == "}":
+        elif js[cursor] == "}":
             depth -= 1
             if depth == 0:
-                return html[match.end():cursor]
+                return js[match.end():cursor]
     return ""
 
 

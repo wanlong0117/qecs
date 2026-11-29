@@ -16,16 +16,32 @@
 "use strict";
 
 const fs = require("fs");
+const path = require("path");
 
 /* ------------------------------------------------------------------ */
 /* 取脚本                                                              */
+/*   v0.2.0-rc5 起看板拆成 index.html + app.js + app.css：            */
+/*   外壳只留 `<script src="app.js"></script>`，逻辑在外部文件里。      */
+/*   所以这里必须**跟随 src**读文件，否则正则取到空串、整套行为用例     */
+/*   会以"函数不存在"的形式静默降级成 null。                            */
 /* ------------------------------------------------------------------ */
 function extractScript(htmlPath) {
   const html = fs.readFileSync(htmlPath, "utf8");
-  const match = html.match(/<script>([\s\S]*?)<\/script>/);
+  const match = html.match(/<script(?:\s+src="([^"]+)")?\s*>([\s\S]*?)<\/script>/);
   if (!match) throw new Error("index.html 里没有 <script> 块");
+
+  const [, src, inline] = match;
+  let code = inline;
+  if (src) {
+    // 相对 index.html 所在目录解析；只允许同目录相对路径（不允许 http/CDN）
+    if (/^[a-z]+:/i.test(src) || src.startsWith("//")) {
+      throw new Error("看板脚本不允许引用外部 URL: " + src);
+    }
+    const target = path.join(path.dirname(htmlPath), src);
+    code = fs.readFileSync(target, "utf8");
+  }
   // 去掉尾部 init()：它会 fetch /healthz 并操作 DOM，对观测无意义
-  return match[1].replace(/\ninit\(\);\s*$/, "\n");
+  return code.replace(/\ninit\(\);\s*$/, "\n");
 }
 
 /* ------------------------------------------------------------------ */

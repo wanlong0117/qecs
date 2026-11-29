@@ -1,0 +1,480 @@
+  :root {
+    /* 冷中性灰底 —— 不带蓝调的灰，避免"AI 蓝"底色 */
+    --bg: #f5f6f7; --surface: #ffffff; --surface-2: #fafbfb; --surface-3: #eff1f2;
+    --ink: #16191c; --ink-2: #4a5157; --muted: #838b92;
+    --line: #e4e7e9; --line-strong: #d2d6d9;
+    /* 单一主色：深青绿。全站只有这一个彩色，不再有第二套强调色 */
+    --brand: #0f766e; --brand-ink: #115e59; --brand-soft: #eaf7f4;
+    --ok: #15803d; --ok-soft: #f0faf3;
+    --warn: #b45309; --warn-soft: #fef9ec;
+    --err: #b91c1c; --err-soft: #fdf2f2;
+    --sidebar: #191c1e; --sidebar-2: #191c1e; --sidebar-ink: #c6cbcf;
+    /* 全局 4px 圆角：工业控制台观感，不做"卡片泡泡" */
+    --radius: 4px; --radius-sm: 4px;
+    --shadow: 0 1px 2px rgba(22,25,28,.05), 0 8px 24px -20px rgba(22,25,28,.35);
+    --font: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+            "Microsoft YaHei", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #101213; --surface: #17191b; --surface-2: #1c1f21; --surface-3: #222527;
+      --ink: #e8eaeb; --ink-2: #b0b6ba; --muted: #848c91;
+      --line: #292d30; --line-strong: #363b3f;
+      --brand: #2dd4bf; --brand-ink: #5eead4; --brand-soft: #12312e;
+      --ok: #4ade80; --ok-soft: #122b1b;
+      --warn: #fbbf24; --warn-soft: #2c2310;
+      --err: #f87171; --err-soft: #2c1616;
+      --sidebar: #0c0e0f; --sidebar-2: #0c0e0f; --sidebar-ink: #afb5b9;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 14px 36px -24px rgba(0,0,0,.75);
+    }
+  }
+  /* 手动主题切换：data-theme 覆盖系统偏好，两边取同一套值 */
+  html[data-theme="light"] {
+    --bg: #f5f6f7; --surface: #ffffff; --surface-2: #fafbfb; --surface-3: #eff1f2;
+    --ink: #16191c; --ink-2: #4a5157; --muted: #838b92;
+    --line: #e4e7e9; --line-strong: #d2d6d9;
+    --brand: #0f766e; --brand-ink: #115e59; --brand-soft: #eaf7f4;
+    --ok: #15803d; --ok-soft: #f0faf3; --warn: #b45309; --warn-soft: #fef9ec;
+    --err: #b91c1c; --err-soft: #fdf2f2;
+    --sidebar: #191c1e; --sidebar-2: #191c1e; --sidebar-ink: #c6cbcf;
+    --shadow: 0 1px 2px rgba(22,25,28,.05), 0 8px 24px -20px rgba(22,25,28,.35);
+    color-scheme: light;
+  }
+  html[data-theme="dark"] {
+    --bg: #101213; --surface: #17191b; --surface-2: #1c1f21; --surface-3: #222527;
+    --ink: #e8eaeb; --ink-2: #b0b6ba; --muted: #848c91;
+    --line: #292d30; --line-strong: #363b3f;
+    --brand: #2dd4bf; --brand-ink: #5eead4; --brand-soft: #12312e;
+    --ok: #4ade80; --ok-soft: #122b1b; --warn: #fbbf24; --warn-soft: #2c2310;
+    --err: #f87171; --err-soft: #2c1616;
+    --sidebar: #0c0e0f; --sidebar-2: #0c0e0f; --sidebar-ink: #afb5b9;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 14px 36px -24px rgba(0,0,0,.75);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: light dark; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 13.5px/1.55 var(--font);
+         -webkit-font-smoothing: antialiased; }
+  .app { display: flex; min-height: 100vh; }
+
+  /* ===== 侧栏 ===== */
+  .sidebar { width: 236px; flex: 0 0 236px; position: sticky; top: 0; height: 100vh;
+             display: flex; flex-direction: column; gap: 8px; padding: 18px 14px;
+             background: var(--sidebar);
+             color: var(--sidebar-ink); }
+  .brand { display: flex; align-items: center; gap: 10px; padding: 2px 6px 14px; }
+  .brand-mark { width: 36px; height: 36px; border-radius: var(--radius); flex: 0 0 36px;
+                display: grid; place-items: center; color: #fff;
+                background: var(--brand); }
+  .brand-mark svg { width: 20px; height: 20px; }
+  .brand-text { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+  .brand-text strong { color: #fff; font-size: 14.5px; letter-spacing: .2px; }
+  .brand-text span { color: #8b939a; font-size: 11px; letter-spacing: .4px; }
+  .sidebar nav { display: flex; flex-direction: column; gap: 3px; flex: 1; }
+  .sidebar nav button { position: relative; display: flex; align-items: center; gap: 10px;
+    width: 100%; padding: 9px 11px; border: 0; border-radius: var(--radius-sm);
+    background: transparent; color: #93a1b8; font: inherit; font-size: 13px; text-align: left;
+    cursor: pointer; transition: background .15s, color .15s; }
+  .sidebar nav button .ico { width: 17px; height: 17px; flex: 0 0 17px; opacity: .85; }
+  .sidebar nav button:hover { background: rgba(255,255,255,.06); color: #eceeef; }
+  .sidebar nav button.active { background: rgba(45,212,191,.13); color: #fff; font-weight: 600; }
+  .sidebar nav button.active::before { content: ""; position: absolute; left: -14px; top: 9px;
+    bottom: 9px; width: 2px; background: var(--brand); }
+  /* 分隔线 + 工作台入口：跳出本页去 qecs.html（设备控制 / 批次质量 / 全厂告警）。
+     ⚠️ 必须写成**独立选择器**，不能并进上面 `.sidebar nav button` 那条：
+       ① `_control_selectors` 只取「最后一个逗号分段」的尾 token。合并后尾 token 变成
+          `a`，不再是控件名，整条 `.sidebar nav button` 会从控件盒快照里消失 →
+          `test_base_control_box_is_unchanged` 报「少了」，桌面布局回归锁当场失效；
+       ② 560 档的 `phone_rules.get(".sidebar nav button")` 也会查不到 → 44px 触控断言红。
+     纯类选择器 `.nav-link` 的尾 token 是空串，本来就不被收录，放哪儿都安全。 */
+  .nav-sep { height: 1px; margin: 7px 4px; background: rgba(255,255,255,.08); }
+  .nav-link { display: flex; align-items: center; gap: 10px; position: relative;
+    width: 100%; padding: 9px 11px; border: 0; border-radius: var(--radius-sm);
+    background: transparent; color: #93a1b8; font: inherit; font-size: 13px;
+    text-align: left; text-decoration: none; cursor: pointer;
+    transition: background .15s, color .15s; }
+  .nav-link:hover { background: rgba(255,255,255,.06); color: #eceeef; }
+  .nav-link .ico { width: 17px; height: 17px; flex: 0 0 17px; opacity: .85; }
+  .sidebar-foot { border-top: 1px solid rgba(255,255,255,.08); padding: 12px 8px 2px;
+                  display: flex; flex-direction: column; gap: 7px; }
+  .mode-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: #8b939a; }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--brand);
+                box-shadow: 0 0 0 3px rgba(45,212,191,.15); }
+  .badge { display: inline-block; padding: 2px 8px; border-radius: var(--radius); font-size: 11px;
+           font-weight: 600; letter-spacing: .3px; background: rgba(45,212,191,.14); color: #7fe7db; }
+  .badge.live { background: rgba(45,212,191,.14); color: #7fe7db; }
+  .ver { font-size: 10.5px; color: #5f666c; letter-spacing: .3px; }
+
+  /* ===== 顶部栏 ===== */
+  .shell { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+  .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center;
+            justify-content: space-between; gap: 16px; padding: 14px 28px;
+            background: color-mix(in srgb, var(--bg) 86%, transparent);
+            backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+  .page-head h1 { margin: 0; font-size: 18px; font-weight: 650; letter-spacing: -.2px; }
+  .page-head p { margin: 1px 0 0; font-size: 10.5px; color: var(--muted);
+                 letter-spacing: .12em; text-transform: uppercase; }
+  .header-actions { display: flex; gap: 8px; align-items: center; }
+  /* 主题切换：图标按钮。刻意用纯类选择器（不是 `button.theme-btn`）——
+     控件盒快照按「最后一个 token 的标签名」收录，纯类选择器 trace 为空，
+     不会把自己塞进桌面布局的回归锁里；宽度/内距改动不会波及移动端守卫。 */
+  .theme-btn { width: 30px; padding: 0; display: grid; place-items: center; }
+  .theme-btn svg { width: 15px; height: 15px; }
+  .theme-btn .ico-sun { display: none; }
+  .theme-btn .ico-moon { display: block; }
+  @media (prefers-color-scheme: dark) {
+    html:not([data-theme]) .theme-btn .ico-sun { display: block; }
+    html:not([data-theme]) .theme-btn .ico-moon { display: none; }
+  }
+  html[data-theme="dark"] .theme-btn .ico-sun { display: block; }
+  html[data-theme="dark"] .theme-btn .ico-moon { display: none; }
+  html[data-theme="light"] .theme-btn .ico-sun { display: none; }
+  html[data-theme="light"] .theme-btn .ico-moon { display: block; }
+
+  main { padding: 22px 28px 48px; max-width: 1400px; width: 100%; margin: 0 auto; }
+  .tab { display: none; }
+  .tab.active { display: block; animation: fade .18s ease-out; }
+  @keyframes fade { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+
+  /* ===== 卡片 ===== */
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+          padding: 18px 20px; margin-bottom: 16px; box-shadow: var(--shadow); }
+  .card-head { display: flex; align-items: center; justify-content: space-between;
+               gap: 12px; margin-bottom: 14px; }
+  h2 { margin: 0 0 14px; font-size: 15.5px; font-weight: 650; letter-spacing: -.1px; }
+  h3 { margin: 0; font-size: 13.5px; font-weight: 650; letter-spacing: -.05px; }
+  .chip { font-size: 10px; letter-spacing: .08em; color: var(--muted); background: var(--surface-2);
+          border: 1px solid var(--line); padding: 3px 8px; border-radius: var(--radius); white-space: nowrap; }
+  .flexbetween { display: flex; justify-content: space-between; align-items: center;
+                 gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .flexbetween h2 { margin: 0; }
+
+  /* ===== KPI ===== */
+  .grid { display: grid; gap: 14px; }
+  .cards { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 16px; }
+  .kpi { position: relative; overflow: hidden; background: var(--surface);
+         border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px 14px;
+         box-shadow: var(--shadow); }
+  .kpi-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .kpi-label { font-size: 11.5px; color: var(--ink-2); font-weight: 500; }
+  .kpi-ico { width: 30px; height: 30px; border-radius: var(--radius); display: grid; place-items: center;
+             background: var(--brand-soft); color: var(--brand); }
+  .kpi-ico svg { width: 16px; height: 16px; }
+  .kpi-value { margin-top: 10px; font-size: 27px; font-weight: 680; letter-spacing: -.6px;
+               font-variant-numeric: tabular-nums; line-height: 1.1; color: var(--ink);
+               overflow-wrap: anywhere; }
+  .kpi-value.small { font-size: 17px; letter-spacing: -.2px; padding-top: 10px; }
+  .kpi-foot { margin-top: 6px; font-size: 9.5px; letter-spacing: .14em; color: var(--muted); }
+  /* 多单位时卡片内的逐单位小计。默认 display:none —— 单单位时必须是"不存在"，
+     否则空 div 的 margin 会让单单位布局和以前不一样（这一批的硬指标是逐像素不变）。 */
+  .kpi-sub { display: none; margin-top: 7px; font-size: 11px; line-height: 1.5;
+             color: var(--ink-2); font-variant-numeric: tabular-nums; }
+  .kpi-sub.show { display: block; }
+
+  /* ===== 图表 ===== */
+  .charts { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 16px; }
+  .charts .card { margin-bottom: 0; }
+  svg { width: 100%; height: auto; display: block; }
+
+  /* ===== 表单 ===== */
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin-bottom: 12px; }
+  label { display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: var(--muted);
+          letter-spacing: .02em; }
+  .field { gap: 7px; }
+  input, select, textarea { padding: 9px 11px; border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm); font: inherit; font-size: 13px; background: var(--surface);
+    color: var(--ink); min-width: 130px; transition: border-color .15s, box-shadow .15s; }
+  input:focus, select:focus, textarea:focus { outline: none; border-color: var(--brand);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 18%, transparent); }
+  select { appearance: none; padding-right: 30px;
+    background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%),
+                      linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+    background-position: calc(100% - 15px) 52%, calc(100% - 10px) 52%;
+    background-size: 5px 5px, 5px 5px; background-repeat: no-repeat; }
+  label > input, label > select, label > textarea { width: 100%; }
+  textarea { min-height: 64px; resize: vertical; }
+  .formgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+
+  /* ===== 按钮 ===== */
+  button.primary, button.ghost { display: inline-flex; align-items: center; justify-content: center;
+    gap: 6px; height: 36px; padding: 0 15px; border-radius: var(--radius-sm); font: inherit;
+    font-size: 12.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+    transition: background .15s, border-color .15s, color .15s, transform .06s; }
+  button.primary { background: var(--brand); color: #fff; border: 1px solid var(--brand); }
+  button.primary:hover { background: var(--brand-ink); border-color: var(--brand-ink); }
+  button.ghost { background: var(--surface); color: var(--ink-2); border: 1px solid var(--line-strong); }
+  button.ghost:hover { border-color: var(--brand); color: var(--brand); background: var(--brand-soft); }
+  button.small { height: 28px; padding: 0 10px; font-size: 11.5px; border-radius: var(--radius); }
+  button.danger { color: var(--err); }
+  button.danger:hover { border-color: var(--err); color: var(--err); background: var(--err-soft); }
+  button.block { width: 100%; height: 40px; margin-top: 4px; }
+  button:active { transform: translateY(.5px); }
+  button:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+
+  /* ===== 表格 ===== */
+  .tablewrap { overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-sm);
+               max-height: 560px; }
+  .tablewrap.tall { max-height: 480px; }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
+  th, td { padding: 9px 12px; text-align: left; white-space: nowrap; }
+  th { position: sticky; top: 0; z-index: 1; background: var(--surface-2);
+       color: var(--muted); font-size: 10.5px; font-weight: 600; letter-spacing: .06em;
+       text-transform: uppercase; border-bottom: 1px solid var(--line); }
+  td { border-bottom: 1px solid var(--line); color: var(--ink-2); }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover td { background: var(--brand-soft); color: var(--ink); }
+  td:first-child { color: var(--muted); font-variant-numeric: tabular-nums; }
+
+  /* ===== 登录 ===== */
+  .login { min-height: calc(100vh - 160px); display: grid; place-items: center;
+           background: var(--bg); }
+  .login-card { width: 100%; max-width: 370px; background: var(--surface);
+                border: 1px solid var(--line); border-radius: var(--radius); padding: 30px 28px 24px;
+                box-shadow: 0 24px 60px -32px rgba(22,25,28,.35); }
+  .login-mark { width: 42px; height: 42px; border-radius: var(--radius); display: grid; place-items: center;
+                color: #fff; background: var(--brand); margin-bottom: 16px; }
+  .login-mark svg { width: 22px; height: 22px; }
+  .login-card h2 { margin: 0; font-size: 19px; }
+  .login-sub { margin: 4px 0 20px; font-size: 9.5px; letter-spacing: .16em;
+               color: var(--muted); text-transform: uppercase; }
+  .login-card input { width: 100%; height: 40px; }
+  .login-card .field + .field { margin-top: 10px; }
+  .login-card .muted[data-i18n="pw_rule"] { margin: 0 0 4px; line-height: 1.5; }
+  .center { text-align: center; margin: 10px 0 0; }
+
+  /* ===== 其他 ===== */
+  .empty { padding: 26px; text-align: center; color: var(--muted); background: var(--surface-2);
+           border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); }
+  .toast { position: fixed; right: 22px; bottom: 22px; z-index: 99; display: none;
+           max-width: 400px; padding: 11px 16px; border-radius: var(--radius); color: #fff;
+           background: var(--sidebar); box-shadow: 0 16px 40px -16px rgba(0,0,0,.55);
+           font-size: 12.5px; border-left: 3px solid var(--brand); }
+  .toast.error { border-left-color: var(--err); }
+  .muted { color: var(--muted); font-size: 11.5px; }
+  .hint { background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent);
+          color: var(--warn); padding: 10px 12px; border-radius: var(--radius-sm);
+          margin-top: 10px; font-size: 12px; }
+
+  /* ===== 原生 <dialog>：确认 / 输入 / 删除阻塞清单 =====
+     为什么换掉 window.confirm / prompt：
+       · 原生弹窗**不能列出结构化内容**。删除被引用时后端返回
+         `{code:"FK_CONFLICT", blockers:[{hint,count,names,action}]}`，
+         `confirm()` 只能糊成一坨长文本，用户看不出"哪张表、几条、叫什么"；
+       · `prompt()` 无法限制输入类型，结单要填"实际产量/不良数"两个数字，
+         现在得连弹两次，中途取消就半途而废；
+       · `<dialog>.showModal()` 自带焦点陷阱、Esc 关闭、`::backdrop`，比手搓遮罩层可靠。
+     兼容：`showModal` 不可用时（极老内核）自动降级回原生 confirm/prompt，
+     功能不丢，只是退化观感——工控机上"能用"优先于"好看"。 */
+  dialog { border: 1px solid var(--line); border-radius: var(--radius); padding: 0;
+           background: var(--surface); color: var(--ink); width: 100%; max-width: 440px;
+           box-shadow: 0 24px 64px -24px rgba(0,0,0,.45); }
+  dialog::backdrop { background: rgba(16,18,19,.48); }
+  /* 模态期间锁住页面滚动：长表格下面再弹窗，滚动会让弹窗跟内容错位 */
+  dialog:modal { max-height: 86vh; overflow: auto; }
+  .dlg-head { padding: 18px 20px 0; }
+  .dlg-head h3 { margin: 0; font-size: 15px; font-weight: 640; letter-spacing: -.1px; }
+  .dlg-body { padding: 10px 20px 0; font-size: 13px; color: var(--ink-2); line-height: 1.6; }
+  .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 18px 20px 18px; }
+  /* 对话框内的控件一律走类名（`.dlg-btn` / `.dlg-inp`），**不写 `button` / `input`
+     标签选择器**：`_control_selectors` 按「尾 token 的标签名」收录，`.dlg-foot button`
+     会被当成桌面控件的第 21、22…条塞进控件盒快照，`test_base_control_box_is_unchanged`
+     立刻报「多出」。这是本文件第三次踩同一个坑（前两次是 `.nav-link`、`.wb-inp`），
+     规矩记牢：**基础区新增控件只能用纯类选择器**。 */
+  .dlg-btn { padding: 8px 16px; border-radius: var(--radius); font: inherit;
+    font-size: 12.5px; font-weight: 500; cursor: pointer; border: 1px solid var(--line);
+    background: var(--surface); color: var(--ink); }
+  .dlg-btn:hover { border-color: var(--line-strong); }
+  .dlg-btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .dlg-btn.primary:hover { filter: brightness(1.08); }
+  /* 高危操作（下发 PLC 写指令）用红色确认键，与普通保存区分开 */
+  .dlg-btn.danger { background: var(--err); border-color: var(--err); color: #fff; }
+  .dlg-btn.danger:hover { filter: brightness(1.08); }
+  .dlg-form { display: grid; gap: 12px; padding: 14px 20px 0; }
+  .dlg-form label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  .dlg-inp { width: 100%; padding: 8px 10px; border-radius: var(--radius);
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+    font: inherit; font-size: 13px; }
+  .dlg-inp:focus { outline: 2px solid var(--brand); outline-offset: 1px;
+    border-color: var(--brand); }
+  /* 阻塞清单：一条一个卡片，让"哪张表 / 多少条 / 叫什么"三段分离可读 */
+  .blockers { display: grid; gap: 8px; padding: 14px 20px 0; }
+  .blockers .blk { border: 1px solid var(--line); border-left: 3px solid var(--warn);
+    border-radius: var(--radius); padding: 10px 12px; background: var(--surface-2); }
+  .blockers .blk-hint { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+  .blockers .blk-count { font-size: 11.5px; color: var(--warn); font-weight: 600; }
+  .blockers .blk-names { margin-top: 4px; font-size: 12px; color: var(--ink-2);
+    overflow-wrap: anywhere; }
+  .blockers .blk-action { margin-top: 4px; font-size: 11.5px; color: var(--muted); }
+
+  /* ===== 车间大屏模式（`html[data-board="1"]`）=====
+     给挂在产线上的电视用：两米外看数字，侧栏和次要控件全是噪音。
+     只放大与隐藏，不动布局结构——格子数、断点、盒模型保持原样，
+     移动端守卫与桌面控件盒快照都不受影响。
+     ⚠️ 这些规则会进基础规则解析（`_strip_media` 只剥 @media）。所以每条选择器的
+     尾 token 都必须是类名，不能落到 `button` / `input` 上，否则又被收进控件盒快照。
+     `.sidebar` / `.kpi-value` / `.topbar` 这类都安全。 */
+  html[data-board="1"] .sidebar { display: none; }
+  html[data-board="1"] .topbar { padding: 10px 20px; }
+  html[data-board="1"] .page-head p { display: none; }
+  html[data-board="1"] main { max-width: none; padding: 16px 20px 32px; }
+  html[data-board="1"] .kpi { padding: 20px 22px 18px; }
+  html[data-board="1"] .kpi-label { font-size: 13px; }
+  html[data-board="1"] .kpi-value { font-size: 40px; letter-spacing: -1.2px; }
+  html[data-board="1"] .kpi-value.small { font-size: 22px; }
+  html[data-board="1"] .cards { gap: 16px; }
+  /* 大屏上隐藏一切"要人点"的东西：没人站在电视前操作 */
+  html[data-board="1"] .header-actions .board-hide,
+  html[data-board="1"] .nav-sep { display: none; }
+  /* 但必须留下退出大屏的入口，否则进去就出不来 */
+  html[data-board="1"] .board-exit-only { display: grid; }
+  html:not([data-board="1"]) .board-exit-only { display: none; }
+  code, pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius);
+              padding: 2px 6px; font-size: 11.5px; color: var(--ink-2); }
+  pre { padding: 12px; overflow: auto; }
+
+  #latestTable th:first-child, #latestTable td:first-child { display: none; }
+
+  /* ===== 设备链路 ===== */
+  .link-list { display: flex; flex-wrap: wrap; gap: 8px; }
+  .link-item { display: flex; align-items: center; gap: 7px; padding: 6px 11px;
+    border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-2);
+    font-size: 12px; max-width: 100%; }
+  .link-item .link-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; }
+  .link-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: 0 0 8px; }
+  .link-state { color: var(--muted); font-size: 11px; }
+  .link-item.online .link-dot { background: var(--ok); }
+  .link-item.offline { border-color: color-mix(in srgb, var(--err) 42%, transparent); background: var(--err-soft); }
+  .link-item.offline .link-dot { background: var(--err); }
+  .link-item.offline .link-name, .link-item.offline .link-state { color: var(--err); }
+  .link-item.never { border-color: color-mix(in srgb, var(--warn) 42%, transparent); background: var(--warn-soft); }
+  .link-item.never .link-dot { background: var(--warn); }
+  .link-item.never .link-state { color: var(--warn); }
+  .link-item.disabled, .link-item.manual, .link-item.demo { opacity: .62; }
+  .qtag { font-size: 11px; padding: 1px 7px; border-radius: var(--radius); background: var(--surface-3); color: var(--ink-2); }
+  .qtag.bad { background: var(--err-soft); color: var(--err); }
+  .qtag.warn { background: var(--warn-soft); color: var(--warn); }
+  .qtag.manual { background: var(--brand-soft); color: var(--brand-ink); }
+
+  /* ===== 控制工作台（原 dashboard/qecs.html 并入本页）=====
+     全部规则限定在 `#tab-workbench` 下：本页已有 `.grid` / `.card` / `.badge` /
+     `.field` 四组同名类，不限作用域会互相串味（`.card` 的 padding 与 `.badge`
+     的圆角都不一样）。
+     输入框刻意走 `.wb-inp` 类，**不写 `#tab-workbench input`**：后者的尾 token 是
+     `input`，会被 `_control_selectors` 收进控件盒快照，让
+     `test_base_control_box_is_unchanged` 报「多了」——那是桌面布局的回归锁，
+     不该为一次页面合并而扩容。`.wb-inp` 尾 token 为空，不进快照。 */
+  #tab-workbench .wb-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px;
+    padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  #tab-workbench .wb-btn { padding: 7px 14px; border: 1px solid var(--line);
+    border-radius: var(--radius); background: var(--surface); color: var(--ink);
+    font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer;
+    transition: background .15s, color .15s, border-color .15s; }
+  #tab-workbench .wb-btn:hover { border-color: var(--line-strong); }
+  #tab-workbench .wb-btn.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+  #tab-workbench .wb-panel { display: none; }
+  #tab-workbench .wb-panel.active { display: block; }
+  #tab-workbench .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 14px; margin-bottom: 14px; }
+  #tab-workbench .card { background: var(--surface); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 16px; margin-bottom: 14px; }
+  #tab-workbench .card h3 { margin: 0 0 12px; font-size: 14px; font-weight: 620;
+    display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  #tab-workbench .form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px; align-items: end; }
+  #tab-workbench .field label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  #tab-workbench .wb-inp { width: 100%; padding: 7px 9px; border-radius: var(--radius);
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+    font: inherit; font-size: 13px; }
+  #tab-workbench .wb-inp:focus { outline: 2px solid var(--brand); outline-offset: 1px;
+    border-color: var(--brand); }
+  #tab-workbench .btn { padding: 7px 14px; border: 0; border-radius: var(--radius);
+    background: var(--brand); color: #fff; font: inherit; font-size: 12.5px;
+    font-weight: 500; cursor: pointer; transition: background .15s; }
+  #tab-workbench .btn:hover { background: var(--brand-ink); }
+  #tab-workbench .btn.danger { background: var(--err); }
+  #tab-workbench .btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--ink); }
+  #tab-workbench .btn.ghost:hover { background: var(--surface-3); }
+  #tab-workbench .table-wrap { overflow-x: auto; }
+  #tab-workbench table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  #tab-workbench th, #tab-workbench td { text-align: left; padding: 8px 10px;
+    border-bottom: 1px solid var(--line); white-space: nowrap; }
+  #tab-workbench th { color: var(--muted); font-size: 11.5px; font-weight: 600; }
+  #tab-workbench .badge { display: inline-block; padding: 2px 8px; border-radius: var(--radius);
+    font-size: 11px; font-weight: 600; }
+  #tab-workbench .badge.ok { background: var(--ok-soft); color: var(--ok); }
+  #tab-workbench .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  #tab-workbench .badge.err { background: var(--err-soft); color: var(--err); }
+  #tab-workbench .msg { margin-top: 8px; font-size: 12px; color: var(--muted); min-height: 18px; }
+  #tab-workbench .svg-box { width: 100%; height: 220px; border: 1px solid var(--line);
+    border-radius: var(--radius); background: var(--bg); margin-top: 10px; }
+
+  /* ===== 报表预览 ===== */
+  .report-preview { max-height: 620px; overflow: auto; border: 1px solid var(--line);
+                    border-radius: var(--radius-sm); }
+  .report-preview table { font-size: 12px; }
+  .report-preview td:first-child { color: var(--ink-2); }
+  #tab-report .flexbetween { align-items: flex-start; }
+  #tab-report .row { gap: 8px; }
+
+  /* 概览卡内的 KPI 减重，避免卡片套卡片 */
+  #tab-dashboard .kpi { background: var(--surface-2); box-shadow: none; }
+  #tab-dashboard .kpi::after { opacity: .35; }
+
+  /* ===== 响应式 ===== */
+  @media (max-width: 1100px) {
+    .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .charts { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 860px) {
+    .app { display: block; }
+    .sidebar { position: static; width: auto; height: auto; flex-direction: row;
+               align-items: center; gap: 10px; padding: 10px 14px; overflow-x: auto; }
+    .brand { padding: 0; flex: 0 0 auto; }
+    .brand-text span, .sidebar-foot { display: none; }
+    .sidebar nav { flex-direction: row; gap: 2px; overflow-x: auto; }
+    .sidebar nav button { width: auto; white-space: nowrap; padding: 8px 11px; }
+    .sidebar nav button.active::before { display: none; }
+    .sidebar nav button .ico { display: none; }
+    /* 入口链接与分隔线在横排下的形态。不写这段，`.nav-link` 的 `width: 100%`
+       会把整条导航挤成两行、链接被裁掉。同样独立成条，理由同基础区。 */
+    .nav-link { width: auto; white-space: nowrap; padding: 8px 11px; }
+    .nav-link .ico { display: none; }
+    .nav-sep { width: 1px; height: 22px; margin: 0 6px; flex: 0 0 1px; }
+    .topbar { padding: 12px 16px; }
+    .page-head p { display: none; }
+    main { padding: 16px 14px 40px; }
+    .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .card { padding: 15px; }
+    .kpi-value { font-size: 22px; }
+  }
+  /* ===== 手机档（≤560）：卡片单列 + 触控目标够得着 =====
+     必须排在 860 档之后：同优先级后写的赢，写在前面会被平板规则盖掉。
+     这个错在 375 和 800 上都不出现，只在同时命中两档的宽度上出现。 */
+  @media (max-width: 560px) {
+    .cards { grid-template-columns: 1fr; }
+    /* 必须写 minmax(0, 1fr) 而不是 1fr：1fr 的下限是 auto，等于子元素的最小内容宽，
+       而 svg 有 620px 的 min-width ⇒ 轨道压不下去 ⇒ 整页被撑宽，横滚跑到 body 上。
+       minmax(0, …) 才让卡片真正能收窄，把横滚关在 .chartscroll 里面。 */
+    .charts { grid-template-columns: minmax(0, 1fr); }
+    /* 横滚必须落在这档里：只有这一档会把 svg 撑到 620，也只需要这一档能滚。
+       写进基础区等于桌面上也多一层可滚动容器，白拿一个层叠源。 */
+    .chartscroll { overflow-x: auto; }
+    .chartscroll svg { min-width: 620px; }
+    .kpi-value { font-size: 20px; }
+    .tablewrap, .tablewrap.tall { max-height: none; }
+    .toast { left: 12px; right: 12px; max-width: none; }
+    .sidebar nav button { min-height: 44px; padding: 12px 13px; }
+    /* 与上一行同理：独立一条。写进 `.sidebar nav button` 会让那条的 key 变成
+       「含逗号的长串」，`phone_rules.get(".sidebar nav button")` 取不到 → 3b 红。
+       `44px` 只能出现在 @media 内（基础区出现它会让校准用例判红）。 */
+    .nav-link { min-height: 44px; padding: 12px 13px; }
+    button.primary, button.ghost { min-height: 44px; }
+    button.small { min-height: 44px; min-width: 44px; }
+    button.block { min-height: 48px; }
+    input, select { min-height: 44px; }
+    /* 工作台子页签与操作按钮：同样独立成条，理由见基础区那段注释。
+       `.wb-btn` / `.btn` / `.wb-inp` 的尾 token 都不是控件标签名，不进快照。 */
+    #tab-workbench .wb-btn { min-height: 44px; }
+    #tab-workbench .btn { min-height: 44px; }
+    #tab-workbench .wb-inp { min-height: 44px; }
+  }

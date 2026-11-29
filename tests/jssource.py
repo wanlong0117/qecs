@@ -32,11 +32,26 @@ def dashboard_path() -> pathlib.Path:
 
 
 def script_text(path: pathlib.Path | None = None) -> str:
-    """看板里唯一的内联 `<script>`（HTML 外壳不含逻辑，不必跟逻辑一起断言）。"""
-    text: str = (path or DASHBOARD).read_text(encoding="utf-8")
-    blocks: list[str] = re.findall(r"<script>(.*?)</script>", text, re.S)
-    assert len(blocks) == 1, f"预期只有一个内联脚本块，实际 {len(blocks)}"
-    return blocks[0]
+    """看板的**唯一**脚本块内容，跟随 `<script src>` 读外部文件。
+
+    rc5 起看板拆成 `index.html` + `app.js` + `app.css`：外壳只剩
+    `<script src="app.js"></script>`。这里必须跟随 src，否则拿到的 inline 是空串，
+    下游所有"按文本断言源码"的守卫会在空字符串上做断言——那比报错更糟：
+    断言 `not in` 全部真、断言 `in` 全部假，而报错信息会指向"函数没了"。
+    """
+    base: pathlib.Path = path or DASHBOARD
+    text: str = base.read_text(encoding="utf-8")
+    blocks: list[tuple[str, str]] = re.findall(
+        r'<script(?:\s+src="([^"]+)")?\s*>(.*?)</script>', text, re.S
+    )
+    assert len(blocks) == 1, f"预期只有一个脚本块，实际 {len(blocks)}"
+    src, inline = blocks[0]
+    if not src:
+        return inline
+    assert not re.match(r"^[a-z]+:|^//", src, re.I), f"看板脚本不得引用外部 URL: {src}"
+    target: pathlib.Path = (base.parent / src).resolve()
+    assert target.is_file(), f"<script src={src!r}> 指向的文件不存在: {target}"
+    return target.read_text(encoding="utf-8")
 
 
 def strip_comments(source: str) -> str:
