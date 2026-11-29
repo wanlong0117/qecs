@@ -1,42 +1,103 @@
 # qecs 待办 · 新会话从这里开始
 
-> 上一次会话（`12b43263`）因上下文爆掉被服务端断流，任务未完成。
-> 本文件是**唯一可信的进度锚点**。每完成一项就在本行末尾追加 `✅ 时间 + 验证命令结果`。
+> 上一次会话（`12b43263`）因上下文爆掉被服务端断流。
+> 本文件是**唯一可信的进度锚点**。每完成一项就勾选并在行末追加 `✅ 时间 + 验证结果`。
 
-## 阶段 0 · 前置（已完成 2026-11-30）
+---
+
+## 阶段 0 · 基础设施（已完成 2026-11-30）
 
 - [x] 看板拆分：`index.html`(365行) + `app.js`(1885行) + `app.css`(482行)，行为等价
-- [x] 全部耦合点适配（4 个测试文件 + jssource + dashboard_units.cjs + spec + CI）
+- [x] 全部正则耦合点适配（4 个测试文件 + jssource + dashboard_units.cjs + spec + CI）
 - [x] `.venv/bin/python -m pytest -q` → **759 passed**
 - [x] 运行时验证：`/`、`/app.css`、`/app.js` 均 200，MIME 正确
 
-## 阶段 1 · B0 删除死锁急救（P0，最高优先）
+## 阶段 1 · B0 删除死锁急救（已完成 2026-11-30）
 
-来源：`docs/remediation_roadmap.md` 第 27 行起。三个 P0 同根因：能创建、不能删除、界面不说在哪。
+- [x] B0-1 引用预检 → 已在 PR #8 (`faa2335`)：`api_config.py:76/86` `RefRule`/`_REF_RULES`
+- [x] B0-2 删除出口 → `api_control.py:75/81`、`api_qms.py`、`archive.py` 先归档后删
+- [x] B0-3 清理顺序 → `api_config.py:152` `CLEANUP_RULES`（point/meter 同事务）
+- [x] 验收 → `app.js:1322` data-del → DELETE → `FK_CONFLICT` → `showBlockers`(271-304)
 
-- [x] B0-1 扩展引用预检：`api_config.py` 的 `_ALERT_REF_COLUMNS` 改成结构化 `[(引用表, 外键列, 清理路径提示)]` ✅ 2026-11-30 已在 PR #8 (`faa2335`) 落地为 `RefRule`/`_REF_RULES` + `fk_graph` 驱动的 `_check_alert_refs` 与结构化 `blockers`；验证：`pytest tests/test_delete_refs.py tests/test_fk_coverage.py` 17 passed，全量 `.venv/bin/python -m pytest -q` 759 passed；改动文件：仅 `PLAN.md`（无需改代码）
-- [x] B0-2 给 `control_command_log` / `qms_batch` 提供删除出口（`api_control.py` 追加） ✅ 2026-11-30 已在 PR #8 (`faa2335`) 按策略 A 落地：`api_control.py` (`DELETE /logs/{log_id}` & `/logs`)、`api_qms.py` (`DELETE /batches/{batch_id}` & `/batches`) + `archive.py` 先归档 CSV 再删库（含 PENDING/RUNNING 防护与鉴权）；验证：`.venv/bin/python -m pytest -q` 759 passed；改动文件：仅 `PLAN.md`（无需改代码）
-- [x] B0-3 `CLEANUP_RULES` 补全实体删除前的清理顺序 ✅ 2026-11-30 已在 `api_config.py` (`CLEANUP_RULES` + `validate_cleanup_rules`) 完整落地：`point` 清理 `manual_reading`/`reading`/`reading_latest`，`meter` 清理 `meter_point`/`hourly`/`daily`，审计类外键（`control_command_log`/`qms_batch`）按策略 A 走 `_REF_RULES` 显式归档清理，`node` 保持显式先删子节点；`test_every_fk_has_delete_strategy` 与 `test_rules_have_no_stale_tables_or_columns` 守卫通过；验证：`.venv/bin/python -m pytest -q` 759 passed；改动文件：仅 `PLAN.md`（无需改代码）
-- [x] 验收：P0-1/2/3 三个删除路径在界面可用，409 返回结构化引用清单 ✅ 2026-11-30 人工复核（不盲信 agent 结论）：`app.js:1322` 生成 `data-del` 按钮 → `app.js:1329` 点击走 askConfirm → `DELETE /api/config/{resource}/{id}` → `FK_CONFLICT` 时 `showBlockers()`（`app.js:271-304`）逐条渲染 blockers 到 `dlgBlocked`。P0-1/2/3 三个场景正是这条同一路径。全量 pytest 759 passed。
+---
 
-## 阶段 2 · B1 单一事实源重构（治根）
+## 阶段 2 · B5 前端重设计（**当前任务**）
 
-- [ ] 与 B0 **分开做**，不要合并提交（B0 是止血要小、B1 动架构风险大）
+方案：`docs/remediation_roadmap.md` 第 496-880 行「第二部分：前端重设计方案」。
+**只读 496-880 行**，不要整读文档。
 
-## 阶段 3 · B5 前端重设计（分两阶段）
+### ⚠️ 已完成后不要重做（2026-11-30 逐条核实过，文档的"现状诊断"已过时）
 
-来源：`docs/remediation_roadmap.md` 第 496 行起「第二部分：前端重设计方案」。
+| 文档说的问题 | 真实现状 | 结论 |
+|---|---|---|
+| 双强调色（blue-500/700 + emerald-400） | **已清理**，全站只有 `--brand: #0f766e` | 不用做 |
+| 圆角四尺度混用 | **已统一**为 `--radius: 4px` | 不用做 |
+| 蓝紫渐变发光 Logo | **已清理**，无彩色光晕 | 不用做 |
+| 1,949 行单文件不可维护 | **已拆三件**（阶段 0） | 不用做 |
+| 删除失败无法定位（问题 1） | **已做**：`showBlockers` + `dlgBlocked` | 不用做 |
+| 7 个 tab 全靠显隐 | **已有** `switchTab` + hash 深链（`writeRoute`/`applyRoute`） | 基本可用，只查漏 |
 
-- [ ] 阶段1：可与 B2 并行
-- [ ] 阶段2：需 B0 的 409 结构化响应先落地
+**配色/字号/字体请直接复用现有 `app.css` 的 `:root` 变量**，它们已与 roadmap 规范基本一致。
 
-## 已知未提交/待处理
+### 本阶段要做的（按顺序，一项一勾）
 
-- `docs/qecs_review_report.md`、`docs/remediation_roadmap.md`、`tests/test_rc5_audit_fixes.py` 已入库（commit `f1081ce`）
-- `dashboard/index.html.bak-pre-split` 是拆分前备份，确认稳定后可删
+- [ ] **B5-1 减少动效（`prefers-reduced-motion`）**：
+  当前 `app.css` **完全没有**这条媒体查询。要求：用户系统开「减少动态效果」后，
+  skeleton/骨架动画、transition、轮播翻页全部停下（不是变快，是不动）。
+  验收：`grep -n "prefers-reduced-motion" dashboard/app.css` 有命中，且含实际覆盖规则。
 
-## 工作纪律（详见 AGENTS.md）
+- [ ] **B5-2 空状态教学化**：
+  当前是纯文字「暂无控制记录」（`app.js:548`）、「暂无批次记录」（`app.js:606`）。
+  Operate 要求空状态告诉用户**下一步做什么**（例：「还没有控制记录。到『配置』页新增设备后，
+  下发一条指令就会出现在这里」），而不是「暂无数据」。
+  验收：这两个位置（以及其他表格空态）都有可操作的下一步指引，且中英双语走 i18n。
 
-- 改前端：先 `grep -n` 拿行号，只读命中处 ±60 行，**不要整读 app.js**
-- 大任务派子代理（`tokless-coder` / `research`），主会话不扛读文件的活
-- 每完成一项立刻回来勾选并写一行验证结果
+- [ ] **B5-3 清 side-tab AI-tell**：
+  `app.css:251` toast 用 `border-left: 3px solid var(--brand)` —— 典型 AI 生成 UI 特征。
+  改为不含左侧粗色条的形态（如整圈细边框 + 图标）。
+  **注意** `app.css:301` `.blockers .blk` 的 `border-left` 是**语义标记**（表示"这是阻塞项"），
+  可以先保留，但要判断是否同样触发 AI-tell 观感；拿不准就在注释里写明保留理由。
+
+- [ ] **B5-4 大屏防烧屏核查**：
+  大屏模式现在只有 `localStorage.qecs-board` 标志 + 标题翻页。
+  核查是否会在固定位置长时间显示高对比静态元素（烧屏风险）；需要则加轻微位移或反色轮换。
+  验收：说明现状 + 若改动则给出理由。
+
+- [ ] **B5-5 表格长文本不撑破**：
+  中文长表名/长设备名不得撑破表格。用 `overflow-wrap: anywhere` + `table-layout` 处理。
+  验收：造一条超长名称，表格宽度不变。
+
+- [ ] **B5-6 四态与对比度自查**：
+  抽查主按钮 hover/focus/active/disabled 四态是否都有视觉区分（focus 必须有可见焦点环，
+  不能只有颜色变化）；抽查 6 组主配色对比度 ≥ 4.5:1。
+  验收：把抽查结果（值 + 结论）写进本行。
+
+### 硬约束（违反即错）
+
+- **零构建**：不许引入 React/Vue/Vite/Tailwind/任何 npm 依赖。纯原生 CSS + JS。
+- **单 exe 交付**：新增资源文件必须同时更新 `energy-ems.spec` 和
+  `.github/workflows/build-windows.yml` 的必需清单（漏打 = 线上白屏）。
+- **不许破坏现有测试**：`jssource.script_text()` 断言只有一个脚本块，
+  **不要**新增第二个 `<script>` 标签，**不要**加 `defer`（FOUC 防护依赖同步执行）。
+- **i18n**：所有新增用户可见文案必须进 `I18N.zh` 与 `I18N.en`，key 集合必须一致。
+- **不许改后端**。
+
+### 每轮收尾
+
+1. `.venv/bin/python -m pytest -q` 必须全绿（新增测试会让数字变大，但**不许变红**）。
+2. 勾选对应项，行末写：改了什么文件哪些行 + 验证结果。
+
+---
+
+## 阶段 3 · B1 单一事实源重构（B5 之后再做，暂不启动）
+
+后端架构改造，与 B0 必须分开提交。等 B5 结束再评估。
+
+---
+
+## 工作纪律
+
+- 改前端：先 `grep -n` 拿行号，只读命中处 ±60 行，**不要整读 app.js（1885 行）**
+- 大段探索派子代理；但 print 模式下子代理结果不回流，**本轮别派**，直接自己读指定行区间
+- 每完成一项立刻勾选并写一行验证结果
+- 同一问题最多 3 次且每次换策略；仍不行写 `BLOCKED.md` 并跳到下一项

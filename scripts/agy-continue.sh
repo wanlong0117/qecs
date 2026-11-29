@@ -32,31 +32,39 @@ while [[ $# -gt 0 ]]; do
 done
 
 FIRST_PROMPT="$(cat <<'EOF'
-接手 qecs 项目未完成的工作。上一次会话因上下文超限被服务端断流，那不是你的错。
+接手 qecs 前端重设计（B5）。上一次会话因上下文超限被服务端断流，那不是你的错。
 
 【第一步，必做】读 PLAN.md 与 NOTES.md。它们是唯一可信的进度锚点。
-不要重新探索代码库，不要用 git status 猜进度。
+特别读 PLAN.md「阶段 2」里那张「已完成后不要重做」的表——文档的现状诊断已过时，
+配色/圆角/删文件/删除阻塞可视化都已经做完了，别再重做一遍。
 
-【本轮任务】只做 PLAN.md 里「阶段 1 · B0」的第一个未勾选项（- [ ] 开头的第一条）。
-方案在 docs/remediation_roadmap.md 的 B0 章节。**只读第 27-190 行**，不要整读文档，
-也不要派子代理（print 模式下子代理结果不会回流，等于白跑）。
+【本轮任务】只做 PLAN.md「阶段 2 · B5」的第一个未勾选项（- [ ] 开头的第一条）。
+设计规范在 docs/remediation_roadmap.md 第 496-880 行，**只读这一段**，不要整读文档。
+不要派子代理（print 模式下子代理结果不回流，等于白跑）。
+
+【纪律】这是运维在用的工业仪表盘，不是作品集。判断标准只有一个：
+「一个熟悉这类系统的运维，能不能不用犹豫直接操作」。
+配色只用现有 CSS 变量（--brand 已是唯一 accent），圆角只用 --radius。
+禁一切装饰性效果：彩色发光、渐变按钮、左侧粗色条、多余阴影。
+新增文案必须进 I18N.zh 和 I18N.en，两边 key 必须一致。
 
 【每轮收尾，必须做】
-1. 跑 .venv/bin/python -m pytest -q，确认没弄坏东西。
-2. 把该项在 PLAN.md 里改成 - [x]，并在行末追加：验证结果 + 改了哪些文件。
-3. 如果这一项没做完或做不下去：写清卡在哪，最多试 3 次且每次换策略，
-   仍不行就在 PLAN.md 该项后面标 ⚠️ 并在 BLOCKED.md 记一条，然后本轮结束。
+1. 跑 .venv/bin/python -m pytest -q，确认全绿。
+2. 把该项在 PLAN.md 里改成 - [x]，行末追加：改了哪个文件哪些行 + 验证结果。
+3. 做不下去：最多试 3 次且每次换策略，仍不行就在该项后标 ⚠️ 并写 BLOCKED.md，本轮结束。
 
-【红线】不许删测试、跳过测试、或降低断言让验证通过。改代码用精确片段替换，
-动手前 git commit 或 .bak 兜底。
+【红线】不许删测试、跳过测试、降低断言。不许引入任何 npm 依赖/构建链。
+不许新增第二个 <script> 标签、不许加 defer。不许改后端。
+改前端先 grep -n 拿行号，只读命中处 ±60 行，不要整读 app.js。
 EOF
 )"
 
 CONT_PROMPT="$(cat <<'EOF'
-继续下一项：按 PLAN.md「阶段 1 · B0」顺序，做下一个 - [ ] 开头的项。
-只读 docs/remediation_roadmap.md 第 27-190 行，不派子代理。
-收尾同样：跑 .venv/bin/python -m pytest -q → 勾选 PLAN.md 并写验证结果。
-全部勾完就回一句「B0 全部完成」并停下，不要再开新批次。
+继续 B5：按 PLAN.md「阶段 2」顺序，做下一个 - [ ] 开头的项。
+只读 docs/remediation_roadmap.md 第 496-880 行，不派子代理。
+同样的纪律：单 accent、单圆角、无装饰性 AI-tell、文案双语气 key 一致。
+收尾：跑 .venv/bin/python -m pytest -q → 勾选 PLAN.md 并写验证结果。
+阶段 2 全部勾完就回一句「B5 全部完成」并停下，不要自己开阶段 3。
 EOF
 )"
 
@@ -77,9 +85,9 @@ cd "$ROOT"
 # 清掉上一轮的阻塞记录，让本轮从干净状态开始（历史留在 git 里）
 rm -f BLOCKED.md
 
-# 阶段 1 全部勾完 = 该区块内没有未勾选项
-b0_done() {
-  awk '/^## 阶段 1/{f=1} /^## 阶段 2/{f=0} f' PLAN.md | grep -q -- '- \[ \]' && return 1 || return 0
+# 阶段 2 全部勾完 = 该区块内没有未勾选项（阶段 3 是暂缓项，不算待办）
+b5_done() {
+  awk '/^## 阶段 2/{f=1} /^## 阶段 3/{f=0} f' PLAN.md | grep -q -- '- \[ \]' && return 1 || return 0
 }
 
 run_agy() {  # $1=prompt  $2=是否续接(1/0)
@@ -97,8 +105,8 @@ run_agy() {  # $1=prompt  $2=是否续接(1/0)
 }
 
 for ((i = 1; i <= MAX_ROUNDS; i++)); do
-  if b0_done; then
-    echo "[$i] PLAN.md 阶段 1 已全部勾选，停止。" | tee -a "$LOG"
+  if b5_done; then
+    echo "[$i] PLAN.md 阶段 2（B5）已全部勾选，停止。" | tee -a "$LOG"
     break
   fi
   if [[ "$i" == "1" ]]; then
@@ -112,4 +120,4 @@ for ((i = 1; i <= MAX_ROUNDS; i++)); do
 done
 
 echo "== 结束 ==" | tee -a "$LOG"
-awk '/^## 阶段 1/{f=1} /^## 阶段 2/{f=0} f' PLAN.md | tee -a "$LOG"
+awk '/^## 阶段 2/{f=1} /^## 阶段 3/{f=0} f' PLAN.md | tee -a "$LOG"
