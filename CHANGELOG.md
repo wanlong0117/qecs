@@ -2,21 +2,112 @@
 
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0/lang/zh-CN/)。
 
-## [2.0.0] - 2026-11-28（预发布 / pre-release，`rc3`）
+## [2.0.0] - 2026-11-29（预发布 / pre-release，`rc4`）
 
-> ⚠️ **这是预发布版。** 三项功能的验证状态差别很大，请分开看：
+> ⚠️ **这是预发布版。** 三块内容的验证状态差别很大，请分开看：
 >
-> | 功能 | 状态 |
+> | 内容 | 状态 |
 > |---|---|
-> | **S7 通信** | ✅ **已验**。Windows 真机 + 仿真 PLC：dll 定位、读 12.5、写并回读、地址不存在时报**真错误** `CPU : Item not available`。剩余未知仅「真 PLC 的机架槽位与 TIA PUT/GET 权限」（无硬件） |
-> | **受控写入 / 批次 / 旧库迁移 / 回归** | ✅ **已验**。四道闸 8/8、只读 Token 405、配置 API 真落库、良率 96.94%、v11→v14 |
-> | **服务化脚本** | ⚠️ **部分验**。安装 ✅ / 卸载 ✅ / **升级** ❌ rc2 失败 → rc3 已修待复验 / **计划任务** ❌ rc2 失败 → rc3 已修待复验 / **断电重启自启** ⏸ 未测 |
+> | **S7 通信** | ✅ **已验**（rc3 验的，rc4 未改一行）。Windows 真机 + 仿真 PLC：dll 定位、读 12.5、写并回读、地址不存在时报**真错误** `CPU : Item not available`。剩余未知仅「真 PLC 的机架槽位与 TIA PUT/GET 权限」（无硬件） |
+> | **受控写入 / 批次 / 旧库迁移 / 回归** | ✅ **已验**（rc3 验的，rc4 未改一行）。四道闸 8/8、只读 Token 405、配置 API 真落库、良率 96.94%、v11→v14 |
+> | **删除链路（P0 死锁根治）** | ✅ **已验证**。新增 17 条用例覆盖路线图 B0/B1/B2 验收表；`test_fk_coverage.py` 的全库外键守卫常驻，**新增外键忘了登记会直接红** |
+> | **UI 重设计** | ✅ **已验证**（静态断言 + 744 条测试 + 打包 Smoke）。真机走查待你过一遍 |
+> | **服务化脚本** | ⚠️ **仍待复验，与 rc3 完全同状态**。安装 ✅ / 卸载 ✅ / **升级** ❌ rc2 失败 → rc3 已修 **未复验** / **计划任务** ❌ rc2 失败 → rc3 已修 **未复验** / **断电重启自启** ⏸ 未测。**rc4 这 18 个提交没有一个碰过 `.bat` 或服务化逻辑** |
 >
-> **rc3 只改服务化脚本，S7 与控制相关代码一行未动**（`siemens_s7.py` / `schemas.py`
-> 相对 rc2 零差异，已用 `git diff` 核对）。所以**只有服务化的失败项需要复验**，
-> 已通过的功能不必重跑。
+> **rc4 = rc3 + 删除死锁根治 + UI 重设计**。`siemens_s7.py`、写入四道闸的判定逻辑、
+> 迁移脚本 v12~v14 相对 rc3 **零差异**（`git diff` 核对过），S7 与控制功能不必重验。
 >
-> 3.3 / 3.4 复验通过后打 `v2.0.0`（不带 `-rc`）即自动转正式版。
+> ⚠️ **服务化的两个 P0 依然挂着**。rc3 修了 `upgrade-service.bat` 的 `shift` 毁 `%~dp0`、
+> 以及计划任务失败，但**至今没有在 Windows 真机上跑过一次**。这两项不通过，
+> 就不能打不带后缀的 `v2.0.0`。
+>
+> **数据结构无变更**（无新迁移，仍是 v14）。升级本版不需要任何数据迁移动作。
+
+### rc4 修订（相对 rc3：18 个提交、+3145 / −402 行，两大块）
+
+#### 一、删除链路：P0 死锁根治（路线图 B0 / B1 / B2）
+
+起因是现场那个「删不掉、也没有任何提示」的 P0。根子在两处：**引用预检只覆盖告警规则一张表**，
+以及**外键清单靠手工维护、必然漏**。三批一起改，1633 行。
+
+1. **B0 急救——预检覆盖全部外键，并给被卡住的记录开删除出口**（`cf4dbd9`）
+   - `_ALERT_REF_COLUMNS` → `_REF_RULES`，每条规则自带标签列，覆盖
+     `control_command_log` / `qms_batch` / `node.parent_id` 及实体间外键。
+   - 预检改抛 `ReferenceBlocked`，409/400 响应体附 `data.blockers` **结构化清单**；
+     只被告警规则挡住时**保持 v0.2.0 的 400 与原文案**，老前端不炸。
+   - `archive.py`：删除前先把要删的行导出 CSV 到 `<LOG_DIR>/archive/`（NULL 落成空列）。
+   - 新增 `DELETE /api/control/logs/{id}`、`/api/control/logs?device_id=&point_id=`
+     （**执行中的 PENDING 拒绝**，不支持清空全表）与
+     `DELETE /api/qms/batches/{id}`、`/api/qms/batches?node_id=&meter_id=`（**RUNNING 拒绝**）。
+     → 原来是「设备删不掉，因为有几条控制日志，而日志又没有删除接口」，纯死锁。
+
+2. **B1 单一事实源——外键图从 SQLite 自己推导，不再手抄**（`daa0e1e`，+828 行）
+   - 新增 `fk_graph.py`：从 `PRAGMA foreign_key_list` 自动推外键图，按
+     `(db_file, PRAGMA schema_version)` 缓存、任意 DDL 自动失效。
+   - `purge()` 重写：外层 `SAVEPOINT` 原子包裹 + 从属表 `SAVEPOINT` 迭代重试 +
+     实体**自底向上**删 + 末尾强制 `PRAGMA foreign_key_check`，
+     **遇阻整批回滚，绝不删一半**。
+   - `downgrade_dangling_alert_rules()`：用户规则无冲突时置 NULL 降级为全局规则；
+     与既有同类型全局规则撞 `uq_alert_rule_target` 时，**先归档
+     `alert_rule_dedup_*.csv` 再删**，审计日志写明 `alert_state ON DELETE CASCADE` 后果。
+   - `api_config._check_alert_refs` 改为遍历 `fk_graph.fk_referrers`，
+     **以后新增的外键就算忘了登记 `_REF_RULES` 也会自动退回通用阻塞提示**，不会再哑火。
+
+3. **B1 阻塞清单可读化——别再让用户看 `FOREIGN KEY constraint failed`**（`fd377cd`）
+   - 新增 `fk_graph.find_blockers()`：跳过 CASCADE 与本次也要删的行，
+     能取到 `name` / `batch_no` / `target_addr` 时**把具体记录名带出来**。
+   - `purge()` 删实体前先调它，抛 `ReferenceBlocked` 带明细，外层照旧整体回滚。
+   - `ReferenceBlocked` 从 `api_config` 移到 `fk_graph`（`api_config` 已 import 后者，
+     反向定义会循环），`api_config` 侧重新导出，老引用点一个没改。
+
+4. **B2 `clear_demo.py` 改用 `purge`——手抄表清单彻底删除**（`ba1ad76`）
+   - 移除硬编码 `_STEP_TEMPLATES`，统计与执行统一走
+     `fk_graph.plan_purge` / `downgrade_dangling_alert_rules` / `purge`。
+   - 修复同进程内先 `--dry-run` 再正式清理时**只读连接残留**。
+   - `.coveragerc` 把 `scripts/*` 从 `omit` 移除，**运维脚本纳入覆盖率门禁**。
+
+#### 二、UI 重设计
+
+5. **配色与视觉令牌：去掉 AI 味，一套冷中性灰 + 单一青绿**（`38d3d78`）
+   - 底色 `#f4f6fb`（带蓝调）→ `#f5f6f7`（冷中性灰），深色 `#101213`。
+   - 主色从 AI 默认蓝 `#2563eb` → 单一深青绿 `#0f766e`（深色 `#2dd4bf`），
+     语义色改中性可辨的一组，不再借蓝做强调；侧栏 `#0b1220` → `#191c1e`。
+   - 删掉 3 处渐变（侧栏、品牌块、登录页光晕）与 KPI 卡顶部色条。
+   - `--radius` 14px → **4px**，`--radius-sm` 9px → 4px，全局统一。
+   - 明暗双主题；**布局、盒模型、断点一个字节没动**，移动端守卫与桌面控件盒快照照旧全绿。
+
+6. **品牌统一**（`6d89359`）：主看板 `Energy EMS` → `QECS`，与 `qecs.html` / README 对齐。
+
+7. **工作台并入主看板，不再是打不开的独立页**（`56ec0ca` + `cf21a1c`）
+   - 原来「设备远程控制 / 批次质量 / 全厂告警」是独立页 `qecs.html`，
+     而主看板侧栏那 6 个页签**全是同页 tab，进不去**，只能手输 URL。
+   - 现为 `#tab-workbench` **一级页签**，内部 `.wb-nav` + `.wb-panel` 分三块，
+     与「看板 / 配置 / 报表」同级；侧栏入口由 `<a>` 改 `<button data-tab>`，
+     直接复用 `switchTab()`，高亮/页标题/登录校验一行绑定都不用新写。
+   - **刻意复用主看板的 `api()` 而不是 `qecs.html` 那套简化版**：主看板的带 401
+     统一跳登录，简化版没有——而工作台**全是写操作**（下发 PLC 指令、结单），
+     会话过期后静默失败比看板危险得多。
+
+8. **原生 `<dialog>` 替掉 5 处 `confirm` / `prompt`**（`9cdfce7`）
+   - 覆盖：删除确认（红色 danger 键）、**删除被引用时逐条列出 `{hint, count, names, action}`**、
+     批次结单（两字段一次收齐，替掉原来连弹两次 `prompt`）、PLC 下发确认。
+   - `api()` 现在把 `payload.data` 挂到 `error.data` 上——后端
+     `fail(..., {"code":"FK_CONFLICT","blockers":[...]})` **一直有返回，但前端只取了
+     `message`，结构化清单从没到过界面**。这正是当初 P0 死锁「现场不知道被哪张表挡住」
+     的同一个信息缺口：后端补上了，前端没接。现在接上了。
+   - `Esc` 走 dialog 自己的 `cancel` 事件、不经过按钮，**不兜底 Promise 就永远不 settle、
+     调用点 `await` 挂死**。已加 `cancel` 监听并实测返回 `false`。
+
+9. **Hash 路由 + 车间大屏模式**（`9cdfce7`）
+   - 地址形如 `#config`、`#workbench/qms`，**可直接发链接、可做书签**、刷新不丢当前页。
+   - 车间大屏模式：补齐现场挂墙展示的密度与对比度。
+
+#### 三、测试与文档
+
+10. **运维脚本回归测试**（`bf07512`，+385 行）：覆盖率余量从 0.8 提到 3.6 个百分点。
+11. **`cmd_uuid` 改计数器**（`73a1b24`）：修 Windows 上 py3.11 / py3.12 的
+    唯一约束冲突——时间戳在同一毫秒内取到同值，纯 Windows 才复现得出来。
+12. **补 QECS 工作台截图**（`1319c67`），并重拍过期的主看板截图。
 
 ### rc3 修订（相对 rc2，全部由 rc2 的 Windows 真机测试暴露）
 
@@ -148,7 +239,9 @@ rc1 在 Windows 上实测发现 **S7 功能完全不可用**，且报错误导�
   **默认全禁**：`device.is_controllable` 与 `point.is_writable` 默认都是 0。
 - **生产批次质量追溯**：`qms_batch` 表 + `/api/qms/batches`。
   按时间窗关联电表能耗，算出单件能耗与良率。
-- **QECS 工作台** `/qecs.html`：独立页面，不动主看板的 6 页签 DOM。
+- **QECS 工作台**：设备远程控制 / 批次质量 / 全厂告警。
+  `rc4` 起已**并入主看板的 `#tab-workbench` 一级页签**（原独立页 `qecs.html` 退为兼容提示页，
+  原因见上文「UI 重设计」第 7 条）。
 - **迁移 v12~v14**：v12 给 device/point 加 S7 与可写控制列并**重建 point 换掉 UNIQUE**
   （旧的四列唯一会把同字节的 8 个 bool 点位判成重复）；v13 审计表；v14 批次表。
 
@@ -171,9 +264,10 @@ rc1 在 Windows 上实测发现 **S7 功能完全不可用**，且报错误导�
 
 | 项 | 结果 |
 |---|---|
-| 测试（macOS / Ubuntu / Windows × py3.11/3.12/3.13） | **全绿 630 passed** |
+| 测试（macOS / Ubuntu / Windows × py3.11/3.12/3.13） | **全绿 744 passed, 5 skipped**（rc3 是 630） |
+| 覆盖率 | **89%**，门禁 `fail_under = 85`；`rc4` 起 `scripts/*` 也纳入统计 |
 | ruff 静态检查 | All checks passed |
-| Windows 打包（PyInstaller onedir） | **成功**，产物 `qecs-<tag>-win11-x64.zip` |
+| Windows 打包（PyInstaller onedir） | **成功**，产物 `qecs-v2.0.0-rc4-win11-x64.zip` |
 | 打包后 Smoke test（真启 exe + 打 `/healthz`） | **通过** |
 | CodeQL | 私有仓库需 GHAS，公开后自动启用 |
 
@@ -183,11 +277,16 @@ ruff F401；以及桩子探针的正则写死 `\n`，在 Windows 的 CRLF 检出
 
 ### 已知限制
 
-- **S7 只验证到 `simulate` 模式**：snap7.dll 是 Windows 专有，macOS 上装不上。
-  真实 PLC 通信需要在 Windows 上对真机跑一次。
-- **Windows 服务化脚本未在真机执行过**：所有 `.bat` 只有静态断言
-  （纯 ASCII、步骤顺序、错误码唯一、提权透传退出码）。发布前需走一遍
-  安装 → 升级 → 卸载，外加「装到 `C:\Program Files\` 后设 `EMS_DATA_DIR`」。
+- **S7 只验证到「仿真 PLC」**：真实 PLC（机架槽位、TIA PUT/GET 权限）无硬件可测。
+  通信库本身是 Windows 真 dll 跑的，但 PLC 端是仿真器。
+- **Windows 服务化脚本：rc3 修了，至今仍未在真机复验**——这是本版最大的未决项。
+  `upgrade-service.bat` 的 `shift` 毁 `%~dp0`（→ 升级 100% 不可用）与计划任务失败
+  在两个 P0 都在 rc3 改过，但**只有静态断言守着**（纯 ASCII、步骤顺序、错误码唯一、
+  提权透传退出码），**没有一次真实执行**。`rc4` 这 18 个提交没碰过任何 `.bat`。
+  正式版 `v2.0.0` 的前置条件仍是：真机走一遍
+  安装 → **升级** → 卸载，外加计划任务注册与「装到 `C:\Program Files\` 后设 `EMS_DATA_DIR`」。
+- **删除前的 CSV 归档会写盘**：`rc4` 起删除控制日志 / 生产批次前，会先在
+  `<LOG_DIR>/archive/` 落一份 CSV。数据量大时该目录需要纳入备份与清理策略。
 
 ---
 
