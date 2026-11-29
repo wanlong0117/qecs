@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import csv
+import itertools
 import time
 from pathlib import Path
 from typing import Any
@@ -44,12 +45,30 @@ async def _login(client: httpx.AsyncClient) -> None:
     assert response.status_code == 200, response.text
 
 
+_LOG_SEQ = itertools.count(1)
+
+
+def _next_log_seq() -> int:
+    """单调递增序号，替代时钟做唯一性来源。
+
+    见 `_control_log` 里的注释：`time.time_ns()` 在 Windows py3.11/3.12 上精度不足，
+    连续插入会撞 `UNIQUE(cmd_uuid)`。计数器与平台时钟无关，永远单调。
+    """
+    return next(_LOG_SEQ)
+
+
 def _control_log(device_id: int, point_id: int, *, status: str = "SUCCESS",
                  issued_at: int | None = None, addr: str = "DB1.DBD0") -> int:
     return int(db.execute(
         "INSERT INTO control_command_log (cmd_uuid, device_id, point_id, operator, target_addr, "
         "write_value, status, issued_at) VALUES (?,?,?,?,?,?,?,?)",
-        (f"uuid-{time.time_ns()}", device_id, point_id, "admin", addr, 1.5, status,
+        # 唯一性必须靠计数器，不能用 `time.time_ns()`：
+        # Windows 上 py3.11/3.12 的时钟精度会退化到毫秒级，同一个列表推导里连续
+        # 插三条会拿到相同的纳秒值 → `UNIQUE constraint failed:
+        # control_command_log.cmd_uuid`。这个 bug 只在 Windows 旧版本 CI 上现形
+        # （Linux 与 py3.13 的时钟更细，本地和 ubuntu 全绿），是典型的
+        # "works on my machine"。计数器与平台时钟无关。
+        (f"uuid-{_next_log_seq()}", device_id, point_id, "admin", addr, 1.5, status,
          int(issued_at if issued_at is not None else time.time() - 3600)),
     ))
 
