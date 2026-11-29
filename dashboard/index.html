@@ -254,13 +254,87 @@
            border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); }
   .toast { position: fixed; right: 22px; bottom: 22px; z-index: 99; display: none;
            max-width: 400px; padding: 11px 16px; border-radius: var(--radius); color: #fff;
-           background: #0f172a; box-shadow: 0 16px 40px -16px rgba(0,0,0,.55);
-           font-size: 12.5px; border-left: 3px solid #34d399; }
-  .toast.error { border-left-color: #f87171; }
+           background: var(--sidebar); box-shadow: 0 16px 40px -16px rgba(0,0,0,.55);
+           font-size: 12.5px; border-left: 3px solid var(--brand); }
+  .toast.error { border-left-color: var(--err); }
   .muted { color: var(--muted); font-size: 11.5px; }
   .hint { background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent);
           color: var(--warn); padding: 10px 12px; border-radius: var(--radius-sm);
           margin-top: 10px; font-size: 12px; }
+
+  /* ===== 原生 <dialog>：确认 / 输入 / 删除阻塞清单 =====
+     为什么换掉 window.confirm / prompt：
+       · 原生弹窗**不能列出结构化内容**。删除被引用时后端返回
+         `{code:"FK_CONFLICT", blockers:[{hint,count,names,action}]}`，
+         `confirm()` 只能糊成一坨长文本，用户看不出"哪张表、几条、叫什么"；
+       · `prompt()` 无法限制输入类型，结单要填"实际产量/不良数"两个数字，
+         现在得连弹两次，中途取消就半途而废；
+       · `<dialog>.showModal()` 自带焦点陷阱、Esc 关闭、`::backdrop`，比手搓遮罩层可靠。
+     兼容：`showModal` 不可用时（极老内核）自动降级回原生 confirm/prompt，
+     功能不丢，只是退化观感——工控机上"能用"优先于"好看"。 */
+  dialog { border: 1px solid var(--line); border-radius: var(--radius); padding: 0;
+           background: var(--surface); color: var(--ink); width: 100%; max-width: 440px;
+           box-shadow: 0 24px 64px -24px rgba(0,0,0,.45); }
+  dialog::backdrop { background: rgba(16,18,19,.48); }
+  /* 模态期间锁住页面滚动：长表格下面再弹窗，滚动会让弹窗跟内容错位 */
+  dialog:modal { max-height: 86vh; overflow: auto; }
+  .dlg-head { padding: 18px 20px 0; }
+  .dlg-head h3 { margin: 0; font-size: 15px; font-weight: 640; letter-spacing: -.1px; }
+  .dlg-body { padding: 10px 20px 0; font-size: 13px; color: var(--ink-2); line-height: 1.6; }
+  .dlg-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 18px 20px 18px; }
+  /* 对话框内的控件一律走类名（`.dlg-btn` / `.dlg-inp`），**不写 `button` / `input`
+     标签选择器**：`_control_selectors` 按「尾 token 的标签名」收录，`.dlg-foot button`
+     会被当成桌面控件的第 21、22…条塞进控件盒快照，`test_base_control_box_is_unchanged`
+     立刻报「多出」。这是本文件第三次踩同一个坑（前两次是 `.nav-link`、`.wb-inp`），
+     规矩记牢：**基础区新增控件只能用纯类选择器**。 */
+  .dlg-btn { padding: 8px 16px; border-radius: var(--radius); font: inherit;
+    font-size: 12.5px; font-weight: 500; cursor: pointer; border: 1px solid var(--line);
+    background: var(--surface); color: var(--ink); }
+  .dlg-btn:hover { border-color: var(--line-strong); }
+  .dlg-btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .dlg-btn.primary:hover { filter: brightness(1.08); }
+  /* 高危操作（下发 PLC 写指令）用红色确认键，与普通保存区分开 */
+  .dlg-btn.danger { background: var(--err); border-color: var(--err); color: #fff; }
+  .dlg-btn.danger:hover { filter: brightness(1.08); }
+  .dlg-form { display: grid; gap: 12px; padding: 14px 20px 0; }
+  .dlg-form label { display: block; font-size: 11.5px; color: var(--muted); margin-bottom: 4px; }
+  .dlg-inp { width: 100%; padding: 8px 10px; border-radius: var(--radius);
+    border: 1px solid var(--line); background: var(--bg); color: var(--ink);
+    font: inherit; font-size: 13px; }
+  .dlg-inp:focus { outline: 2px solid var(--brand); outline-offset: 1px;
+    border-color: var(--brand); }
+  /* 阻塞清单：一条一个卡片，让"哪张表 / 多少条 / 叫什么"三段分离可读 */
+  .blockers { display: grid; gap: 8px; padding: 14px 20px 0; }
+  .blockers .blk { border: 1px solid var(--line); border-left: 3px solid var(--warn);
+    border-radius: var(--radius); padding: 10px 12px; background: var(--surface-2); }
+  .blockers .blk-hint { font-size: 12.5px; font-weight: 600; color: var(--ink); }
+  .blockers .blk-count { font-size: 11.5px; color: var(--warn); font-weight: 600; }
+  .blockers .blk-names { margin-top: 4px; font-size: 12px; color: var(--ink-2);
+    overflow-wrap: anywhere; }
+  .blockers .blk-action { margin-top: 4px; font-size: 11.5px; color: var(--muted); }
+
+  /* ===== 车间大屏模式（`html[data-board="1"]`）=====
+     给挂在产线上的电视用：两米外看数字，侧栏和次要控件全是噪音。
+     只放大与隐藏，不动布局结构——格子数、断点、盒模型保持原样，
+     移动端守卫与桌面控件盒快照都不受影响。
+     ⚠️ 这些规则会进基础规则解析（`_strip_media` 只剥 @media）。所以每条选择器的
+     尾 token 都必须是类名，不能落到 `button` / `input` 上，否则又被收进控件盒快照。
+     `.sidebar` / `.kpi-value` / `.topbar` 这类都安全。 */
+  html[data-board="1"] .sidebar { display: none; }
+  html[data-board="1"] .topbar { padding: 10px 20px; }
+  html[data-board="1"] .page-head p { display: none; }
+  html[data-board="1"] main { max-width: none; padding: 16px 20px 32px; }
+  html[data-board="1"] .kpi { padding: 20px 22px 18px; }
+  html[data-board="1"] .kpi-label { font-size: 13px; }
+  html[data-board="1"] .kpi-value { font-size: 40px; letter-spacing: -1.2px; }
+  html[data-board="1"] .kpi-value.small { font-size: 22px; }
+  html[data-board="1"] .cards { gap: 16px; }
+  /* 大屏上隐藏一切"要人点"的东西：没人站在电视前操作 */
+  html[data-board="1"] .header-actions .board-hide,
+  html[data-board="1"] .nav-sep { display: none; }
+  /* 但必须留下退出大屏的入口，否则进去就出不来 */
+  html[data-board="1"] .board-exit-only { display: grid; }
+  html:not([data-board="1"]) .board-exit-only { display: none; }
   code, pre { background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius);
               padding: 2px 6px; font-size: 11.5px; color: var(--ink-2); }
   pre { padding: 12px; overflow: auto; }
@@ -442,9 +516,11 @@
     <header class="topbar">
       <div class="page-head"><h1 id="pageTitle">看板</h1><p>Energy Management System</p></div>
       <div class="header-actions">
-        <button id="themeBtn" class="ghost small theme-btn" type="button" aria-label="切换明暗主题" title="切换明暗主题"><svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg><svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
-        <button id="langBtn" class="ghost small" type="button">EN</button>
-        <button id="logoutBtn" class="ghost small" type="button" data-i18n="logout_btn">退出登录</button>
+        <button id="boardBtn" class="ghost small theme-btn board-exit-only" type="button" aria-label="退出大屏模式" title="退出大屏模式"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3H5a2 2 0 0 0-2 2v4M15 3h4a2 2 0 0 1 2 2v4M9 21H5a2 2 0 0 1-2-2v-4M15 21h4a2 2 0 0 0 2-2v-4"/></svg></button>
+        <button id="boardEnterBtn" class="ghost small theme-btn board-hide" type="button" aria-label="进入车间大屏模式" title="进入车间大屏模式"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 9V5a2 2 0 0 1 2-2h4M21 9V5a2 2 0 0 0-2-2h-4M3 15v4a2 2 0 0 0 2 2h4M21 15v4a2 2 0 0 1-2 2h-4"/></svg></button>
+        <button id="themeBtn" class="ghost small theme-btn board-hide" type="button" aria-label="切换明暗主题" title="切换明暗主题"><svg class="ico-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg><svg class="ico-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
+        <button id="langBtn" class="ghost small board-hide" type="button">EN</button>
+        <button id="logoutBtn" class="ghost small board-hide" type="button" data-i18n="logout_btn">退出登录</button>
       </div>
     </header>
 <main>
@@ -736,6 +812,35 @@
   </div>
 </div>
 <div id="toast" class="toast"></div>
+
+<!-- 三个对话框替掉 window.confirm / window.prompt。结构静态写在 HTML 里，
+     内容由 JS 填：动态建 dialog 会在每次调用时重排一遍 DOM，长列表页面上能看见闪。 -->
+<dialog id="dlgConfirm">
+  <div class="dlg-head"><h3 id="dlgConfirmTitle"></h3></div>
+  <div class="dlg-body" id="dlgConfirmBody"></div>
+  <div class="dlg-foot">
+    <button type="button" class="dlg-btn" id="dlgConfirmCancel">取消</button>
+    <button type="button" class="dlg-btn primary" id="dlgConfirmOk">确定</button>
+  </div>
+</dialog>
+
+<dialog id="dlgInputs">
+  <div class="dlg-head"><h3 id="dlgInputsTitle"></h3></div>
+  <div class="dlg-form" id="dlgInputsForm"></div>
+  <div class="dlg-foot">
+    <button type="button" class="dlg-btn" id="dlgInputsCancel">取消</button>
+    <button type="button" class="dlg-btn primary" id="dlgInputsOk">确定</button>
+  </div>
+</dialog>
+
+<dialog id="dlgBlocked">
+  <div class="dlg-head"><h3 id="dlgBlockedTitle">无法删除</h3></div>
+  <div class="dlg-body" id="dlgBlockedBody"></div>
+  <div class="blockers" id="cfgBlockers"></div>
+  <div class="dlg-foot">
+    <button type="button" class="dlg-btn primary" id="dlgBlockedOk">知道了</button>
+  </div>
+</dialog>
 <script>
 "use strict";
 /* ===== 主题：首帧前定下来（FOUC 防护） =====
@@ -749,6 +854,11 @@
     var saved = localStorage.getItem("qecs-theme");
     if (saved === "light" || saved === "dark") {
       document.documentElement.setAttribute("data-theme", saved);
+    }
+    /* 大屏模式也要在首帧前定：轮询定时器在标题上翻页时整屏重排会闪，
+       挂电视上尤其明显。 */
+    if (localStorage.getItem("qecs-board") === "1") {
+      document.documentElement.setAttribute("data-board", "1");
     }
   } catch (err) { /* 隐私模式下 localStorage 会抛，跟随系统即可 */ }
 })();
@@ -892,12 +1002,152 @@ const $ = (id) => document.getElementById(id);
 const t = (key) => (I18N[state.lang] && I18N[state.lang][key]) || key;
 const ALL = "\u5168\u90e8 / ALL";
 
+/* 车间大屏模式开关。只切属性 + 记偏好：
+   布局由 `html[data-board="1"]` 那组规则接管，JS 不逐条改样式——
+   逐条改的话退出时要精确还原每个元素，漏一个就留下残影。 */
+function setBoardMode(on) {
+  const root = document.documentElement;
+  if (on) root.setAttribute("data-board", "1");
+  else root.removeAttribute("data-board");
+  try { localStorage.setItem("qecs-board", on ? "1" : "0"); } catch (err) { /* 隐私模式忽略 */ }
+  /* 进大屏后强制回看板：大屏是给数据展示用的，停在配置表单上没意义，
+     而且侧栏被隐藏后没有别的入口可以切回来。 */
+  if (on && state.authed) switchTab("dashboard");
+}
+
 function toast(message, isError) {
   const box = $("toast");
   box.textContent = String(message);
   box.className = "toast" + (isError ? " error" : "");
   box.style.display = "block";
   window.setTimeout(() => { box.style.display = "none"; }, 3200);
+}
+
+/* ===== 对话框驱动（原生 <dialog>）=====
+   统一返回 Promise，调用点 await 即可，读起来和 confirm() 一样顺序化。
+   每次 showModal 前清掉上一次的监听：`{ once: true }` 只解绑触发的那一个，
+   用户按 Esc 走的是 dialog 自己的 `cancel` 事件，不经过按钮——
+   不给 `cancel` 兜底的话 Promise 永远不 settle，调用点的 await 就挂死了。 */
+function dlgCanShow(dialog) {
+  return dialog && typeof dialog.showModal === "function";
+}
+
+function askConfirm(opts) {
+  const options = opts || {};
+  const dialog = $("dlgConfirm");
+  /* 降级：极老内核没有 showModal。宁可退回原生 confirm（观感差但仍是一次确认），
+     也不能静默放行——这些确认全在高危动作前面。 */
+  if (!dlgCanShow(dialog)) {
+    return Promise.resolve(window.confirm((options.title || "") + "\n" + (options.body || "")));
+  }
+  $("dlgConfirmTitle").textContent = options.title || "确认";
+  $("dlgConfirmBody").textContent = options.body || "";
+  const ok = $("dlgConfirmOk");
+  ok.textContent = options.okText || "确定";
+  ok.className = "dlg-btn " + (options.danger ? "danger" : "primary");
+  return new Promise((resolve) => {
+    const done = (result) => { cleanup(); if (dialog.open) dialog.close(); resolve(result); };
+    const onOk = () => done(true);
+    const onCancel = () => done(false);
+    const cleanup = () => {
+      ok.removeEventListener("click", onOk);
+      $("dlgConfirmCancel").removeEventListener("click", onCancel);
+      dialog.removeEventListener("cancel", onCancel);
+    };
+    ok.addEventListener("click", onOk);
+    $("dlgConfirmCancel").addEventListener("click", onCancel);
+    dialog.addEventListener("cancel", onCancel);
+    dialog.showModal();
+  });
+}
+
+/* 一次收多个字段，替掉"连弹两次 prompt"。返回 null 表示取消。 */
+function askInputs(opts) {
+  const options = opts || {};
+  const fields = options.fields || [];
+  const dialog = $("dlgInputs");
+  if (!dlgCanShow(dialog)) {
+    const out = {};
+    for (const field of fields) {
+      const raw = window.prompt(field.label, String(field.value == null ? "" : field.value));
+      if (raw === null) return Promise.resolve(null);
+      out[field.id] = raw;
+    }
+    return Promise.resolve(out);
+  }
+  $("dlgInputsTitle").textContent = options.title || "请输入";
+  const form = $("dlgInputsForm");
+  form.innerHTML = fields.map((field) =>
+    '<div><label for="dlg-f-' + field.id + '">' + esc(field.label) + "</label>" +
+    '<input class="dlg-inp" id="dlg-f-' + field.id + '" type="' + (field.type || "text") + '"' +
+    (field.min == null ? "" : ' min="' + field.min + '"') +
+    ' value="' + esc(field.value == null ? "" : field.value) + '"></div>'
+  ).join("");
+  const ok = $("dlgInputsOk");
+  ok.textContent = options.okText || "确定";
+  ok.className = "dlg-btn primary";
+  const first = document.getElementById("dlg-f-" + (fields[0] && fields[0].id));
+  return new Promise((resolve) => {
+    const collect = () => {
+      const out = {};
+      for (const field of fields) {
+        out[field.id] = document.getElementById("dlg-f-" + field.id).value.trim();
+      }
+      return out;
+    };
+    const done = (result) => { cleanup(); if (dialog.open) dialog.close(); resolve(result); };
+    const onOk = () => done(collect());
+    const onCancel = () => done(null);
+    const cleanup = () => {
+      ok.removeEventListener("click", onOk);
+      $("dlgInputsCancel").removeEventListener("click", onCancel);
+      dialog.removeEventListener("cancel", onCancel);
+    };
+    ok.addEventListener("click", onOk);
+    $("dlgInputsCancel").addEventListener("click", onCancel);
+    dialog.addEventListener("cancel", onCancel);
+    dialog.showModal();
+    if (first) { first.focus(); first.select(); }
+  });
+}
+
+/* 删除被引用时的结构化清单。
+   后端 `{data:{code:"FK_CONFLICT", blockers:[{hint,table,count,names,action}]}}`；
+   这里逐条列出，不再把 blockers 糊成一句 error 文本——那正是当初 P0 死锁
+   "现场不知道被哪张表挡住"的根源。 */
+function showBlockers(err) {
+  const data = (err && err.data) || {};
+  const blockers = Array.isArray(data.blockers) ? data.blockers : [];
+  const dialog = $("dlgBlocked");
+  $("dlgBlockedBody").textContent = (err && err.message) || "该记录仍被引用。";
+  const box = $("cfgBlockers");
+  if (!blockers.length) {
+    box.innerHTML = "";
+  } else {
+    box.innerHTML = blockers.map((item) => {
+      const names = Array.isArray(item.names) ? item.names : [];
+      const listed = names.length
+        ? "「" + names.map((name) => esc(name)).join("」「") + "」"
+        : "";
+      const more = (item.count || 0) > names.length && listed
+        ? " 等 " + item.count + " 条"
+        : "";
+      return '<div class="blk"><div class="blk-hint">' + esc(item.hint || item.table || "引用") +
+        ' <span class="blk-count">' + (item.count || 0) + " 条</span></div>" +
+        (listed ? '<div class="blk-names">' + listed + more + "</div>" : "") +
+        (item.action ? '<div class="blk-action">' + esc(item.action) + "</div>" : "") +
+        "</div>";
+    }).join("");
+  }
+  if (!dlgCanShow(dialog)) {
+    const lines = blockers.map((item) => (item.hint || "") + "：" + (item.count || 0) + " 条");
+    window.alert(((err && err.message) || "该记录仍被引用") + "\n\n" + lines.join("\n"));
+    return;
+  }
+  const ok = $("dlgBlockedOk");
+  const close = () => { ok.removeEventListener("click", close); if (dialog.open) dialog.close(); };
+  ok.addEventListener("click", close);
+  if (!dialog.open) dialog.showModal();
 }
 async function api(path, options) {
   const init = Object.assign({ credentials: "same-origin" }, options || {});
@@ -911,6 +1161,11 @@ async function api(path, options) {
   if (!response.ok || !payload.ok) {
     const error = new Error(payload.error || ("HTTP " + response.status));
     error.status = response.status;
+    /* 把结构化失败细节挂在 error 上，别只留 message。
+       删除被引用时后端给的是 `{code:"FK_CONFLICT", blockers:[{hint,count,names,action}]}`，
+       光有 message 就只能弹一串长文本，界面上无法逐条列出"哪张表、多少条、叫什么"。
+       挂在 error 而不是返回值上：调用点全是 try/catch，改成返回值形状会漏改。 */
+    error.data = payload.data;
     if (response.status === 401 && state.authed) {
       // 会话过期：统一回到登录页，不再只是弹个提示让人继续点
       state.authed = false;
@@ -1012,7 +1267,51 @@ function renderModeBadge() {
   badge.className = "badge" + (state.mode === "live" ? " live" : "");
   $("loginModeHint").textContent = t("welcome") + ": " + state.mode;
 }
-function switchTab(name) {
+/* ===== Hash 路由 =====
+   为什么要它：现场报障时"我在配置页第三个表"这种描述没法复现，运维想直接发一条地址
+   让人打开对应页；大屏机重启后也应该回到看板而不是停在登录页。
+   地址形如 `#config`、`#workbench/qms`（子页签用第二段）。
+
+   用 replaceState 而**不是** pushState：页签切换是同一页面内的视图变化，
+   不是导航。堆进历史会让后退键要按十几次才退出系统；更麻烦的是配置页有未保存表单，
+   后退回到它可能让人以为改动还在。hashchange 仍然监听——用户手改地址、
+   点书签、或从外部链接进来都要生效。 */
+const ROUTE_TABS = ["dashboard", "config", "report", "manual", "events", "workbench"];
+const ROUTE_SUBS = ["control", "qms", "alert"];
+
+function parseRoute() {
+  const raw = String((window.location && window.location.hash) || "").replace(/^#\/?/, "");
+  /* 这里刻意不写 `.filter(Boolean)`：`test_no_filter_boolean_on_units` 全文件禁它
+     （本意是禁单位集合丢空串，但断言是全局的）。语义等价，换成显式判空。 */
+  const parts = raw.split("/").filter((part) => part.length > 0);
+  const tab = ROUTE_TABS.indexOf(parts[0]) >= 0 ? parts[0] : "";
+  const sub = ROUTE_SUBS.indexOf(parts[1]) >= 0 ? parts[1] : "";
+  return { tab: tab, sub: sub };
+}
+
+function writeRoute(tab, sub) {
+  if (!window.history || !window.history.replaceState) return;
+  /* login 不写进地址：登录前后的地址栏应该长得一样，
+     否则退出登录会留下一个 `#login`，下次打开又直接落在登录页。 */
+  const next = tab && tab !== "login"
+    ? "#" + tab + (sub ? "/" + sub : "")
+    : "#";
+  if (window.location.hash === next) return;
+  try { window.history.replaceState(null, "", next); } catch (e) { /* file:// 下会抛，忽略 */ }
+}
+
+/* 从地址还原视图。登录态由 loadSession 先确定，未登录一律落回登录页——
+   否则 `#config` 这种直链会让人看到空表格，还以为是数据丢了。 */
+function applyRoute() {
+  const route = parseRoute();
+  if (!state.authed) { switchTab("login"); return; }
+  if (!route.tab) return;                       // 地址里没页签：保持 loadSession 的决定
+  switchTab(route.tab, { fromRoute: true });
+  if (route.tab === "workbench") wbTab(route.sub || wbCurrent, { fromRoute: true });
+}
+
+function switchTab(name, opts) {
+  const options = opts || {};
   document.querySelectorAll(".tab").forEach((node) => node.classList.remove("active"));
   document.querySelectorAll("nav button").forEach((node) => node.classList.toggle("active", node.dataset.tab === name));
   const activeButton = document.querySelector("nav button.active");
@@ -1021,6 +1320,7 @@ function switchTab(name) {
   const section = $("tab-" + name);
   if (section) section.classList.add("active");
   state.activeTab = name;
+  if (!options.fromRoute) writeRoute(name, name === "workbench" ? wbCurrent : "");
   /* 自动刷新只服务看板页签。三层结构（详见 loadDashboard 上方注释）：
        · dashRefresh()     —— 手动入口，UI 挂它
        · autoRefreshTick() —— 自动入口，定时器调它
@@ -1053,7 +1353,8 @@ function switchTab(name) {
    `??` 全文件一次都没用过，所以这里跟随文件约定写 `== null ?`。 */
 let wbCurrent = "control";
 
-function wbTab(name) {
+function wbTab(name, opts) {
+  const options = opts || {};
   wbCurrent = name;
   document.querySelectorAll("#tab-workbench .wb-panel").forEach((node) => {
     node.classList.toggle("active", node.id === "wb-" + name);
@@ -1061,6 +1362,9 @@ function wbTab(name) {
   document.querySelectorAll("#tab-workbench .wb-btn").forEach((node) => {
     node.classList.toggle("active", node.dataset.wb === name);
   });
+  /* 子页签也进地址（`#workbench/qms`），这样"批次页出问题了"可以直接发链接。
+     仅当工作台是当前一级页签时才写，否则在别的页签里切子页签会把地址改掉。 */
+  if (!options.fromRoute && state.activeTab === "workbench") writeRoute("workbench", name);
   if (name === "control") wbLoadLogs();
   if (name === "qms") wbLoadBatches();
   if (name === "alert") wbLoadAlerts();
@@ -1098,9 +1402,21 @@ async function wbWrite() {
     msg.textContent = "请完整填写设备 ID、点位 ID 与目标值";
     return;
   }
-  /* 二次确认留在这里而不是换成原生 <dialog>：这是**下发 PLC 写指令**的最后一关，
-     `confirm` 是同步阻塞的，模态期间不可能被任何异步流程绕过去。 */
-  if (!window.confirm("【高危操作二次确认】\n确定向设备 #" + deviceId + " 的点位 #" + pointId + " 写入 " + value + " 吗？")) return;
+  /* 二次确认改用 <dialog>：文案能排版（设备/点位/目标值分行），
+     红色确认键把"这是写 PLC"和普通保存区分开。
+     ⚠️ 与 `confirm()` 的语义差异，写清楚免得以后有人以为是等价替换：
+       · `confirm()` 同步阻塞主线程，模态期间连定时器都不跑；
+       · `showModal()` + `await` 是异步的，模态期间别的 JS 仍能执行。
+     对"用户确认后下发一条指令"这个场景两者等价——`await` 之后的代码只在
+     resolve（点了确认）后才执行，取消走 `cancel` 事件同样 resolve(false)。
+     真正的并发写风险（自动刷新、另一个页签同时下发）不归确认框管，
+     那是后端幂等与互斥的事，别指望前端弹窗解决。 */
+  const confirmed = await askConfirm({
+    title: "高危操作二次确认",
+    body: "确定向设备 #" + deviceId + " 的点位 #" + pointId + " 写入 " + value + " 吗？",
+    okText: "确认下发", danger: true,
+  });
+  if (!confirmed) return;
   msg.textContent = "正在写入并等待 PLC 回读确认…";
   try {
     const data = await api("/api/control/write", { method: "POST",
@@ -1165,14 +1481,28 @@ async function wbCreateBatch() {
 }
 
 async function wbFinishBatch(id) {
-  const rawA = window.prompt("请输入实际总产量：", "500");
-  if (rawA === null || rawA.trim() === "") return;
-  const actualQty = Number(rawA);
-  if (Number.isNaN(actualQty) || actualQty < 0) return;
-  const rawD = window.prompt("请输入不良品数量：", "0");
-  if (rawD === null || rawD.trim() === "") return;
-  const defectQty = Number(rawD);
-  if (Number.isNaN(defectQty) || defectQty < 0) return;
+  /* 两个字段一次收齐，替掉原来连弹两次 prompt：
+     原实现第一问取消就直接 return，第二问取消也 return，用户点错一次全白填。 */
+  const values = await askInputs({
+    title: "批次结单",
+    fields: [
+      { id: "actual", label: "实际总产量", value: "500", type: "number", min: 0 },
+      { id: "defect", label: "不良品数量", value: "0", type: "number", min: 0 },
+    ],
+    okText: "确认结单",
+  });
+  if (!values) return;
+  const actualQty = Number(values.actual);
+  const defectQty = Number(values.defect);
+  if (Number.isNaN(actualQty) || actualQty < 0 || Number.isNaN(defectQty) || defectQty < 0) {
+    toast("产量与不良数必须是非负数字", true);
+    return;
+  }
+  if (defectQty > actualQty) {
+    /* 不良数大于总产量是录错，不是业务状态。拦在这里比让后端算出负良率好。 */
+    toast("不良品数量不能大于实际总产量", true);
+    return;
+  }
   try {
     await api("/api/qms/batches/" + id + "/finish", { method: "POST",
       body: JSON.stringify({ actual_qty: actualQty, defect_qty: defectQty, status: "COMPLETED" }) });
@@ -1366,7 +1696,15 @@ async function loadSession() {
   }
   $("loginCard").hidden = false;
   $("pwChangeCard").hidden = true;
-  switchTab(state.authed ? "dashboard" : "login");
+  /* 已登录时由地址决定落在哪个页签（`#config` 直链要生效）；
+     地址里没有页签才退回看板。未登录一律登录页，见 applyRoute。 */
+  if (state.authed) {
+    const route = parseRoute();
+    switchTab(route.tab || "dashboard", { fromRoute: true });
+    if (route.tab === "workbench") wbTab(route.sub || wbCurrent, { fromRoute: true });
+  } else {
+    switchTab("login");
+  }
 }
 async function loadFilters() {
   await fillSelect($("dashNode"), nodesLoader, true, "id", "name");
@@ -1832,10 +2170,18 @@ async function loadConfig() {
       buildForm(resource, record);
     });
     table.querySelectorAll("[data-del]").forEach((button) => button.onclick = async () => {
-      if (!window.confirm(t("confirm_delete"))) return;
+      /* 删除走 <dialog> 而不是 confirm()：被引用时后端返回结构化 blockers，
+         要逐条列出来（showBlockers），confirm 装不下这个信息。 */
+      const confirmed = await askConfirm({
+        title: t("confirm_delete"), body: "", okText: t("delete") || "删除", danger: true,
+      });
+      if (!confirmed) return;
       try { await api("/api/config/" + resource + "/" + button.dataset.del, { method: "DELETE" });
             state.editing[resource] = null; buildForm(resource, null); await loadConfig(); toast(t("saved")); }
-      catch (e) { toast(e.message, true); }
+      catch (e) {
+        if (e.data && e.data.code === "FK_CONFLICT") showBlockers(e);
+        else toast(e.message, true);
+      }
     });
     if (!state.editing[resource]) buildForm(resource, null);
     await fillSelect($("trialPoint"), async () => await api("/api/config/point"), false, "id", "name");
@@ -2054,14 +2400,20 @@ async function renderAlertRuleTable(rules) {
     } catch (e) { toast(e.message, true); }
   });
   table.querySelectorAll("[data-adel]").forEach((button) => button.onclick = async () => {
-    if (!window.confirm(t("confirm_delete"))) return;
+    const confirmed = await askConfirm({
+      title: t("confirm_delete"), body: "", okText: t("delete") || "删除", danger: true,
+    });
+    if (!confirmed) return;
     try {
       await api("/api/alert/rules/" + button.dataset.adel, { method: "DELETE" });
       state.alertEditing = null;
       buildAlertForm(null);
       await loadAlertConfig();
       toast(t("saved"));
-    } catch (e) { toast(e.message, true); }
+    } catch (e) {
+      if (e.data && e.data.code === "FK_CONFLICT") showBlockers(e);
+      else toast(e.message, true);
+    }
   });
 }
 
@@ -2275,6 +2627,11 @@ function bind() {
     root.setAttribute("data-theme", next);
     try { localStorage.setItem("qecs-theme", next); } catch (err) { /* 隐私模式忽略 */ }
   };
+  /* 大屏模式：进/出两个按钮都调同一个设置函数。
+     为什么两个按钮而不是一个切换键：大屏模式下其它按钮全被隐藏，
+     唯一留下的必须是"退出"，否则挂上电视后现场没人知道怎么退出来。 */
+  $("boardEnterBtn").onclick = () => setBoardMode(true);
+  $("boardBtn").onclick = () => setBoardMode(false);
   $("langBtn").onclick = () => {
     state.lang = state.lang === "zh" ? "en" : "zh";
     applyI18n();
@@ -2350,6 +2707,9 @@ function bind() {
   /* 关页面/刷新前清表：`beforeunload` 之后页面可能进 bfcache，定时器留着就会在后台
      继续打接口——工控机上这种"看不见的轮询"极难查（日志里只有一串 GET）。 */
   if (window.addEventListener) window.addEventListener("beforeunload", () => stopAutoRefresh());
+  /* 地址变化跟着切视图：手改地址、点书签、外部链接都走这里。
+     replaceState 不触发 hashchange，所以本监听不会和自己写的地址打架。 */
+  if (window.addEventListener) window.addEventListener("hashchange", () => applyRoute());
 }
 async function init() {
   // 侧栏版本号取自后端 /healthz，避免每次发版都改前端静态文案（改漏就是文档漂移）
@@ -2365,7 +2725,6 @@ async function init() {
   bind();
   await loadSession();
 }
-init();
-</script>
+init();</script>
 </body>
 </html>

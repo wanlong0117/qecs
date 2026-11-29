@@ -86,7 +86,7 @@ def _declared_names(source: str) -> set[str]:
 @pytest.mark.parametrize(
     "signature",
     [
-        "function switchTab(name) {",
+        "function switchTab(",
         # 只写到函数名：这条守卫验的是"函数体里调用的名字都声明过"，
         # 把参数表一起写死会让它在"改了参数"时红——那是另一件事。
         "async function loadDashboard",
@@ -645,7 +645,7 @@ def test_dashboard_ui_never_binds_internal_loader() -> None:
     assert "loadDashboard" not in bind_body, (
         "bind() 里出现了内部实现 loadDashboard —— UI 必须只挂手动入口 dashRefresh()"
     )
-    switch_body: str = jssource.function_body(source, "function switchTab(name) {")
+    switch_body: str = jssource.function_body(source, "function switchTab(")
     assert "dashRefresh()" in switch_body, "switchTab() 进入看板时必须走手动入口"
     assert "loadDashboard" not in switch_body, (
         "switchTab() 里出现了内部实现 loadDashboard —— 切页签也必须走手动入口"
