@@ -3,6 +3,12 @@
 > 上一次会话（`12b43263`）因上下文爆掉被服务端断流。
 > 本文件是**唯一可信的进度锚点**。每完成一项就勾选并在行末追加 `✅ 时间 + 验证结果`。
 
+## 当前状态（2026-11-30）
+
+- roadmap 第一部分 **B0~B4 全部已完成**（阶段 3 有逐项证据）
+- 第二部分 **B5 已完成**（阶段 2，六项 + 6 个守卫测试）
+- 剩余唯一动作：**rc6 发布**（CHANGELOG 已写，待 push + 打 tag）
+
 ---
 
 ## 阶段 0 · 基础设施（已完成 2026-11-30）
@@ -89,9 +95,24 @@
 
 ---
 
-## 阶段 3 · B1 单一事实源重构（B5 之后再做，暂不启动）
+## 阶段 3 · B1/B2/B3/B4 —— 核查结论：**全部已完成，无需再做**
 
-后端架构改造，与 B0 必须分开提交。等 B5 结束再评估。
+> 2026-11-30 逐项核实代码，不是猜的。**不要再重做这些**。
+
+| 批次 | 声称待做 | 实际状态 | 证据 |
+|---|---|---|---|
+| B1-1 自动推导引用图 | 需新建 `fk_graph.py` | ✅ 已完成 | `fk_graph.py` 265 行；`referrers()`/`fk_referrers()`/`ENTITY_TABLES`/`ORPHAN_OWNERS`/`self_refs()` |
+| B1-2 迭代删除 | 需写 `purge_demo()` | ✅ 已完成 | `fk_graph.py:354 purge()` —— SAVEPOINT 内 8 轮迭代重试 + `PRAGMA foreign_key_check` 原子回滚 |
+| B1-3 悬空引用降级 | 需写 UPDATE | ✅ 已完成 | `fk_graph.py:137 downgrade_dangling_alert_rules()` |
+| B1-4 CI 守卫 | 需新建测试 | ✅ 已完成 | `tests/test_fk_coverage.py` 16.8KB，`test_every_fk_has_delete_strategy` 等 |
+| B2-1 clear_demo 重写 | 需重写 | ✅ 已完成 | `scripts/clear_demo.py:65/74/75` 复用 `fk_graph.plan_purge`/`downgrade_dangling_alert_rules`/`purge` |
+| B2-1 移出覆盖率盲区 | 改 `.coveragerc` | ✅ 已完成 | `.coveragerc` 的 omit 只剩 tests/.venv/build/dist，`scripts/*` 已移出 |
+| B3 回读校验测试 | 需补测试 | ✅ 已完成 | `tests/test_rc5_audit_fixes.py:132` 断言「回读校验不一致」 |
+| B3 覆盖率 ≥85% | 需补覆盖 | ✅ 达标 | `api_control.py` 92%、`control.py` 96% |
+| B4 总覆盖率 ≥85% | 需补覆盖 | ✅ 达标 | 总覆盖 **89.56%**（门槛 85%，`fail_under = 85`） |
+
+**结论：roadmap 第一部分的 B0~B4 已全部落地，第二部分 B5 本次也已完成。**
+它们都已在 PR #8 (`faa2335`)、后续 rc5 提交或本次 rc6 提交里。
 
 ---
 
