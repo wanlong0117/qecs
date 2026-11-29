@@ -87,6 +87,22 @@
   .sidebar nav button.active { background: rgba(45,212,191,.13); color: #fff; font-weight: 600; }
   .sidebar nav button.active::before { content: ""; position: absolute; left: -14px; top: 9px;
     bottom: 9px; width: 2px; background: var(--brand); }
+  /* 分隔线 + 工作台入口：跳出本页去 qecs.html（设备控制 / 批次质量 / 全厂告警）。
+     ⚠️ 必须写成**独立选择器**，不能并进上面 `.sidebar nav button` 那条：
+       ① `_control_selectors` 只取「最后一个逗号分段」的尾 token。合并后尾 token 变成
+          `a`，不再是控件名，整条 `.sidebar nav button` 会从控件盒快照里消失 →
+          `test_base_control_box_is_unchanged` 报「少了」，桌面布局回归锁当场失效；
+       ② 560 档的 `phone_rules.get(".sidebar nav button")` 也会查不到 → 44px 触控断言红。
+     纯类选择器 `.nav-link` 的尾 token 是空串，本来就不被收录，放哪儿都安全。 */
+  .nav-sep { height: 1px; margin: 7px 4px; background: rgba(255,255,255,.08); }
+  .nav-link { display: flex; align-items: center; gap: 10px; position: relative;
+    width: 100%; padding: 9px 11px; border: 0; border-radius: var(--radius-sm);
+    background: transparent; color: #93a1b8; font: inherit; font-size: 13px;
+    text-align: left; text-decoration: none; cursor: pointer;
+    transition: background .15s, color .15s; }
+  .nav-link:hover { background: rgba(255,255,255,.06); color: #eceeef; }
+  .nav-link .ico { width: 17px; height: 17px; flex: 0 0 17px; opacity: .85; }
+  .nav-link .ext { margin-left: auto; font-size: 11px; opacity: .45; }
   .sidebar-foot { border-top: 1px solid rgba(255,255,255,.08); padding: 12px 8px 2px;
                   display: flex; flex-direction: column; gap: 7px; }
   .mode-row { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: #8b939a; }
@@ -300,6 +316,11 @@
     .sidebar nav button { width: auto; white-space: nowrap; padding: 8px 11px; }
     .sidebar nav button.active::before { display: none; }
     .sidebar nav button .ico { display: none; }
+    /* 入口链接与分隔线在横排下的形态。不写这段，`.nav-link` 的 `width: 100%`
+       会把整条导航挤成两行、链接被裁掉。同样独立成条，理由同基础区。 */
+    .nav-link { width: auto; white-space: nowrap; padding: 8px 11px; }
+    .nav-link .ico { display: none; }
+    .nav-sep { width: 1px; height: 22px; margin: 0 6px; flex: 0 0 1px; }
     .topbar { padding: 12px 16px; }
     .page-head p { display: none; }
     main { padding: 16px 14px 40px; }
@@ -324,6 +345,10 @@
     .tablewrap, .tablewrap.tall { max-height: none; }
     .toast { left: 12px; right: 12px; max-width: none; }
     .sidebar nav button { min-height: 44px; padding: 12px 13px; }
+    /* 与上一行同理：独立一条。写进 `.sidebar nav button` 会让那条的 key 变成
+       「含逗号的长串」，`phone_rules.get(".sidebar nav button")` 取不到 → 3b 红。
+       `44px` 只能出现在 @media 内（基础区出现它会让校准用例判红）。 */
+    .nav-link { min-height: 44px; padding: 12px 13px; }
     button.primary, button.ghost { min-height: 44px; }
     button.small { min-height: 44px; min-width: 44px; }
     button.block { min-height: 48px; }
@@ -345,6 +370,12 @@
       <button type="button" data-tab="report"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span data-i18n="tab_report">报表</span></button>
       <button type="button" data-tab="manual"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="M14 8l2 2"/></svg><span data-i18n="tab_manual">手动录入</span></button>
       <button type="button" data-tab="events"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 12h4l2-6 4 12 2-6h6"/></svg><span data-i18n="tab_events">事件日志</span></button>
+      <div class="nav-sep"></div>
+      <a class="nav-link" href="/qecs.html">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v6M12 15v6M3 12h6M15 12h6"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
+        <span data-i18n="tab_workbench">控制工作台</span>
+        <span class="ext" aria-hidden="true">↗</span>
+      </a>
     </nav>
     <div class="sidebar-foot">
       <div class="mode-row"><span class="status-dot"></span><span id="modeBadge" class="badge">simulate</span></div>
@@ -596,6 +627,7 @@ const I18N = {
   zh: {
     app_title: "QECS · 质量与能源管控系统", logout_btn: "退出登录", tab_login: "登录", tab_dashboard: "看板",
     tab_config: "配置", tab_report: "报表", tab_manual: "手动录入", tab_events: "事件日志",
+    tab_workbench: "控制工作台",
     login_title: "登录", password: "密码", login_btn: "登录", login_fail: "登录失败",
     dash_overview: "实时概览", refresh: "刷新", node_filter: "节点", purpose_filter: "用途",
     kpi_points: "最新点位", kpi_energy: "今日电量(kWh)", kpi_cost: "今日电费(元)", kpi_update: "最新时间",
@@ -647,6 +679,7 @@ const I18N = {
   en: {
     app_title: "QECS · Quality & Energy Control System", logout_btn: "Logout", tab_login: "Login", tab_dashboard: "Dashboard",
     tab_config: "Config", tab_report: "Reports", tab_manual: "Manual Entry", tab_events: "Event Log",
+    tab_workbench: "Control Workbench",
     login_title: "Login", password: "Password", login_btn: "Sign in", login_fail: "Login failed",
     dash_overview: "Live Overview", refresh: "Refresh", node_filter: "Node", purpose_filter: "Purpose",
     kpi_points: "Latest Points", kpi_energy: "Energy Today (kWh)", kpi_cost: "Cost Today (CNY)", kpi_update: "Last Update",
