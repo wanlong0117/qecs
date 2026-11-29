@@ -71,8 +71,13 @@ def clear(conn: sqlite3.Connection) -> dict[str, int]:
     entity_ids = _demo_entity_ids(conn)
     if not any(entity_ids.values()):
         return {}
-    fk_graph.downgrade_dangling_alert_rules(conn, entity_ids)
-    return fk_graph.purge(conn, entity_ids)
+    dedup = fk_graph.downgrade_dangling_alert_rules(conn, entity_ids)
+    stats = fk_graph.purge(conn, entity_ids)
+    if int(dedup.get("dedup_deleted") or 0):
+        stats["alert_rule"] = stats.get("alert_rule", 0) + int(dedup["dedup_deleted"])
+    if int(dedup.get("cascaded_states") or 0):
+        stats["alert_state"] = stats.get("alert_state", 0) + int(dedup["cascaded_states"])
+    return stats
 
 
 def main(argv: list[str] | None = None) -> int:

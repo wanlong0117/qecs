@@ -73,14 +73,20 @@ if "%SRC%"=="" set "SRC=%HERE%"
 if not "%SRC:~-1%"=="\" set "SRC=%SRC%\"
 
 rem --- UAC self-elevation -----------------------------------------------------
+rem Pass SELF and SRC through environment variables instead of interpolating
+rem '%SELF%' / '/src:%SRC%' into PowerShell literals: a space in SRC plus the
+rem trailing backslash added above turns "/src:C:\My Dir\" into a broken quote
+rem boundary under ShellExecuteEx, splitting the path across %1/%2 and failing
+rem with E01 in the elevated child. Trimming non-root trailing '\' and wrapping
+rem "/src:..." in explicit double quotes keeps spaces and apostrophes intact.
 net session >nul 2>&1
 if errorlevel 1 (
   echo [energy-ems] requesting administrator privileges ...
   if defined QUIET (
-    powershell -NoProfile -Command "$p = Start-Process -FilePath '%SELF%' -ArgumentList '/quiet','/src:%SRC%' -Verb RunAs -Wait -PassThru; if ($p) { exit $p.ExitCode } else { exit 1 }"
+    powershell -NoProfile -Command "$s = $env:SRC; if ($s.Length -gt 3) { $s = $s.TrimEnd('\') }; $a = @('/quiet', ('\"/src:' + $s + '\"')); $p = Start-Process -FilePath '%SELF%' -ArgumentList $a -Verb RunAs -Wait -PassThru; if ($p) { exit $p.ExitCode } else { exit 1 }"
     exit /b %ERRORLEVEL%
   )
-  powershell -NoProfile -Command "Start-Process -FilePath '%SELF%' -ArgumentList '/src:%SRC%' -Verb RunAs"
+  powershell -NoProfile -Command "$s = $env:SRC; if ($s.Length -gt 3) { $s = $s.TrimEnd('\') }; $a = @('\"/src:' + $s + '\"'); Start-Process -FilePath '%SELF%' -ArgumentList $a -Verb RunAs"
   exit /b 0
 )
 
@@ -161,6 +167,14 @@ if exist "%HERE%energy.db" (
   for %%A in ("%HERE%energy.db") do for %%B in ("%BKDIR%\energy.db") do (
     if not "%%~zA"=="%%~zB" goto :backup_failed
   )
+  rem SQLite runs in WAL mode: if the previous service crashed or timed out
+  rem before checkpointing, recent transactions sit in energy.db-wal. Copy
+  rem -wal/-shm alongside energy.db so rollback never drops uncheckpointed rows.
+  if exist "%HERE%energy.db-wal" (
+    copy /y "%HERE%energy.db-wal" "%BKDIR%\energy.db-wal" >nul
+    if errorlevel 1 goto :backup_failed
+  )
+  if exist "%HERE%energy.db-shm" copy /y "%HERE%energy.db-shm" "%BKDIR%\energy.db-shm" >nul
 )
 if exist "%HERE%config.json" copy /y "%HERE%config.json" "%BKDIR%\config.json" >nul
 if not defined QUIET echo [2/5] backed up to %BKDIR%

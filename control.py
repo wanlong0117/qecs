@@ -51,6 +51,8 @@ def validate_control_request(device: dict[str, Any], point: dict[str, Any], valu
     num = float(value)
     if not math.isfinite(num):
         raise ValueError("写入值必须为有限数值")
+    if str(point.get("data_type") or "").lower() == "bool" and num not in (0.0, 1.0):
+        raise ValueError("BOOL 点位写入值仅支持 0 或 1")
     w_min = point.get("write_min_val")
     w_max = point.get("write_max_val")
     if w_min is not None and num < float(w_min):
@@ -60,10 +62,24 @@ def validate_control_request(device: dict[str, Any], point: dict[str, Any], valu
     return num
 
 
-def _is_matched(data_type: str, target: float, readback: float) -> bool:
-    if str(data_type).lower() == "f32":
-        return abs(readback - target) <= FLOAT_TOLERANCE
-    return int(round(readback)) == int(round(target))
+def _is_matched(data_type: str, target: float, readback: float, scale: float = 1.0) -> bool:
+    """按数据类型与缩放因子判定 PLC 回读值是否与目标工程值一致。
+
+    修复定点数/大浮点两类误判：
+    - 整数寄存器（u16/s16/u32/s32/u64）配小数 scale（如 0.01 MPa）时，旧逻辑直接
+      `int(round(0.10)) == int(round(0.45))` 会把未写入成功的 0.10 误判成 0 == 0 (SUCCESS)；
+      正确容差应为半个工程量化步长 `0.5 * |scale|`。
+    - 单精度浮点（f32）只有 24 位尾数（约 7 位有效数字），大数值需叠加 `1e-5 * |target|`
+      相对容差，避免 1000000.03 因 IEEE-754 正常舍入被误判为 FAILED。
+    """
+    dt = str(data_type).lower()
+    if dt == "bool":
+        return bool(int(round(readback))) == bool(int(round(target)))
+    if dt == "f32":
+        tol = max(FLOAT_TOLERANCE, 1e-5 * abs(target))
+        return abs(readback - target) <= tol
+    step = abs(float(scale)) if scale and math.isfinite(scale) and float(scale) != 0.0 else 1.0
+    return abs(readback - target) <= (0.5 * step + 1e-9)
 
 
 async def execute_control(
@@ -134,7 +150,8 @@ async def execute_control(
                     client.write_and_readback(point, target_val, READBACK_DELAY_SEC),
                     timeout=CONTROL_TIMEOUT_SEC,
                 )
-                if _is_matched(str(point["data_type"]), target_val, readback_val):
+                pt_scale = float(point.get("scale") if point.get("scale") is not None else 1.0)
+                if _is_matched(str(point["data_type"]), target_val, readback_val, scale=pt_scale):
                     status = "SUCCESS"
                 else:
                     status = "FAILED"
@@ -218,7 +235,7 @@ def purge_command_logs(
     if not clauses:
         raise ValueError("请至少指定 log_id、device_id 或 point_id 之一，不支持一次清空全部控制记录")
     where: str = " AND ".join(clauses)
-    tag: str = "_".join(f"{c.split('=')[0]}{p}" for c, p in zip(clauses, params))
+    tag: str = "_".join(f"{c.split('=')[0]}{p}" for c, p in zip(clauses, params, strict=True))
 
     with db.transaction() as conn:
         inflight = conn.execute(

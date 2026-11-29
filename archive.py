@@ -34,8 +34,12 @@ def archive_dir() -> Path:
 
 
 def _cell(value: Any) -> Any:
-    # csv 模块本身就把 None 写成空串；这里显式处理，避免日后有人改成 str(value)。
-    return "" if value is None else value
+    # NULL 输出为空串；以 =/+/@ 开头的文本加前导单引号，防 Excel 打开归档 CSV 时触发公式注入。
+    if value is None:
+        return ""
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "@")):
+        return "'" + value
+    return value
 
 
 def archive_rows(

@@ -15,6 +15,12 @@ import archive
 import db
 
 
+# 批次期初底码允许向前追溯的最大窗口（秒）：覆盖常规 1~60 分钟轮询间隔。
+# 超过该窗口的陈旧读数说明批次启动前电表已长期断采，不能把数天前的底码当成本批期初，
+# 否则会把断采期间的全厂历史电量一次性算到当前批次头上。
+MAX_BASE_LOOKBACK_SEC: int = 7200
+
+
 def _compute_meter_energy_kwh(meter_id: int | None, start_ts: int, end_ts: int) -> float | None:
     """计算计量表在 [start_ts, end_ts] 区间内的耗电量（kWh）。"""
     if meter_id is None:
@@ -30,24 +36,31 @@ def _compute_meter_energy_kwh(meter_id: int | None, start_ts: int, end_ts: int) 
 
     point_id = int(mp["point_id"])
     max_kwh = mp["max_reading_kwh"]
+    s_ts = int(start_ts)
+    e_ts = int(end_ts)
+
+    # 期末读数必须真实落在 [start_ts, end_ts] 批次窗口内：若窗口内无任何有效读数，
+    # 绝不能退回取批次开始前的旧读数，否则「整批断线无数据」会被谎报成 0.0 kWh。
+    end_row = db.query_one(
+        "SELECT ts, value FROM reading WHERE point_id=? AND ts>=? AND ts<=? AND quality IN (0,3) "
+        "ORDER BY ts DESC LIMIT 1",
+        (point_id, s_ts, e_ts),
+    )
+    if end_row is None:
+        return None
 
     base_row = db.query_one(
-        "SELECT value FROM reading WHERE point_id=? AND ts<=? AND quality IN (0,3) "
+        "SELECT ts, value FROM reading WHERE point_id=? AND ts>=? AND ts<=? AND quality IN (0,3) "
         "ORDER BY ts DESC LIMIT 1",
-        (point_id, int(start_ts)),
+        (point_id, s_ts - MAX_BASE_LOOKBACK_SEC, s_ts),
     )
     if base_row is None:
         base_row = db.query_one(
-            "SELECT value FROM reading WHERE point_id=? AND ts>=? AND ts<=? AND quality IN (0,3) "
+            "SELECT ts, value FROM reading WHERE point_id=? AND ts>=? AND ts<=? AND quality IN (0,3) "
             "ORDER BY ts ASC LIMIT 1",
-            (point_id, int(start_ts), int(end_ts)),
+            (point_id, s_ts, e_ts),
         )
-    end_row = db.query_one(
-        "SELECT value FROM reading WHERE point_id=? AND ts<=? AND quality IN (0,3) "
-        "ORDER BY ts DESC LIMIT 1",
-        (point_id, int(end_ts)),
-    )
-    if base_row is None or end_row is None:
+    if base_row is None:
         return None
 
     start_val = float(base_row["value"])
@@ -107,6 +120,8 @@ class QmsService:
         row = db.query_one("SELECT * FROM qms_batch WHERE id=?", (int(batch_id),))
         if row is None:
             raise LookupError(f"批次 id={batch_id} 不存在")
+        if str(row["status"]) != "RUNNING":
+            raise ValueError(f"批次 {row['batch_no']} 已处于 {row['status']} 状态，不能重复结单")
         ts_end = int(end_ts or int(time.time()))
         if ts_end < int(row["start_ts"]):
             raise ValueError("end_ts 不能早于 start_ts")
@@ -215,7 +230,7 @@ def purge_batches(
     if not clauses:
         raise ValueError("请至少指定 batch_id、node_id 或 meter_id 之一，不支持一次清空全部批次")
     where: str = " AND ".join(clauses)
-    tag: str = "_".join(f"{c.split('=')[0]}{p}" for c, p in zip(clauses, params))
+    tag: str = "_".join(f"{c.split('=')[0]}{p}" for c, p in zip(clauses, params, strict=True))
 
     with db.transaction() as conn:
         running = conn.execute(

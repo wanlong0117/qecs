@@ -86,43 +86,43 @@ class RefRule(NamedTuple):
 _REF_RULES: dict[str, tuple[RefRule, ...]] = {
     "device": (
         RefRule("alert_rule", "device_id", "name", "告警规则",
-                "请先到「告警配置」删除或改绑这些规则", "/config?tab=alert", 400),
+                "请先到「告警配置」删除或改绑这些规则", "#config/alert", 400),
         RefRule("control_command_log", "device_id", "target_addr", "设备控制记录",
                 "请先归档清理（DELETE /api/control/logs?device_id={id}）",
-                "/control?device={id}&panel=log", 409),
+                "#workbench/control", 409),
         RefRule("point", "device_id", "name", "该设备下的点位",
-                "请先删除这些点位", "/config?tab=point&device={id}", 409),
+                "请先删除这些点位", "#config/point", 409),
     ),
     "point": (
         RefRule("alert_rule", "point_id", "name", "告警规则",
-                "请先到「告警配置」删除或改绑这些规则", "/config?tab=alert", 400),
+                "请先到「告警配置」删除或改绑这些规则", "#config/alert", 400),
         RefRule("control_command_log", "point_id", "target_addr", "设备控制记录",
                 "请先归档清理（DELETE /api/control/logs?point_id={id}）",
-                "/control?point={id}&panel=log", 409),
+                "#workbench/control", 409),
         RefRule("meter_point", "point_id", None, "表-点位关联",
-                "请先到「表-点位关联」解除", "/config?tab=meter_point&point={id}", 409),
+                "请先到「表-点位关联」解除", "#config/meter_point", 409),
     ),
     "meter": (
         RefRule("alert_rule", "meter_id", "name", "告警规则",
-                "请先到「告警配置」删除或改绑这些规则", "/config?tab=alert", 400),
+                "请先到「告警配置」删除或改绑这些规则", "#config/alert", 400),
         RefRule("qms_batch", "meter_id", "batch_no", "生产批次",
                 "请先结束并归档清理（DELETE /api/qms/batches?meter_id={id}）",
-                "/qms?meter={id}", 409),
+                "#workbench/qms", 409),
     ),
     "node": (
         RefRule("node", "parent_id", "name", "组织树子节点",
-                "请先删除或移走这些子节点", "/config?tab=node&parent={id}", 409),
+                "请先删除或移走这些子节点", "#config/node", 409),
         RefRule("device", "node_id", "name", "挂在该节点下的设备",
-                "请先删除或改挂这些设备", "/config?tab=device&node={id}", 409),
+                "请先删除或改挂这些设备", "#config/device", 409),
         RefRule("meter", "node_id", "name", "挂在该节点下的计量表",
-                "请先删除或改挂这些计量表", "/config?tab=meter&node={id}", 409),
+                "请先删除或改挂这些计量表", "#config/meter", 409),
         RefRule("qms_batch", "node_id", "batch_no", "生产批次",
                 "请先结束并归档清理（DELETE /api/qms/batches?node_id={id}）",
-                "/qms?node={id}", 409),
+                "#workbench/qms", 409),
     ),
     "energy_category": (
         RefRule("meter", "category_id", "name", "使用该分类的计量表",
-                "请先把这些计量表改到其它能源分类", "/config?tab=meter", 409),
+                "请先把这些计量表改到其它能源分类", "#config/meter", 409),
     ),
 }
 
@@ -412,6 +412,11 @@ class ConfigService:
                     (key, _REF_NAME_LIMIT),
                 )
                 names = [str(row["label"]) for row in rows]
+            purge_url: str | None = None
+            if rule.table == "control_command_log":
+                purge_url = f"/api/control/logs?{rule.column}={key}"
+            elif rule.table == "qms_batch":
+                purge_url = f"/api/qms/batches?{rule.column}={key}"
             blockers.append({
                 "table": rule.table,
                 "column": rule.column,
@@ -420,6 +425,7 @@ class ConfigService:
                 "names": names,
                 "action": rule.action.format(id=key),
                 "route": rule.route.format(id=key),
+                "purge_url": purge_url,
                 "status": rule.status,
             })
         if not blockers:

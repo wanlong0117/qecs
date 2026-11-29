@@ -3,41 +3,67 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>QECS · 控制工作台已并入主看板</title>
+  <meta name="color-scheme" content="light dark">
+  <title>QECS · 正在进入控制工作台</title>
   <style>
     :root {
-      --bg: #f5f6f7; --surface: #ffffff; --line: #e4e7e9;
-      --ink: #16191c; --ink-2: #4a5157; --muted: #838b92; --brand: #0f766e;
+      color-scheme: light dark;
+      --bg: #f2f4f5; --surface: #ffffff; --surface-2: #f7f8f9;
+      --line: #dce0e4; --line-strong: #c3c9cf;
+      --ink: #121517; --ink-2: #434a50; --muted: #687178;
+      --brand: #0d6e66; --brand-ink: #09544e; --radius: 4px;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Consolas, monospace;
     }
     @media (prefers-color-scheme: dark) {
       :root {
-        --bg: #101213; --surface: #17191b; --line: #292d30;
-        --ink: #e8eaeb; --ink-2: #b0b6ba; --muted: #848c91; --brand: #2dd4bf;
+        --bg: #0d0f11; --surface: #15181b; --surface-2: #1b1f23;
+        --line: #272c31; --line-strong: #383f46;
+        --ink: #eceff1; --ink-2: #abb3ba; --muted: #88929a;
+        --brand: #2dd4bf; --brand-ink: #5eead4;
       }
     }
     html[data-theme="light"] {
-      --bg: #f5f6f7; --surface: #ffffff; --line: #e4e7e9;
-      --ink: #16191c; --ink-2: #4a5157; --muted: #838b92; --brand: #0f766e;
       color-scheme: light;
+      --bg: #f2f4f5; --surface: #ffffff; --surface-2: #f7f8f9;
+      --line: #dce0e4; --line-strong: #c3c9cf;
+      --ink: #121517; --ink-2: #434a50; --muted: #687178;
+      --brand: #0d6e66; --brand-ink: #09544e;
     }
     html[data-theme="dark"] {
-      --bg: #101213; --surface: #17191b; --line: #292d30;
-      --ink: #e8eaeb; --ink-2: #b0b6ba; --muted: #848c91; --brand: #2dd4bf;
       color-scheme: dark;
+      --bg: #0d0f11; --surface: #15181b; --surface-2: #1b1f23;
+      --line: #272c31; --line-strong: #383f46;
+      --ink: #eceff1; --ink-2: #abb3ba; --muted: #88929a;
+      --brand: #2dd4bf; --brand-ink: #5eead4;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
-      background: var(--bg); color: var(--ink); font-size: 13.5px;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
-    .box { width: 100%; max-width: 460px; background: var(--surface);
-      border: 1px solid var(--line); border-radius: 4px; padding: 28px 26px; }
-    h1 { margin: 0 0 6px; font-size: 17px; font-weight: 650; }
-    p { margin: 0 0 16px; color: var(--ink-2); line-height: 1.65; }
-    ul { margin: 0 0 20px; padding-left: 20px; color: var(--muted); line-height: 1.8; font-size: 13px; }
-    a { display: inline-block; padding: 8px 16px; border-radius: 4px;
-      background: var(--brand); color: #fff; text-decoration: none; font-weight: 500; }
-    a:hover { filter: brightness(1.08); }
-    .hint { margin: 14px 0 0; font-size: 12px; color: var(--muted); }
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px;
+      background: var(--bg); color: var(--ink); font: 13.5px/1.6 var(--font);
+    }
+    .panel {
+      width: 100%; max-width: 460px; background: var(--surface);
+      border: 1px solid var(--line); border-radius: var(--radius); padding: 28px;
+    }
+    .tag {
+      display: inline-block; font: 600 11px/1.4 var(--font-mono);
+      padding: 3px 8px; border-radius: var(--radius);
+      background: var(--surface-2); border: 1px solid var(--line); color: var(--muted);
+      margin-bottom: 14px;
+    }
+    h1 { margin: 0 0 8px; font-size: 18px; font-weight: 650; font-style: normal; }
+    p { margin: 0 0 16px; color: var(--ink-2); }
+    ul { margin: 0 0 22px; padding-left: 18px; color: var(--muted); font-size: 13px; line-height: 1.8; }
+    .actions { display: flex; gap: 10px; flex-wrap: wrap; }
+    a.btn {
+      display: inline-flex; align-items: center; height: 36px; padding: 0 16px;
+      border-radius: var(--radius); background: var(--brand); color: #fff;
+      text-decoration: none; font-weight: 600; font-size: 13px;
+    }
+    a.btn.sub {
+      background: var(--surface-2); color: var(--ink); border: 1px solid var(--line-strong);
+    }
   </style>
   <script>
     (function () {
@@ -45,28 +71,27 @@
         var saved = localStorage.getItem("qecs-theme");
         if (saved === "light" || saved === "dark") {
           document.documentElement.setAttribute("data-theme", saved);
+          var meta = document.querySelector('meta[name="color-scheme"]');
+          if (meta) meta.content = saved;
         }
-      } catch (err) { /* 隐私模式：跟随系统 */ }
+      } catch (err) {}
     })();
   </script>
 </head>
 <body>
-  <!-- 本页原先承担「设备远程控制 / 批次质量 / 全厂告警」三块功能。
-       它们已并入 dashboard/index.html 的「控制工作台」页签，两份实现会各自漂移，
-       所以这里只留一个说明页，不再复制面板与脚本。
-       保留本文件而不是删掉：`test_qecs_control_qms.py` 断言 /qecs.html 返回 200
-       且能被静态挂载取到，`test_packaging_spec.py` 断言它在 PyInstaller datas 里；
-       更重要的是**旧书签和现场快捷方式**指着这个 URL，404 会让人以为系统坏了。 -->
-  <div class="box">
-    <h1>控制工作台已并入主看板</h1>
-    <p>以下三块功能现在都在主看板左侧的「控制工作台」里，不用再单独打开本页。</p>
+  <div class="panel">
+    <span class="tag">QECS 2.0 · ROUTE BRIDGE</span>
+    <h1>控制工作台已集成至统一中控台</h1>
+    <p>为保障会话鉴权一致与跨模块联动，以下能力已合并至主中控台「控制工作台」视图：</p>
     <ul>
-      <li>设备远程控制（S7 PLC 写入 + 二次确认 + 回读闭环）</li>
-      <li>批次质量与单品能耗核算</li>
-      <li>全厂告警状态</li>
+      <li>西门子 S7 PLC 受控写入（四道安全闸 + 二次确认 + 延迟回读审计）</li>
+      <li>生产批次质量追溯、多点位工艺曲线与单件能耗核算</li>
+      <li>全厂实时活跃告警与控制/批次 CSV 归档清理</li>
     </ul>
-    <a href="/">前往主看板</a>
-    <p class="hint">进入后点左侧导航分隔线下方的「控制工作台」。</p>
+    <div class="actions">
+      <a class="btn" href="/#workbench/control">直达 PLC 控制工作台</a>
+      <a class="btn sub" href="/#workbench/qms">直达批次质量追溯</a>
+    </div>
   </div>
 </body>
 </html>
