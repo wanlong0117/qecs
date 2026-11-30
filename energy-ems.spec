@@ -23,6 +23,7 @@ datas = [
     # 漏打这两个文件的表现是「页面能打开、但全白且没有任何报错」——
     # 因为 HTML 正常返回、静态资源 404 只打在控制台。**必须单独列，不能靠通配。**
     ("dashboard/app.js", "dashboard"),
+    ("dashboard/report_tree.js", "dashboard"),
     ("dashboard/app.css", "dashboard"),
     # QECS 2.0 工作台。**单独列出来而不是靠目录通配**：
     # 漏了它的表现是「/api/control 正常、点进工作台 404」，

@@ -1,12 +1,15 @@
-"""报表导出 / 手动录入 / 模式切换 API：均需登录，统一 {ok,data,error} 响应。
+"""报表导出 / 层级报表 / 手动录入 / 模式切换 API：均需登录，统一 {ok,data,error} 响应。
 
 GET  /api/report/export?kind=daily|weekly|monthly&fmt=xlsx|pdf  -> 文件流
-POST /api/manual / GET /api/manual                                -> 人工录入与列表
-POST /api/mode/switch                                             -> 写 config.data_mode
+GET  /api/report/hierarchy?kind=daily|weekly|monthly            -> 四级树状能耗报表
+POST /api/manual / GET /api/manual                              -> 人工录入与列表
+POST /api/mode/switch                                           -> 写 config.data_mode
 """
 from __future__ import annotations
 
+import re
 import time
+from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
@@ -16,11 +19,13 @@ from pydantic import ValidationError
 
 import auth
 import db
+from aggregation import aggregator
+from api_data import data_service
 from auth import require_auth
 from manual import manual_service
 from reports import KIND_TITLES, report_service
 from schemas import ManualIn, ModeIn, fail, ok
-from settings import SECONDS_PER_DAY
+from settings import MILLI_PER_KWH, SECONDS_PER_DAY
 
 router = APIRouter(prefix="/api", tags=["report"], dependencies=[Depends(require_auth)])
 
@@ -33,6 +38,363 @@ EXPORT_MAX_SPAN_DAYS: int = 366    # 单次导出区间上限
 # 就是一句空话：旧值 20000 会让 100 块表的年报必然 400，而 55 块表以下却能导完。
 # xlsx 单表上限 1,048,576 行，20 万行留足余量同时仍能挡住无参全表导出。
 EXPORT_MAX_ROWS: int = 200000
+
+PURPOSE_LABELS: dict[str, str] = {
+    "production": "生产用电",
+    "process": "制程用电",
+    "hvac": "空调用电",
+    "lighting": "照明用电",
+    "total": "总表计量",
+    "other": "其他公用",
+}
+PURPOSE_ORDER: dict[str, int] = {
+    "production": 0,
+    "process": 1,
+    "hvac": 2,
+    "lighting": 3,
+    "total": 4,
+    "other": 5,
+}
+PROCESS_KEYWORDS: tuple[str, ...] = (
+    "制程", "工艺", "空压", "纯水", "污水", "真空", "制氮",
+)
+BUILDING_ORDER: dict[str, int] = {"A": 0, "B": 1, "C": 2, "D": 3, "F": 4}
+FLOOR_ORDER: dict[str, int] = {
+    "B1": 0,
+    "1F": 1,
+    "2F": 2,
+    "3F": 3,
+    "RF": 4,
+    "公共层": 99,
+}
+FLOOR_LABELS: dict[str, str] = {
+    "B1": "B1 地下室",
+    "1F": "1F",
+    "2F": "2F",
+    "3F": "3F",
+    "RF": "RF 楼顶",
+    "公共层": "公共层",
+}
+_BUILDING_RE = re.compile(r"([A-Za-z])\s*栋")
+_FLOOR_TAG_RE = re.compile(r"\b(B1|RF|[1-9]F)\b", re.IGNORECASE)
+_METER_NUM_RE = re.compile(r"(\d+)\s*号")
+_TAIL_NUM_RE = re.compile(r"(\d+)\D*$")
+
+
+def _classify_purpose(raw_purpose: str, meter_name: str) -> str:
+    """将电表用途映射为标准 6 分类；other 且表名含厂务制程关键词时归入 process。"""
+    code: str = (raw_purpose or "").strip().lower()
+    if code == "other" and any(kw in meter_name for kw in PROCESS_KEYWORDS):
+        return "process"
+    if code in PURPOSE_LABELS:
+        return code
+    return "other"
+
+
+def _normalize_floor(floor_no: str) -> tuple[str, str]:
+    """统一楼层编码与展示名。"""
+    raw: str = floor_no.strip()
+    if not raw:
+        return "公共层", "公共层"
+    upper: str = raw.upper()
+    if upper.startswith("B1"):
+        return "B1", FLOOR_LABELS["B1"]
+    if upper.startswith("RF"):
+        return "RF", FLOOR_LABELS["RF"]
+    if upper in FLOOR_LABELS:
+        return upper, FLOOR_LABELS[upper]
+    return raw, raw
+
+
+def _resolve_building_floor(
+    node_id: int | None,
+    node_name: str,
+    meter_name: str,
+    nodes_by_id: dict[int, dict[str, Any]],
+) -> tuple[str, str, str, str]:
+    """解析电表归属的 (building_code, building_name, floor_no, floor_name)。"""
+    b_code: str = ""
+    f_no: str = ""
+    cur_id: int | None = node_id
+    visited: set[int] = set()
+    while cur_id is not None and cur_id not in visited:
+        visited.add(cur_id)
+        node = nodes_by_id.get(cur_id)
+        if not node:
+            break
+        if not b_code and str(node.get("building_code") or "").strip():
+            b_code = str(node["building_code"]).strip()
+        if not f_no and str(node.get("floor_no") or "").strip():
+            f_no = str(node["floor_no"]).strip()
+        parent = node.get("parent_id")
+        cur_id = int(parent) if parent is not None else None
+
+    if b_code:
+        clean_b: str = b_code.rstrip("栋").strip()
+        if len(clean_b) == 1 and clean_b.isalpha():
+            b_key: str = clean_b.upper()
+            b_name: str = f"{b_key}栋"
+        else:
+            b_key = clean_b or b_code
+            b_name = b_code if b_code.endswith("栋") else f"{b_key}栋"
+    else:
+        match = _BUILDING_RE.search(node_name) or _BUILDING_RE.search(meter_name)
+        if match:
+            b_key = match.group(1).upper()
+            b_name = f"{b_key}栋"
+        else:
+            b_key = "其他"
+            b_name = "其他"
+
+    if f_no:
+        f_key, f_name = _normalize_floor(f_no)
+    else:
+        tag_match = _FLOOR_TAG_RE.search(node_name) or _FLOOR_TAG_RE.search(meter_name)
+        if tag_match:
+            f_key, f_name = _normalize_floor(tag_match.group(1))
+        else:
+            num_match = _METER_NUM_RE.search(meter_name) or _TAIL_NUM_RE.search(meter_name)
+            if num_match:
+                num: int = int(num_match.group(1))
+                if 1 <= num <= 5:
+                    f_key, f_name = "B1", FLOOR_LABELS["B1"]
+                elif 6 <= num <= 10:
+                    f_key, f_name = "1F", FLOOR_LABELS["1F"]
+                elif 11 <= num <= 15:
+                    f_key, f_name = "2F", FLOOR_LABELS["2F"]
+                elif 16 <= num <= 20:
+                    f_key, f_name = "3F", FLOOR_LABELS["3F"]
+                elif 21 <= num <= 25:
+                    f_key, f_name = "RF", FLOOR_LABELS["RF"]
+                else:
+                    f_key, f_name = "公共层", FLOOR_LABELS["公共层"]
+            else:
+                f_key, f_name = "公共层", FLOOR_LABELS["公共层"]
+
+    return b_key, b_name, f_key, f_name
+
+
+def _group_energy_cost(items: list[tuple[str, int, int]]) -> tuple[int, int, bool]:
+    """汇总 (purpose, energy_wh, cost_cent)；若同时含 total 与分项，排除 total 防重复累加。"""
+    has_sub: bool = any(p != "total" for p, _, _ in items)
+    has_tot: bool = any(p == "total" for p, _, _ in items)
+    excludes_total: bool = has_sub and has_tot
+    if excludes_total:
+        used = [(e, c) for p, e, c in items if p != "total"]
+    else:
+        used = [(e, c) for _, e, c in items]
+    return sum(e for e, _ in used), sum(c for _, c in used), excludes_total
+
+
+def _format_period(item: dict[str, Any], kind: str) -> str:
+    """与 ReportService._normalize 保持一致的期间格式。"""
+    ts: int = int(item.get("day_start", 0) if kind == "daily" else item.get("period_start", 0))
+    period: str = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+    if kind == "weekly":
+        return f"{period} 起 / ISO Week"
+    if kind == "monthly":
+        return period[:7]
+    return period
+
+
+def _build_hierarchy(
+    raw_rows: list[dict[str, Any]],
+    kind: str,
+    purpose_filter: str | None = None,
+) -> dict[str, Any]:
+    """将日/周/月原始汇总行组装为 栋别 -> 楼层 -> 用电类型 -> 计量表 四级树。"""
+    node_rows = db.query("SELECT id, name, parent_id, building_code, floor_no FROM node")
+    nodes_by_id: dict[int, dict[str, Any]] = {int(r["id"]): dict(r) for r in node_rows}
+
+    # 按 meter 聚合明细行，并记录归属层级
+    meters_map: dict[int, dict[str, Any]] = {}
+    for item in raw_rows:
+        meter_id: int = int(item.get("meter_id") or 0)
+        meter_name: str = str(item.get("meter_name") or "")
+        node_name: str = str(item.get("node_name") or "")
+        node_id_raw: Any = item.get("node_id")
+        node_id_val: int | None = int(node_id_raw) if node_id_raw is not None else None
+        eff_purpose: str = _classify_purpose(str(item.get("purpose") or ""), meter_name)
+        if purpose_filter and eff_purpose != purpose_filter:
+            continue
+
+        b_key, b_name, f_key, f_name = _resolve_building_floor(
+            node_id_val, node_name, meter_name, nodes_by_id
+        )
+        energy_wh: int = int(item.get("energy_wh") or 0)
+        cost_cent: int = int(item.get("cost_cent") or 0)
+        cov_raw: Any = item.get("covered_hours") if kind == "daily" else None
+        cov_hours: int | None = int(cov_raw) if cov_raw is not None else None
+
+        meter_entry = meters_map.get(meter_id)
+        if meter_entry is None:
+            meter_entry = {
+                "meter_id": meter_id,
+                "meter_name": meter_name,
+                "building_code": b_key,
+                "building_name": b_name,
+                "floor_no": f_key,
+                "floor_name": f_name,
+                "purpose": eff_purpose,
+                "purpose_label": PURPOSE_LABELS[eff_purpose],
+                "energy_wh": 0,
+                "cost_cent": 0,
+                "coverage_hours_sum": 0,
+                "coverage_hours_seen": False,
+                "rows": [],
+            }
+            meters_map[meter_id] = meter_entry
+
+        meter_entry["energy_wh"] += energy_wh
+        meter_entry["cost_cent"] += cost_cent
+        if cov_hours is not None:
+            meter_entry["coverage_hours_sum"] += cov_hours
+            meter_entry["coverage_hours_seen"] = True
+        meter_entry["rows"].append(
+            {
+                "period": _format_period(item, kind),
+                "kwh": round(energy_wh / MILLI_PER_KWH, 2),
+                "cost": round(cost_cent / 100.0, 2),
+                "coverage_hours": cov_hours,
+            }
+        )
+
+    # 组织树结构: building -> floor -> category -> meters
+    b_tree: dict[str, dict[str, Any]] = {}
+    all_items: list[tuple[str, int, int]] = []
+    purpose_totals: dict[str, list[int]] = {}
+
+    for m in meters_map.values():
+        b_key = m["building_code"]
+        f_key = m["floor_no"]
+        p_key = m["purpose"]
+        all_items.append((p_key, m["energy_wh"], m["cost_cent"]))
+        pt = purpose_totals.setdefault(p_key, [0, 0])
+        pt[0] += m["energy_wh"]
+        pt[1] += m["cost_cent"]
+
+        b_node = b_tree.setdefault(
+            b_key,
+            {"code": b_key, "name": m["building_name"], "floors": {}, "items": [], "meters": 0},
+        )
+        b_node["items"].append((p_key, m["energy_wh"], m["cost_cent"]))
+        b_node["meters"] += 1
+
+        f_node = b_node["floors"].setdefault(
+            f_key,
+            {"floor_no": f_key, "name": m["floor_name"], "categories": {}, "items": [], "meters": 0},
+        )
+        f_node["items"].append((p_key, m["energy_wh"], m["cost_cent"]))
+        f_node["meters"] += 1
+
+        c_node = f_node["categories"].setdefault(
+            p_key,
+            {
+                "purpose": p_key,
+                "label": PURPOSE_LABELS[p_key],
+                "energy_wh": 0,
+                "cost_cent": 0,
+                "meters": [],
+            },
+        )
+        c_node["energy_wh"] += m["energy_wh"]
+        c_node["cost_cent"] += m["cost_cent"]
+        c_node["meters"].append(
+            {
+                "meter_id": m["meter_id"],
+                "meter_name": m["meter_name"],
+                "building_name": m["building_name"],
+                "floor_name": m["floor_name"],
+                "purpose": p_key,
+                "purpose_label": m["purpose_label"],
+                "kwh": round(m["energy_wh"] / MILLI_PER_KWH, 2),
+                "cost": round(m["cost_cent"] / 100.0, 2),
+                "coverage_hours": (
+                    m["coverage_hours_sum"] if m["coverage_hours_seen"] else None
+                ),
+                "rows": m["rows"],
+            }
+        )
+
+    total_wh, total_cent, excludes_total = _group_energy_cost(all_items)
+    total_kwh: float = round(total_wh / MILLI_PER_KWH, 2)
+    total_cost: float = round(total_cent / 100.0, 2)
+
+    by_purpose: list[dict[str, Any]] = []
+    for p_key in sorted(purpose_totals.keys(), key=lambda x: PURPOSE_ORDER.get(x, 99)):
+        p_wh, p_cent = purpose_totals[p_key]
+        p_kwh: float = round(p_wh / MILLI_PER_KWH, 2)
+        p_cost: float = round(p_cent / 100.0, 2)
+        pct: float = round((p_wh / total_wh) * 100.0, 1) if total_wh > 0 else 0.0
+        by_purpose.append(
+            {
+                "purpose": p_key,
+                "label": PURPOSE_LABELS[p_key],
+                "kwh": p_kwh,
+                "cost": p_cost,
+                "pct": pct,
+            }
+        )
+
+    buildings_out: list[dict[str, Any]] = []
+    for b_key in sorted(b_tree.keys(), key=lambda x: (BUILDING_ORDER.get(x, 99), x)):
+        b_node = b_tree[b_key]
+        b_wh, b_cent, _ = _group_energy_cost(b_node["items"])
+        floors_out: list[dict[str, Any]] = []
+        for f_key in sorted(b_node["floors"].keys(), key=lambda x: (FLOOR_ORDER.get(x, 50), x)):
+            f_node = b_node["floors"][f_key]
+            f_wh, f_cent, _ = _group_energy_cost(f_node["items"])
+            cats_out: list[dict[str, Any]] = []
+            for p_key in sorted(
+                f_node["categories"].keys(), key=lambda x: PURPOSE_ORDER.get(x, 99)
+            ):
+                c_node = f_node["categories"][p_key]
+                c_meters = sorted(
+                    c_node["meters"], key=lambda m: (m["meter_name"], m["meter_id"])
+                )
+                cats_out.append(
+                    {
+                        "purpose": p_key,
+                        "label": c_node["label"],
+                        "kwh": round(c_node["energy_wh"] / MILLI_PER_KWH, 2),
+                        "cost": round(c_node["cost_cent"] / 100.0, 2),
+                        "meter_count": len(c_meters),
+                        "meters": c_meters,
+                    }
+                )
+            floors_out.append(
+                {
+                    "floor_no": f_node["floor_no"],
+                    "name": f_node["name"],
+                    "kwh": round(f_wh / MILLI_PER_KWH, 2),
+                    "cost": round(f_cent / 100.0, 2),
+                    "meter_count": f_node["meters"],
+                    "categories": cats_out,
+                }
+            )
+        buildings_out.append(
+            {
+                "code": b_node["code"],
+                "name": b_node["name"],
+                "kwh": round(b_wh / MILLI_PER_KWH, 2),
+                "cost": round(b_cent / 100.0, 2),
+                "meter_count": b_node["meters"],
+                "floors": floors_out,
+            }
+        )
+
+    return {
+        "kind": kind,
+        "summary": {
+            "total_kwh": total_kwh,
+            "total_cost": total_cost,
+            "meter_count": len(meters_map),
+            "building_count": len(buildings_out),
+            "excludes_total_meters": excludes_total,
+            "by_purpose": by_purpose,
+        },
+        "buildings": buildings_out,
+    }
 
 
 def _internal(code: str, action: str, exc: Exception) -> Any:
@@ -109,6 +471,61 @@ def export_report(
         return fail(str(exc), 400)
     except Exception as exc:
         return _internal("REPORT_EXPORT_FAIL", "导出报表", exc)
+
+
+@router.get("/report/hierarchy")
+def report_hierarchy(
+    kind: str = "daily",
+    from_: int | None = Query(default=None, alias="from"),
+    from_ts: int | None = None,
+    to: int | None = None,
+    to_ts: int | None = None,
+    node_id: int | None = None,
+    purpose: str | None = None,
+) -> Any:
+    """GET /api/report/hierarchy：按 栋别 -> 楼层 -> 用电类型 -> 计量表 四级聚合报表。"""
+    try:
+        if kind not in ("daily", "weekly", "monthly"):
+            return fail("kind 仅支持 daily/weekly/monthly", 400)
+        eff_from: int | None = from_ if from_ is not None else from_ts
+        eff_to: int | None = to if to is not None else to_ts
+        if eff_from is not None and eff_to is not None and int(eff_from) > int(eff_to):
+            return fail("from 不能晚于 to", 400)
+
+        norm_purpose: str | None = (purpose or "").strip().lower() or None
+        # process / other 可能因表名关键词由 other 归入 process，统一在分层归类后过滤
+        sql_purpose: str | None = (
+            norm_purpose if norm_purpose not in (None, "process", "other") else None
+        )
+
+        if kind == "daily":
+            raw_rows: list[dict[str, Any]] = data_service.daily(
+                from_ts=eff_from,
+                to_ts=eff_to,
+                purpose=sql_purpose,
+                node_id=node_id,
+                default_days=None,
+            )
+        elif kind == "weekly":
+            raw_rows = aggregator.weekly(
+                from_ts=eff_from,
+                to_ts=eff_to,
+                purpose=sql_purpose,
+                node_id=node_id,
+            )
+        else:
+            raw_rows = aggregator.monthly(
+                from_ts=eff_from,
+                to_ts=eff_to,
+                purpose=sql_purpose,
+                node_id=node_id,
+            )
+
+        return ok(_build_hierarchy(raw_rows, kind, purpose_filter=norm_purpose))
+    except ValueError as exc:
+        return fail(str(exc), 400)
+    except Exception as exc:
+        return _internal("REPORT_HIERARCHY_FAIL", "查询层级报表", exc)
 
 
 @router.post("/manual")

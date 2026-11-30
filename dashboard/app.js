@@ -931,7 +931,17 @@ async function fillSelect(select, loader, includeAll, valueKey, textKey) {
   });
 }
 const nodesLoader = async () => (await api("/api/config/node")) || [];
-const purposesLoader = async () => ["total", "production", "hvac", "lighting", "other"].map((p) => ({ id: p, name: p }));
+const PURPOSE_LABEL_MAP = {
+  production: "生产用电",
+  process: "制程用电",
+  hvac: "空调用电",
+  lighting: "照明用电",
+  total: "总表计量",
+  other: "其他公用",
+};
+const purposesLoader = async () => [
+  "production", "process", "hvac", "lighting", "total", "other",
+].map((p) => ({ id: p, name: PURPOSE_LABEL_MAP[p] || p }));
 
 /* ===== 登录 / 看板 ===== */
 async function loadSession() {
@@ -1747,6 +1757,18 @@ async function loadReport() {
   if (!state.authed) { switchTab("login"); return; }
   const kind = $("repKind").value;
   const query = reportQuery();
+  if (window.QecsReportTree && typeof window.QecsReportTree.render === "function") {
+    try {
+      const hierarchy = await api(
+        "/api/report/hierarchy?kind=" + encodeURIComponent(kind) + (query ? "&" + query : "")
+      );
+      window.QecsReportTree.render($("repPreview"), hierarchy, { kind });
+      $("repHint").textContent = t("rep_coverage_hint");
+      return;
+    } catch (e) {
+      // 层级接口异常时优雅回退至原平铺报表渲染
+    }
+  }
   try {
     const rows = await api("/api/" + kind + (query ? "?" + query : ""));
     // 覆盖小时 / 停机小时：日汇总才有这两个字段（周/月是从 daily 二次聚合的，
@@ -1763,7 +1785,7 @@ async function loadReport() {
       const item = {};
       item[columns[0]] = fmtTime(row.period_start || row.day_start).slice(0, 16);
       item[columns[1]] = row.meter_name || "";
-      item[columns[2]] = row.purpose || "";
+      item[columns[2]] = PURPOSE_LABEL_MAP[row.purpose] || row.purpose || "";
       item[columns[3]] = row.node_name || "";
       item[columns[4]] = fmtKwh(row.energy_wh);
       item[columns[5]] = fmtYuan(row.cost_cent);

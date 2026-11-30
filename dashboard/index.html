@@ -209,7 +209,15 @@
           <label><span data-i18n="from">起</span><input id="repFrom" type="date"></label>
           <label><span data-i18n="to">止</span><input id="repTo" type="date"></label>
           <label><span data-i18n="node_filter">节点</span><select id="repNode"></select></label>
-          <label><span data-i18n="purpose_filter">用途</span><select id="repPurpose"></select></label>
+          <label><span data-i18n="purpose_filter">用途</span><select id="repPurpose">
+            <option value="">全部</option>
+            <option value="production">生产用电</option>
+            <option value="process">制程用电</option>
+            <option value="hvac">空调用电</option>
+            <option value="lighting">照明用电</option>
+            <option value="total">总表计量</option>
+            <option value="other">其他公用</option>
+          </select></label>
           <button id="repLoad" class="ghost" type="button" data-i18n="preview">预览</button>
           <button id="repXlsx" class="ghost" type="button" data-i18n="export_xlsx">导出 Excel</button>
           <button id="repPdf" class="primary" type="button" data-i18n="export_pdf">导出 PDF</button>
@@ -421,6 +429,7 @@
 <script type="text/javascript" src="scada/templates_hvac_plant.js"></script>
 <script type="text/javascript" src="scada/templates_power_water.js"></script>
 <script type="text/javascript" src="scada/scada.js"></script>
+<script type="text/javascript" src="report_tree.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
