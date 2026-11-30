@@ -2,6 +2,27 @@
 
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0/lang/zh-CN/)。
 
+## [2.1.0] - 2026-11-30
+
+### 新增：工业组态控制界面 Phase 1（现代 ISA-101 高性能 HMI + 分栋分楼层底座）
+
+1. **数据库 Schema v15 增量升级（`schema.sql`、`migrations.py`）**
+   - 扩展 `node`（栋别编码 `building_code`、楼层号 `floor_no`、排序与平面图路径）、`device`（设备模板类别 `equipment_type`、所属栋/层 ID、归一化坐标与选配段 `options_json`）、`point`（语义角色 `semantic_role`、显示小数位、本地/远程关联点、最低写权限 `min_write_level`、高危控制标记 `is_critical_control`）及 `alert_state`（报警签收 `ack_status`/`ack_by`/`ack_at`/`ack_note`）。
+   - 新增 `user_account`（Level 0~4 五级厂务账号表）与 `scada_view`（画面与热区配置表），总业务表增至 21 张，全链路幂等迁移。
+
+2. **五级权限矩阵、报警 ACK 与控制安全闸（`auth.py`、`api_auth.py`、`alert.py`、`api_alert.py`、`control.py`、`api_control.py`）**
+   - 落地 Level 0（只读大屏）至 Level 4（系统管理员）五级权限体系与用户管理接口（`GET/POST/PUT/DELETE /api/users`），100% 向下兼容原单口令 `admin`（自动映射 Level 4）与只读 Bearer Token（Level 0）。
+   - 新增报警签收闭环 `POST /api/alert/ack` 与 `POST /api/alert/ack-all`（需 Level 1+），告警重触发自动复位为 `UNACK`。
+   - 控制写入增强点位最低权限校验、本地模式硬件闭锁拦截与会话真实操作员绑定。
+
+3. **SCADA 实时推送接口与五栋五层物理仿真（`api_scada.py`、`simulator_scada_addon.py`）**
+   - 新增 `/api/scada/tree`、`/api/scada/device/{id}`、`/api/scada/device/{id}/history`、`/api/scada/alarms`、`/api/scada/architecture`，以及 WebSocket `/api/ws/telemetry` 与零依赖 SSE `/api/scada/stream` 实时推送通道。
+   - `simulate` 模式自动构建 A/B/C/D/F 五栋 × B1/1F/2F/3F/RF 五层空间树、标杆设备 `A-AHU-203` 24 个语义点位与热力学联动仿真、示范告警及 L0~L3 分级演示账号。
+
+4. **现代 ISA-101 工业组态前端（`dashboard/scada/`、`dashboard/index.html`、`dashboard/app.js`）**
+   - 新增独立「工艺组态」页签与一键全屏中控模式，支持深空石板暗色（默认）与 ISA-101 柔和工业灰双主题切换。
+   - 交付 `A-AHU-203` 轻 2.5D 矢量工艺流程图（叶轮旋转、冷水流向、PID 虚线回路、HEPA 压差条、近 1h SVG Sparkline 趋势线、手动覆写琥珀角标）、右侧滑出 L4 控制抽屉（Faceplate），以及底部常驻实时告警流与六大工具弹窗（即时警报、报警确认、空气焓湿图、历史警报、历史曲线、系统架构）。
+
 ## [2.0.0] - 2026-11-30（预发布 / pre-release，`rc8`）
 
 > ⚠️ **这是预发布版**（`rc8`），不是正式发版。

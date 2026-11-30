@@ -355,4 +355,4 @@ HTTP_PORT: int = _env_int("EMS_PORT", 8000)
 #: 版本线说明：本产品是 QECS 的独立版本线，**不是** energy-ems 的 0.2.x 补丁。
 #: energy-ems v0.2.0 是本仓库的前身基线（见 CHANGELOG 末尾那一节），
 #: 而 QECS 2.0 在它之上增加 S7 采集、受控写入与批次质量追溯，属于大版本跃迁。
-APP_VERSION: str = "2.0.0"
+APP_VERSION: str = "2.1.0"
