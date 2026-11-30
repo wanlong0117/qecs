@@ -35,6 +35,8 @@ datas = [
     ("dashboard/scada/templates_hvac_plant.js", "dashboard/scada"),
     ("dashboard/scada/templates_power_water.js", "dashboard/scada"),
     ("dashboard/scada/scada.js", "dashboard/scada"),
+    ("dashboard/scada/assets/chiller_3d.jpg", "dashboard/scada/assets"),
+    ("dashboard/scada/assets/ahu_3d.jpg", "dashboard/scada/assets"),
     # /docs 的 Swagger UI 资源：纯内网工控机打不开 CDN，必须随包分发。
     # 目录结构要与 StaticFiles(directory=resource_dir()/dashboard) 的挂载点一致，
     # 即运行时 URL /vendor/swagger-ui/*.js 对应 _internal/dashboard/vendor/swagger-ui/*.js。

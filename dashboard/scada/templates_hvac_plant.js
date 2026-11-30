@@ -299,10 +299,48 @@
       '      <stop offset="100%" stop-color="#B45309"/>',
       "    </linearGradient>",
 
-      /* Drop Shadow Filter */
+      /* Drop Shadow & HUD Glow Filters */
       '    <filter id="hpShadow" x="-10%" y="-10%" width="125%" height="130%">',
       '      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#020617" flood-opacity="0.46"/>',
       "    </filter>",
+      '    <filter id="hpHudGlowCyan" x="-40%" y="-40%" width="180%" height="180%">',
+      '      <feGaussianBlur stdDeviation="3.2" result="blur"/>',
+      '      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>',
+      "    </filter>",
+      '    <filter id="hpHudGlowAmber" x="-40%" y="-40%" width="180%" height="180%">',
+      '      <feGaussianBlur stdDeviation="3.2" result="blur"/>',
+      '      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>',
+      "    </filter>",
+
+      /* 3D Stage Seamless Edge Feathering & Glass HUD Gradients */
+      '    <linearGradient id="hpHudGlass" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop offset="0%" stop-color="#111F38" stop-opacity="0.88"/>',
+      '      <stop offset="100%" stop-color="#081020" stop-opacity="0.93"/>',
+      "    </linearGradient>",
+      '    <radialGradient id="hpStageVignette" cx="50%" cy="50%" r="54%">',
+      '      <stop offset="58%" stop-color="#0B1220" stop-opacity="0"/>',
+      '      <stop offset="86%" stop-color="#0B1220" stop-opacity="0.62"/>',
+      '      <stop offset="100%" stop-color="#0B1220" stop-opacity="0.98"/>',
+      "    </radialGradient>",
+      '    <linearGradient id="hpFadeL" x1="0" y1="0" x2="1" y2="0">',
+      '      <stop offset="0%" stop-color="#0B1220" stop-opacity="1"/>',
+      '      <stop offset="100%" stop-color="#0B1220" stop-opacity="0"/>',
+      "    </linearGradient>",
+      '    <linearGradient id="hpFadeR" x1="0" y1="0" x2="1" y2="0">',
+      '      <stop offset="0%" stop-color="#0B1220" stop-opacity="0"/>',
+      '      <stop offset="100%" stop-color="#0B1220" stop-opacity="1"/>',
+      "    </linearGradient>",
+      '    <linearGradient id="hpFadeT" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop offset="0%" stop-color="#0B1220" stop-opacity="1"/>',
+      '      <stop offset="100%" stop-color="#0B1220" stop-opacity="0"/>',
+      "    </linearGradient>",
+      '    <linearGradient id="hpFadeB" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop offset="0%" stop-color="#0B1220" stop-opacity="0"/>',
+      '      <stop offset="100%" stop-color="#0B1220" stop-opacity="1"/>',
+      "    </linearGradient>",
+      '    <clipPath id="hpChStageClip">',
+      '      <rect x="16" y="64" width="1168" height="364" rx="10"/>',
+      "    </clipPath>",
 
       /* Flow Arrow Markers */
       '    <marker id="hpArrCyan" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">',
@@ -1123,174 +1161,181 @@
   }
 
   /* ========================================================================
-   * 4. CHILLER (冰机 / 离心式冷水机组) — 旗舰 2.5D 工业数字孪生仿真造型
-   *    顶置立体离心压缩机(蜗壳+联轴器+散热筋主电机+钢架) + 左下满液蒸发器钢筒 + 右下冷凝器铜筒 + 3D 粗管与电子膨胀阀
+   * 4. CHILLER (冰机 / 离心式冷水机组) — 照片级 3D 工业数字孪生 + 发光流光管路 + 玻璃态 HUD 浮标
    * ====================================================================== */
   function tplChiller() {
     return [
       '<svg class="scada-ahu-svg scada-hvac-svg" data-eq-type="chiller" viewBox="0 0 1200 560" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="冷水机组工艺流程图">',
       svgDefs(),
-      svgHeader("A-CH-101", "离心式冷水机组 · 蒸发器 / 压缩机 / 冷凝器联控"),
+      svgHeader("A-CH-101", "离心式冷水机组 · 3D 工业数字孪生 · 蒸发器 / 压缩机 / 冷凝器联控"),
 
-      /* 3D Heavy Refrigerant Piping & Flanges */
-      '  <g id="ch-ref-pipes">',
-      /* Suction Pipe: Evaporator Top -> Compressor Volute */
-      svgPipe3D("296,258 296,154 470,154", "cyan", 12, "ch-ref-1", "hpArrCyan"),
-      svgFlange(296, 244, true, 24),
-      svgFlange(458, 154, false, 22),
-      /* Discharge Pipe: Compressor -> Condenser Top */
-      svgPipe3D("732,154 904,154 904,258", "amber", 12, "ch-ref-2", "hpArrAmber"),
-      svgFlange(744, 154, false, 22),
-      svgFlange(904, 244, true, 24),
-      /* Liquid Throttling Pipe: Condenser Bottom -> EXV -> Evaporator Bottom */
-      svgPipe3D("736,348 464,348", "cyan", 9, "ch-ref-3", "hpArrCyan"),
-      svgFlange(552, 348, false, 18),
-      svgFlange(648, 348, false, 18),
-      /* 3D Electronic Expansion Valve (EXV) Body + Stepper Coil */
-      '    <g id="ch-exv">',
-      '      <rect x="588" y="314" width="24" height="16" rx="3" fill="url(#hpCylSteel)" stroke="#38BDF8" stroke-width="1.2"/>',
-      '      <rect x="596" y="330" width="8" height="10" fill="url(#hpMetalFrame)"/>',
-      '      <polygon points="574,336 600,348 574,360" fill="url(#hpCylBlue)" stroke="#7DD3FC" stroke-width="1.1"/>',
-      '      <polygon points="626,336 600,348 626,360" fill="url(#hpCylBlue)" stroke="#7DD3FC" stroke-width="1.1"/>',
-      '      <circle cx="600" cy="348" r="6" fill="url(#hpHub)" stroke="#38BDF8" stroke-width="1.2"/>',
-      '      <text x="600" y="378" text-anchor="middle" fill="var(--sc-text-sub)" font-size="10.5" font-weight="700">电子膨胀阀 EXV</text>',
-      "    </g>",
-      "  </g>",
-
-      /* Top-Center: 2.5D Centrifugal Compressor + Coupling + Finned Main Motor */
-      '  <g id="ch-compressor" filter="url(#hpShadow)">',
-      '    <rect data-bind="ch-rem-bg" x="556" y="70" width="88" height="22" rx="11" fill="var(--sc-cyan-soft)" stroke="var(--sc-cyan)" stroke-width="1.2"/>',
-      '    <text data-bind="ch-rem-txt" x="600" y="85" text-anchor="middle" fill="var(--sc-cyan)" font-size="10.5" font-weight="700">远程 REMOTE</text>',
-      '    <g class="scada-ctrl-hit" data-role="start_stop_cmd" role="button" tabindex="0" pointer-events="all">',
-      /* Steel Support Frame & Skid */
-      '      <rect x="462" y="226" width="276" height="12" rx="3" fill="url(#hpBaseRail)" stroke="#475569" stroke-width="1.1"/>',
-      '      <rect x="486" y="238" width="16" height="14" rx="2" fill="#334155"/>',
-      '      <rect x="698" y="238" width="16" height="14" rx="2" fill="#334155"/>',
-      /* Clickable Metallic Housing Backdrop for Hover Highlight */
-      '      <rect class="scada-ctrl-box" data-bind="ch-comp-box" x="458" y="102" width="284" height="132" rx="10" fill="rgba(15, 23, 42, 0.72)" stroke="var(--sc-green)" stroke-width="2"/>',
-      /* Left: Spiral Volute Compressor Head */
-      '      <path d="M518 114 L568 114 L568 148 L544 156 Z" fill="url(#hpCylSteel)" stroke="#64748B" stroke-width="1.3"/>',
-      '      <circle data-bind="ch-comp-ring" cx="516" cy="166" r="46" fill="url(#hpVolute)" stroke="var(--sc-green)" stroke-width="2.8"/>',
-      '      <circle cx="516" cy="166" r="36" fill="#070D19" stroke="#475569" stroke-width="1.4"/>',
-      svgImpeller(516, 166, 32, "ch-comp-impeller", "var(--sc-cyan)"),
-      /* Center: Shaft Coupling Guard */
-      '      <rect x="562" y="152" width="18" height="28" rx="3" fill="url(#hpCylSteel)" stroke="#475569" stroke-width="1.1"/>',
-      '      <line x1="571" y1="152" x2="571" y2="180" stroke="#0F172A" stroke-width="1.4"/>',
-      /* Right: Finned Cylindrical Main Motor + Embedded Telemetry Plate */
-      '      <rect x="580" y="122" width="144" height="88" rx="14" fill="url(#hpCylSteel)" stroke="#94A3B8" stroke-width="1.4"/>',
-      /* Motor Cooling Fins */
-      '      <g stroke="#1E293B" stroke-opacity="0.55" stroke-width="1.6">',
-      '        <line x1="590" y1="130" x2="714" y2="130"/><line x1="590" y1="138" x2="714" y2="138"/>',
-      '        <line x1="590" y1="194" x2="714" y2="194"/><line x1="590" y1="202" x2="714" y2="202"/>',
+      /* ---- Central 3D Digital Twin Stage (x=16, y=64, w=1168, h=364, seamless #0B1220) ---- */
+      '  <g id="ch-stage-3d">',
+      '    <rect x="16" y="64" width="1168" height="364" rx="10" fill="#0B1220" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '    <g clip-path="url(#hpChStageClip)">',
+      /* Subtle Digital Twin Floor Horizon & Tech Grid */
+      '      <g stroke="#38BDF8" stroke-opacity="0.06" stroke-width="1">',
+      '        <line x1="16" y1="388" x2="1184" y2="388"/><line x1="16" y1="408" x2="1184" y2="408"/>',
+      '        <line x1="280" y1="64" x2="280" y2="428"/><line x1="920" y1="64" x2="920" y2="428"/>',
       "      </g>",
-      /* Dark High-Contrast Digital Plate on Motor Side */
-      '      <rect x="584" y="130" width="142" height="92" rx="6" fill="rgba(9, 15, 28, 0.90)" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1"/>',
-      '      <text x="592" y="146" fill="#CBD5E1" font-size="10.5" font-weight="700">离心压缩机 COMPRESSOR</text>',
-      '      <text x="592" y="166" fill="#94A3B8" font-size="10">负载率</text>',
-      '      <text data-bind="ch-load-pct" class="scada-num" x="718" y="167" text-anchor="end" fill="#38BDF8" font-size="15" font-weight="700">68.0%</text>',
-      '      <rect x="592" y="173" width="126" height="7" rx="3.5" fill="#1E293B"/>',
-      '      <rect data-bind="ch-load-bar" x="592" y="173" width="86" height="7" rx="3.5" fill="#38BDF8"/>',
-      '      <text x="592" y="196" fill="#94A3B8" font-size="10">实时功率</text>',
-      '      <text data-bind="ch-pwr-in" class="scada-num" x="718" y="196" text-anchor="end" fill="#F8FAFC" font-size="12.5" font-weight="700">185.0 kW</text>',
-      '      <text x="592" y="214" fill="#94A3B8" font-size="10">能效比 COP</text>',
-      '      <text data-bind="ch-cop-in" class="scada-num" x="718" y="214" text-anchor="end" fill="#4ADE80" font-size="13" font-weight="700">5.40</text>',
+      /* Photorealistic 3D Chiller Render Centered */
+      '      <image href="/scada/assets/chiller_3d.jpg" x="235" y="64" width="730" height="360" preserveAspectRatio="xMidYMid meet"/>',
+      /* Seamless Soft Edge Feathering Masks (4-edge linear fades + radial vignette) */
+      '      <rect x="235" y="64" width="96" height="364" fill="url(#hpFadeL)"/>',
+      '      <rect x="869" y="64" width="96" height="364" fill="url(#hpFadeR)"/>',
+      '      <rect x="235" y="64" width="730" height="44" fill="url(#hpFadeT)"/>',
+      '      <rect x="235" y="380" width="730" height="48" fill="url(#hpFadeB)"/>',
+      '      <rect x="235" y="64" width="730" height="364" fill="url(#hpStageVignette)"/>',
       "    </g>",
-      "  </g>",
 
-      /* Left-Bottom: 2.5D Horizontal Flooded Evaporator Steel Cylinder */
-      '  <g id="ch-evap" filter="url(#hpShadow)">',
-      /* Saddle Supports */
-      '    <path d="M188 386 L176 412 H222 L212 386 Z" fill="url(#hpBaseRail)" stroke="#475569" stroke-width="1.1"/>',
-      '    <path d="M388 386 L378 412 H424 L412 386 Z" fill="url(#hpBaseRail)" stroke="#475569" stroke-width="1.1"/>',
-      /* Left & Right Elliptical Dished Heads */
-      '    <ellipse cx="152" cy="326" rx="22" ry="68" fill="url(#hpCylBlue)" stroke="#38BDF8" stroke-width="1.6"/>',
-      '    <ellipse cx="444" cy="326" rx="22" ry="68" fill="url(#hpCylBlue)" stroke="#38BDF8" stroke-width="1.6"/>',
-      /* Main Steel Cylinder Body */
-      '    <rect x="152" y="258" width="292" height="136" fill="url(#hpCylBlue)" stroke="#38BDF8" stroke-width="1.6"/>',
-      /* Bolted End-Cap Flanges */
-      '    <rect x="148" y="254" width="9" height="144" rx="2" fill="url(#hpMetalFrame)" stroke="#0F172A" stroke-width="1"/>',
-      '    <rect x="439" y="254" width="9" height="144" rx="2" fill="url(#hpMetalFrame)" stroke="#0F172A" stroke-width="1"/>',
-      /* Cutaway Copper Tube Bundle Texture */
-      '    <g stroke="#BAE6FD" stroke-opacity="0.32" stroke-width="2">',
-      '      <line x1="170" y1="292" x2="426" y2="292"/><line x1="170" y1="302" x2="426" y2="302"/>',
-      '      <line x1="170" y1="312" x2="426" y2="312"/><line x1="170" y1="322" x2="426" y2="322"/>',
+      /* Internal Subtle Refrigerant Flow Streamlines on 3D Render */
+      '    <g id="ch-ref-pipes" opacity="0.72">',
+      '      <polyline data-bind="ch-ref-1" class="scada-flow-line" points="424,256 424,186 492,186" fill="none" stroke="#38BDF8" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#hpArrCyan)"/>',
+      '      <polyline data-bind="ch-ref-2" class="scada-flow-line" points="698,186 766,186 766,256" fill="none" stroke="#FBBF24" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#hpArrAmber)"/>',
+      '      <polyline data-bind="ch-ref-3" class="scada-flow-line" points="724,336 476,336" fill="none" stroke="#7DD3FC" stroke-width="2" stroke-linecap="round" marker-end="url(#hpArrCyan)"/>',
       "    </g>",
-      /* Sight Glass on Evaporator Shell */
-      '    <circle cx="414" cy="348" r="11" fill="#082F49" stroke="#CBD5E1" stroke-width="2.2"/>',
-      '    <path d="M405 350 A9 9 0 0 0 423 350 Z" fill="#38BDF8" fill-opacity="0.75"/>',
-      '    <circle cx="411" cy="344" r="2.5" fill="#FFFFFF" fill-opacity="0.55"/>',
-      /* Readable Dark Telemetry Plate on Shell */
-      '    <rect x="172" y="268" width="252" height="22" rx="11" fill="rgba(7, 13, 25, 0.78)" stroke="#38BDF8" stroke-opacity="0.5" stroke-width="1"/>',
-      '    <text x="298" y="283" text-anchor="middle" fill="#BAE6FD" font-size="11.5" font-weight="700">满液式蒸发器 EVAPORATOR · 冷冻侧</text>',
-      '    <rect x="172" y="328" width="222" height="56" rx="7" fill="rgba(7, 13, 25, 0.82)" stroke="#0284C7" stroke-opacity="0.6" stroke-width="1"/>',
-      '    <text x="184" y="349" fill="#CBD5E1" font-size="11">蒸发压力</text>',
-      '    <text data-bind="ch-evap-p" class="scada-num" x="276" y="350" fill="#F8FAFC" font-size="14" font-weight="700">0.36 MPa</text>',
-      '    <circle data-bind="ch-chw-sw-dot" cx="190" cy="371" r="5" fill="var(--sc-green)"/>',
-      '    <text data-bind="ch-chw-sw-txt" x="202" y="375" fill="var(--sc-green)" font-size="11.5" font-weight="700">冷冻水流开关: 正常</text>',
 
-      /* Left 3D Chilled Water Supply & Return Pipes */
-      svgPipe3D("132,302 22,302", "cyan", 10, "ch-chw-sup-flow", "hpArrCyan"),
-      svgFlange(122, 302, false, 18),
-      '    <text x="24" y="286" fill="var(--sc-cyan)" font-size="11" font-weight="700">冷冻出水 <tspan data-bind="ch-chw-st" class="scada-num">7.2 ℃</tspan></text>',
-      svgPipe3D("22,358 130,358", "cyan", 9, "ch-chw-ret-flow", "hpArrCyan"),
-      svgFlange(122, 358, false, 18),
-      '    <text x="24" y="344" fill="var(--sc-text-sub)" font-size="11" font-weight="700">冷冻回水 <tspan data-bind="ch-chw-rt" class="scada-num">12.1 ℃</tspan></text>',
-      "  </g>",
-
-      /* Right-Bottom: 2.5D Horizontal Condenser Amber/Copper Cylinder */
-      '  <g id="ch-cond" filter="url(#hpShadow)">',
-      /* Saddle Supports */
-      '    <path d="M788 386 L776 412 H822 L812 386 Z" fill="url(#hpBaseRail)" stroke="#475569" stroke-width="1.1"/>',
-      '    <path d="M988 386 L978 412 H1024 L1012 386 Z" fill="url(#hpBaseRail)" stroke="#475569" stroke-width="1.1"/>',
-      /* Left & Right Elliptical Dished Heads */
-      '    <ellipse cx="756" cy="326" rx="22" ry="68" fill="url(#hpCylAmber)" stroke="#F59E0B" stroke-width="1.6"/>',
-      '    <ellipse cx="1048" cy="326" rx="22" ry="68" fill="url(#hpCylAmber)" stroke="#F59E0B" stroke-width="1.6"/>',
-      /* Main Condenser Cylinder Body */
-      '    <rect x="756" y="258" width="292" height="136" fill="url(#hpCylAmber)" stroke="#F59E0B" stroke-width="1.6"/>',
-      /* Bolted End-Cap Flanges */
-      '    <rect x="752" y="254" width="9" height="144" rx="2" fill="url(#hpMetalFrame)" stroke="#0F172A" stroke-width="1"/>',
-      '    <rect x="1043" y="254" width="9" height="144" rx="2" fill="url(#hpMetalFrame)" stroke="#0F172A" stroke-width="1"/>',
-      /* Copper Heat Exchange Tube Bundle Texture */
-      '    <g stroke="#FEF3C7" stroke-opacity="0.34" stroke-width="2">',
-      '      <line x1="774" y1="292" x2="1030" y2="292"/><line x1="774" y1="302" x2="1030" y2="302"/>',
-      '      <line x1="774" y1="312" x2="1030" y2="312"/><line x1="774" y1="322" x2="1030" y2="322"/>',
+      /* Left Flange: Glowing Cyan 3D Animated Chilled Water Flow Arrows (x≈285, y=268 / 318) */
+      '    <g id="ch-chw-flows" filter="url(#hpHudGlowCyan)">',
+      '      <line x1="322" y1="268" x2="262" y2="268" stroke="#0284C7" stroke-opacity="0.45" stroke-width="8" stroke-linecap="round"/>',
+      '      <polyline data-bind="ch-chw-sup-flow" class="scada-flow-line" points="322,268 262,268" fill="none" stroke="#38BDF8" stroke-width="3.2" stroke-linecap="round" marker-end="url(#hpArrCyan)"/>',
+      '      <line x1="262" y1="318" x2="322" y2="318" stroke="#0284C7" stroke-opacity="0.45" stroke-width="8" stroke-linecap="round"/>',
+      '      <polyline data-bind="ch-chw-ret-flow" class="scada-flow-line" points="262,318 322,318" fill="none" stroke="#7DD3FC" stroke-width="3.0" stroke-linecap="round" marker-end="url(#hpArrCyan)"/>',
       "    </g>",
-      /* Readable Dark Telemetry Plate on Shell */
-      '    <rect x="776" y="268" width="252" height="22" rx="11" fill="rgba(7, 13, 25, 0.78)" stroke="#F59E0B" stroke-opacity="0.55" stroke-width="1"/>',
-      '    <text x="902" y="283" text-anchor="middle" fill="#FEF3C7" font-size="11.5" font-weight="700">卧式冷凝器 CONDENSER · 冷却侧</text>',
-      '    <rect x="776" y="328" width="252" height="56" rx="7" fill="rgba(7, 13, 25, 0.82)" stroke="#D97706" stroke-opacity="0.65" stroke-width="1"/>',
-      '    <text x="790" y="349" fill="#CBD5E1" font-size="11">冷凝压力</text>',
-      '    <text data-bind="ch-cond-p" class="scada-num" x="886" y="350" fill="#F8FAFC" font-size="14" font-weight="700">0.92 MPa</text>',
-      '    <circle data-bind="ch-cw-sw-dot" cx="796" cy="371" r="5" fill="var(--sc-green)"/>',
-      '    <text data-bind="ch-cw-sw-txt" x="808" y="375" fill="var(--sc-green)" font-size="11.5" font-weight="700">冷却水流开关: 正常</text>',
+      '    <text x="292" y="256" text-anchor="middle" fill="#7DD3FC" font-size="10.5" font-weight="700">冷冻出水</text>',
+      '    <text x="292" y="338" text-anchor="middle" fill="#94A3B8" font-size="10.5" font-weight="700">冷冻回水</text>',
 
-      /* Right 3D Cooling Water Pipes */
-      svgPipe3D("1068,302 1178,302", "amber", 10, "ch-cw-ret-flow", "hpArrAmber"),
-      svgFlange(1078, 302, false, 18),
-      '    <text x="1176" y="286" text-anchor="end" fill="var(--sc-amber)" font-size="11" font-weight="700">冷却出水 <tspan data-bind="ch-cw-rt" class="scada-num">35.2 ℃</tspan></text>',
-      svgPipe3D("1178,358 1070,358", "cyan", 9, "ch-cw-sup-flow", "hpArrCyan"),
-      svgFlange(1078, 358, false, 18),
-      '    <text x="1176" y="344" text-anchor="end" fill="var(--sc-text-sub)" font-size="11" font-weight="700">冷却进水 <tspan data-bind="ch-cw-st" class="scada-num">30.5 ℃</tspan></text>',
+      /* Right Flange: Glowing Amber 3D Animated Cooling Water Flow Arrows (x≈900, y=268 / 318) */
+      '    <g id="ch-cw-flows" filter="url(#hpHudGlowAmber)">',
+      '      <line x1="876" y1="268" x2="936" y2="268" stroke="#D97706" stroke-opacity="0.45" stroke-width="8" stroke-linecap="round"/>',
+      '      <polyline data-bind="ch-cw-ret-flow" class="scada-flow-line" points="876,268 936,268" fill="none" stroke="#FBBF24" stroke-width="3.2" stroke-linecap="round" marker-end="url(#hpArrAmber)"/>',
+      '      <line x1="936" y1="318" x2="876" y2="318" stroke="#B45309" stroke-opacity="0.42" stroke-width="8" stroke-linecap="round"/>',
+      '      <polyline data-bind="ch-cw-sup-flow" class="scada-flow-line" points="936,318 876,318" fill="none" stroke="#F59E0B" stroke-width="3.0" stroke-linecap="round" marker-end="url(#hpArrAmber)"/>',
+      "    </g>",
+      '    <text x="906" y="256" text-anchor="middle" fill="#FDE68A" font-size="10.5" font-weight="700">冷却出水</text>',
+      '    <text x="906" y="338" text-anchor="middle" fill="#FDBA74" font-size="10.5" font-weight="700">冷却进水</text>',
+
+      /* ---- Callout Leader Lines & Glowing Anchors (45° clean orthogonal elbows) ---- */
+      /* 1. Top-Left Anchor -> Centrifugal Compressor & Motor */
+      '    <g id="ch-callout-comp">',
+      '      <polyline points="494,154 446,106 252,106" fill="none" stroke="#38BDF8" stroke-opacity="0.78" stroke-width="1.6" stroke-linejoin="round"/>',
+      '      <circle cx="494" cy="154" r="9" fill="#38BDF8" fill-opacity="0.22" filter="url(#hpHudGlowCyan)"/>',
+      '      <circle cx="494" cy="154" r="4.2" fill="#38BDF8" stroke="#E0F2FE" stroke-width="1.2"/>',
+      "    </g>",
+      /* 2. Bottom-Left Anchor -> Blue Steel Evaporator */
+      '    <g id="ch-callout-evap">',
+      '      <polyline points="376,354 328,402 252,402" fill="none" stroke="#38BDF8" stroke-opacity="0.78" stroke-width="1.6" stroke-linejoin="round"/>',
+      '      <circle cx="376" cy="354" r="9" fill="#38BDF8" fill-opacity="0.22" filter="url(#hpHudGlowCyan)"/>',
+      '      <circle cx="376" cy="354" r="4.2" fill="#38BDF8" stroke="#E0F2FE" stroke-width="1.2"/>',
+      "    </g>",
+      /* 3. Top-Right Anchor -> VFD & Control Cabinet */
+      '    <g id="ch-callout-vfd">',
+      '      <polyline points="722,154 770,106 948,106" fill="none" stroke="#38BDF8" stroke-opacity="0.78" stroke-width="1.6" stroke-linejoin="round"/>',
+      '      <circle cx="722" cy="154" r="9" fill="#38BDF8" fill-opacity="0.22" filter="url(#hpHudGlowCyan)"/>',
+      '      <circle cx="722" cy="154" r="4.2" fill="#38BDF8" stroke="#E0F2FE" stroke-width="1.2"/>',
+      "    </g>",
+      /* 4. Bottom-Right Anchor -> Silver-Copper Condenser */
+      '    <g id="ch-callout-cond">',
+      '      <polyline points="824,354 872,402 948,402" fill="none" stroke="#FBBF24" stroke-opacity="0.82" stroke-width="1.6" stroke-linejoin="round"/>',
+      '      <circle cx="824" cy="354" r="9" fill="#FBBF24" fill-opacity="0.22" filter="url(#hpHudGlowAmber)"/>',
+      '      <circle cx="824" cy="354" r="4.2" fill="#FBBF24" stroke="#FEF3C7" stroke-width="1.2"/>',
+      "    </g>",
+
+      /* ---- HUD 1 (Top-Left): Centrifugal Compressor & Motor (Clickable: start_stop_cmd) ---- */
+      '    <g id="ch-compressor" class="scada-ctrl-hit" data-role="start_stop_cmd" role="button" tabindex="0" pointer-events="all" filter="url(#hpShadow)">',
+      '      <rect class="scada-ctrl-box" data-bind="ch-comp-box" x="28" y="76" width="224" height="134" rx="9" fill="url(#hpHudGlass)" stroke="var(--sc-green)" stroke-width="1.6"/>',
+      '      <rect x="28" y="76" width="224" height="28" rx="9" fill="rgba(56, 189, 248, 0.08)"/>',
+      '      <circle data-bind="ch-comp-ring" cx="44" cy="90" r="4.8" fill="none" stroke="var(--sc-green)" stroke-width="2.4"/>',
+      '      <text x="56" y="94" fill="#E2E8F0" font-size="11.5" font-weight="700">离心压缩机 · 运行态</text>',
+      '      <text x="242" y="94" text-anchor="end" fill="#38BDF8" font-size="10" font-weight="600">⚙ 启停</text>',
+      '      <line x1="38" y1="104" x2="242" y2="104" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="1"/>',
+      '      <text x="40" y="124" fill="#94A3B8" font-size="11">负载率 LOAD</text>',
+      '      <text data-bind="ch-load-pct" class="scada-num" x="240" y="125" text-anchor="end" fill="#38BDF8" font-size="16" font-weight="700">68.0%</text>',
+      '      <rect x="40" y="133" width="200" height="7" rx="3.5" fill="#1E293B"/>',
+      '      <rect data-bind="ch-load-bar" x="40" y="133" width="136" height="7" rx="3.5" fill="#38BDF8"/>',
+      '      <text x="40" y="164" fill="#94A3B8" font-size="11">实时功率</text>',
+      '      <text data-bind="ch-pwr-in" class="scada-num" x="240" y="164" text-anchor="end" fill="#F8FAFC" font-size="13.5" font-weight="700">185.0 kW</text>',
+      '      <text x="40" y="190" fill="#94A3B8" font-size="11">综合 COP</text>',
+      '      <text data-bind="ch-cop-in" class="scada-num" x="240" y="190" text-anchor="end" fill="#4ADE80" font-size="14" font-weight="700">5.40</text>',
+      "    </g>",
+
+      /* ---- HUD 2 (Bottom-Left): Evaporator · Chilled Water Side ---- */
+      '    <g id="ch-evap" filter="url(#hpShadow)">',
+      '      <rect x="28" y="224" width="224" height="192" rx="9" fill="url(#hpHudGlass)" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1.4"/>',
+      '      <rect x="28" y="224" width="224" height="28" rx="9" fill="rgba(56, 189, 248, 0.10)"/>',
+      '      <circle cx="44" cy="238" r="4.5" fill="#38BDF8"/>',
+      '      <text x="56" y="242" fill="#BAE6FD" font-size="11.5" font-weight="700">蒸发器 · 冷冻水侧</text>',
+      '      <line x1="38" y1="252" x2="242" y2="252" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="1"/>',
+      '      <text x="40" y="276" fill="#94A3B8" font-size="11">冷冻出水</text>',
+      '      <text data-bind="ch-chw-st" class="scada-num" x="240" y="277" text-anchor="end" fill="#38BDF8" font-size="15.5" font-weight="700">7.2 ℃</text>',
+      '      <text x="40" y="308" fill="#94A3B8" font-size="11">冷冻回水</text>',
+      '      <text data-bind="ch-chw-rt" class="scada-num" x="240" y="309" text-anchor="end" fill="#E2E8F0" font-size="14.5" font-weight="700">12.1 ℃</text>',
+      '      <text x="40" y="340" fill="#94A3B8" font-size="11">蒸发压力</text>',
+      '      <text data-bind="ch-evap-p" class="scada-num" x="240" y="341" text-anchor="end" fill="#F8FAFC" font-size="14" font-weight="700">0.36 MPa</text>',
+      '      <line x1="38" y1="358" x2="242" y2="358" stroke="#334155" stroke-width="1"/>',
+      '      <circle data-bind="ch-chw-sw-dot" cx="46" cy="384" r="5" fill="var(--sc-green)"/>',
+      '      <text data-bind="ch-chw-sw-txt" x="58" y="388" fill="var(--sc-green)" font-size="11.5" font-weight="700">冷冻水流开关: 正常</text>',
+      "    </g>",
+
+      /* ---- HUD 3 (Top-Right): Control Cabinet & VFD (Clickable: group_mode / demand_limit_sp) ---- */
+      '    <g id="ch-vfd-hud" filter="url(#hpShadow)">',
+      '      <rect x="948" y="76" width="224" height="134" rx="9" fill="url(#hpHudGlass)" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1.4"/>',
+      '      <rect x="948" y="76" width="224" height="28" rx="9" fill="rgba(56, 189, 248, 0.10)"/>',
+      '      <text x="962" y="94" fill="#E2E8F0" font-size="11.5" font-weight="700">电控与变频 · VFD</text>',
+      '      <rect data-bind="ch-rem-bg" x="1084" y="80" width="80" height="20" rx="10" fill="var(--sc-cyan-soft)" stroke="var(--sc-cyan)" stroke-width="1.1"/>',
+      '      <text data-bind="ch-rem-txt" x="1124" y="94" text-anchor="middle" fill="var(--sc-cyan)" font-size="10" font-weight="700">远程 REMOTE</text>',
+      '      <line x1="958" y1="104" x2="1162" y2="104" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="1"/>',
+      /* Clickable Row: Group Mode */
+      '      <g class="scada-ctrl-hit" data-role="group_mode" role="button" tabindex="0" pointer-events="all">',
+      '        <rect class="scada-ctrl-box" x="958" y="114" width="204" height="38" rx="6" fill="rgba(15, 23, 42, 0.72)" stroke="#334155" stroke-width="1.1"/>',
+      '        <text x="968" y="137" fill="#94A3B8" font-size="11">群控模式</text>',
+      '        <text data-bind="ch-hud-grp" x="1152" y="137" text-anchor="end" fill="var(--sc-cyan)" font-size="12.5" font-weight="700">群控联锁 ⚙</text>',
+      "      </g>",
+      /* Clickable Row: Demand Limit SP */
+      '      <g class="scada-ctrl-hit" data-role="demand_limit_sp" role="button" tabindex="0" pointer-events="all">',
+      '        <rect class="scada-ctrl-box" x="958" y="160" width="204" height="38" rx="6" fill="rgba(15, 23, 42, 0.72)" stroke="#334155" stroke-width="1.1"/>',
+      '        <text x="968" y="183" fill="#94A3B8" font-size="11">需量限幅</text>',
+      '        <text data-bind="ch-hud-dlim" class="scada-num" x="1152" y="183" text-anchor="end" fill="var(--sc-amber)" font-size="13.5" font-weight="700">85.0 %</text>',
+      "      </g>",
+      "    </g>",
+
+      /* ---- HUD 4 (Bottom-Right): Condenser · Cooling Water Side ---- */
+      '    <g id="ch-cond" filter="url(#hpShadow)">',
+      '      <rect x="948" y="224" width="224" height="192" rx="9" fill="url(#hpHudGlass)" stroke="#F59E0B" stroke-opacity="0.58" stroke-width="1.4"/>',
+      '      <rect x="948" y="224" width="224" height="28" rx="9" fill="rgba(245, 158, 11, 0.11)"/>',
+      '      <circle cx="964" cy="238" r="4.5" fill="#FBBF24"/>',
+      '      <text x="976" y="242" fill="#FEF3C7" font-size="11.5" font-weight="700">冷凝器 · 冷却水侧</text>',
+      '      <line x1="958" y1="252" x2="1162" y2="252" stroke="#F59E0B" stroke-opacity="0.25" stroke-width="1"/>',
+      '      <text x="960" y="276" fill="#94A3B8" font-size="11">冷却出水</text>',
+      '      <text data-bind="ch-cw-rt" class="scada-num" x="1160" y="277" text-anchor="end" fill="#FBBF24" font-size="15.5" font-weight="700">35.2 ℃</text>',
+      '      <text x="960" y="308" fill="#94A3B8" font-size="11">冷却进水</text>',
+      '      <text data-bind="ch-cw-st" class="scada-num" x="1160" y="309" text-anchor="end" fill="#E2E8F0" font-size="14.5" font-weight="700">30.5 ℃</text>',
+      '      <text x="960" y="340" fill="#94A3B8" font-size="11">冷凝压力</text>',
+      '      <text data-bind="ch-cond-p" class="scada-num" x="1160" y="341" text-anchor="end" fill="#F8FAFC" font-size="14" font-weight="700">0.92 MPa</text>',
+      '      <line x1="958" y1="358" x2="1162" y2="358" stroke="#334155" stroke-width="1"/>',
+      '      <circle data-bind="ch-cw-sw-dot" cx="966" cy="384" r="5" fill="var(--sc-green)"/>',
+      '      <text data-bind="ch-cw-sw-txt" x="978" y="388" fill="var(--sc-green)" font-size="11.5" font-weight="700">冷却水流开关: 正常</text>',
+      "    </g>",
       "  </g>",
 
       /* Bottom Row */
       '  <g id="ch-bottom">',
-      '    <rect x="16" y="434" width="268" height="112" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '    <text x="30" y="456" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">主机实时功率 POWER</text>',
-      '    <text data-bind="ch-pwr-big" class="scada-num" x="30" y="490" fill="var(--sc-cyan)" font-size="25" font-weight="700">185.0 kW</text>',
+      '    <rect x="16" y="438" width="268" height="110" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '    <text x="30" y="460" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">主机实时功率 POWER</text>',
+      '    <text data-bind="ch-pwr-big" class="scada-num" x="30" y="494" fill="var(--sc-cyan)" font-size="25" font-weight="700">185.0 kW</text>',
       '    <path data-bind="ch-sp-pwr-area" d="" fill="url(#hpSparkCyan)"/>',
       '    <path data-bind="ch-sp-pwr-line" d="" fill="none" stroke="var(--sc-cyan)" stroke-width="2"/>',
 
-      '    <rect x="296" y="434" width="248" height="112" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '    <text x="310" y="456" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">综合能效比 COP</text>',
-      '    <text data-bind="ch-cop-big" class="scada-num" x="310" y="490" fill="var(--sc-green)" font-size="25" font-weight="700">5.40</text>',
+      '    <rect x="296" y="438" width="248" height="110" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '    <text x="310" y="460" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">综合能效比 COP</text>',
+      '    <text data-bind="ch-cop-big" class="scada-num" x="310" y="494" fill="var(--sc-green)" font-size="25" font-weight="700">5.40</text>',
       '    <path data-bind="ch-sp-cop-area" d="" fill="url(#hpSparkGreen)"/>',
       '    <path data-bind="ch-sp-cop-line" d="" fill="none" stroke="var(--sc-green)" stroke-width="2"/>',
 
-      svgCtrlCard({ x: 556, y: 434, w: 148, h: 112, role: "start_stop_cmd", title: "主机启停 CMD", valBind: "ch-card-run", valText: "运行中", valColor: "var(--sc-green)", fontSize: 18, pillText: "⚙ 启停控制" }),
-      svgCtrlCard({ x: 716, y: 434, w: 148, h: 112, role: "chw_temp_sp", title: "冷冻出水 SP", valBind: "ch-card-tsp", valText: "7.0 ℃", pillText: "⚙ 设置温度" }),
-      svgCtrlCard({ x: 876, y: 434, w: 148, h: 112, role: "demand_limit_sp", title: "需量限载 SP", valBind: "ch-card-dlim", valText: "85.0 %", valColor: "var(--sc-amber)", pillText: "⚙ 设置限载" }),
-      svgCtrlCard({ x: 1036, y: 434, w: 148, h: 112, role: "group_mode", title: "群控模式 MODE", valBind: "ch-card-grp", bgBind: "ch-card-grp-bg", valText: "群控联锁", fontSize: 18, pillText: "⚙ 切换模式" }),
+      svgCtrlCard({ x: 556, y: 438, w: 148, h: 110, role: "start_stop_cmd", title: "主机启停 CMD", valBind: "ch-card-run", valText: "运行中", valColor: "var(--sc-green)", fontSize: 18, pillText: "⚙ 启停控制" }),
+      svgCtrlCard({ x: 716, y: 438, w: 148, h: 110, role: "chw_temp_sp", title: "冷冻出水 SP", valBind: "ch-card-tsp", valText: "7.0 ℃", pillText: "⚙ 设置温度" }),
+      svgCtrlCard({ x: 876, y: 438, w: 148, h: 110, role: "demand_limit_sp", title: "需量限载 SP", valBind: "ch-card-dlim", valText: "85.0 %", valColor: "var(--sc-amber)", pillText: "⚙ 设置限载" }),
+      svgCtrlCard({ x: 1036, y: 438, w: 148, h: 110, role: "group_mode", title: "群控模式 MODE", valBind: "ch-card-grp", bgBind: "ch-card-grp-bg", valText: "群控联锁", fontSize: 18, pillText: "⚙ 切换模式" }),
       "  </g>",
       "</svg>"
     ].join("\n");
@@ -1320,7 +1365,7 @@
 
     var load = Math.max(0, Math.min(110, numVal(pts, "load_pct", 0)));
     setText(svg, "ch-load-pct", fmtVal(pts.load_pct, "--") + "%");
-    setAttr(svg, "ch-load-bar", "width", ((Math.min(load, 100) / 100) * 126).toFixed(1));
+    setAttr(svg, "ch-load-bar", "width", ((Math.min(load, 100) / 100) * 200).toFixed(1));
     setAttr(svg, "ch-load-bar", "fill", load >= 92 ? "var(--sc-amber)" : "var(--sc-cyan)");
 
     setText(svg, "ch-pwr-in", fmtVal(pts.power_kw, "--") + " kW");
@@ -1354,12 +1399,15 @@
     setAttr(svg, "ch-card-run", "fill", cCol);
     setText(svg, "ch-card-tsp", fmtVal(pts.chw_temp_sp, "--") + " ℃");
     setText(svg, "ch-card-dlim", fmtVal(pts.demand_limit_sp, "--") + " %");
+    setText(svg, "ch-hud-dlim", fmtVal(pts.demand_limit_sp, "--") + " %");
     setText(svg, "ch-card-grp", grp ? "群控联锁" : "单机独立");
     setAttr(svg, "ch-card-grp", "fill", grp ? "var(--sc-cyan)" : "var(--sc-amber)");
     setAttr(svg, "ch-card-grp-bg", "stroke", grp ? "var(--sc-cyan)" : "var(--sc-amber)");
+    setText(svg, "ch-hud-grp", grp ? "群控联锁 ⚙" : "单机独立 ⚙");
+    setAttr(svg, "ch-hud-grp", "fill", grp ? "var(--sc-cyan)" : "var(--sc-amber)");
 
-    setSpark(svg, "ch-sp-pwr", sparks.power_kw, 30, 502, 240, 32);
-    setSpark(svg, "ch-sp-cop", sparks.cop, 310, 502, 220, 32);
+    setSpark(svg, "ch-sp-pwr", sparks.power_kw, 30, 506, 240, 32);
+    setSpark(svg, "ch-sp-cop", sparks.cop, 310, 506, 220, 32);
   }
 
   /* ========================================================================
