@@ -1,0 +1,739 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QECS v2.1.0 · 部署验收清单</title>
+<style>
+:root {
+  --bg:#f6f7f7; --paper:#ffffff; --ink:#171b1a; --ink2:#4a5350; --ink3:#7d8784;
+  --line:#e2e6e5; --line2:#cfd5d3; --accent:#0e6b5b; --accent-w:#e8f3f0;
+  --warn:#b42318; --warn-w:#fdeceb; --code:#f2f4f4;
+}
+* { box-sizing:border-box; }
+html,body { margin:0; padding:0; }
+body {
+  background:var(--bg); color:var(--ink);
+  font:14px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+code,pre { font-family:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace; }
+
+/* 顶栏 */
+.bar {
+  position:sticky; top:0; z-index:50; background:rgba(255,255,255,.94);
+  backdrop-filter:saturate(160%) blur(8px); border-bottom:1px solid var(--line);
+}
+.bar-in {
+  max-width:1180px; margin:0 auto; padding:10px 20px;
+  display:flex; align-items:center; gap:16px; flex-wrap:wrap;
+}
+.brand { font-weight:650; letter-spacing:-.2px; font-size:15px; white-space:nowrap; }
+.brand span { color:var(--ink3); font-weight:400; margin-left:8px; font-size:12.5px; }
+.prog { flex:1; min-width:170px; display:flex; align-items:center; gap:10px; }
+.track { flex:1; height:6px; background:var(--line); border-radius:3px; overflow:hidden; }
+.fill { height:100%; width:0; background:var(--accent); transition:width .25s ease; }
+.pnum { font-variant-numeric:tabular-nums; font-size:12.5px; color:var(--ink2); white-space:nowrap; }
+.pnum b { color:var(--accent); font-weight:650; }
+button {
+  font:inherit; font-size:12.5px; padding:6px 13px; border-radius:4px; cursor:pointer;
+  border:1px solid var(--line2); background:var(--paper); color:var(--ink);
+}
+button:hover { border-color:var(--ink3); }
+button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+button.primary:hover { filter:brightness(1.08); }
+
+/* 布局 */
+.wrap { max-width:1180px; margin:0 auto; padding:0 20px 120px; display:flex; gap:28px; }
+nav.toc {
+  width:196px; flex:0 0 196px; position:sticky; top:62px; align-self:flex-start;
+  max-height:calc(100vh - 80px); overflow:auto; padding:20px 0 40px;
+}
+nav.toc a {
+  display:block; padding:5px 10px; border-left:2px solid transparent;
+  color:var(--ink2); text-decoration:none; font-size:12.5px; border-radius:0 3px 3px 0;
+}
+nav.toc a:hover { background:#eef1f0; color:var(--ink); }
+nav.toc a.on { border-left-color:var(--accent); background:var(--accent-w); color:var(--accent); font-weight:600; }
+main { flex:1; min-width:0; padding:24px 0 60px; }
+
+section {
+  background:var(--paper); border:1px solid var(--line); border-radius:5px;
+  padding:22px 26px 8px; margin-bottom:18px;
+}
+section.done { border-color:#bcdfd6; }
+h2 {
+  font-size:16.5px; font-weight:650; letter-spacing:-.2px; margin:0 0 14px;
+  padding-bottom:10px; border-bottom:1px solid var(--line);
+  display:flex; align-items:baseline; gap:10px; scroll-margin-top:70px;
+}
+h3 { font-size:14px; font-weight:650; color:var(--ink); margin:22px 0 8px; }
+.sec-c {
+  font-size:11.5px; font-weight:500; color:var(--ink3); margin-left:auto;
+  font-variant-numeric:tabular-nums; white-space:nowrap;
+}
+.sec-c.full { color:var(--accent); }
+
+p { margin:9px 0; color:var(--ink2); }
+blockquote {
+  margin:12px 0; padding:10px 14px; background:#f8faf9;
+  border-left:3px solid var(--line2); border-radius:0 3px 3px 0;
+  color:var(--ink2); font-size:13px;
+}
+blockquote code { background:#eef1f0; }
+pre {
+  background:var(--code); border:1px solid var(--line); border-radius:4px;
+  padding:12px 14px; overflow:auto; margin:12px 0; font-size:12.5px; line-height:1.55;
+}
+pre code { background:none; padding:0; border:0; font-size:inherit; }
+code { background:#eef1f0; padding:1px 5px; border-radius:3px; font-size:12.5px; }
+
+.li { margin:5px 0; color:var(--ink2); font-size:13px; }
+.num { color:var(--ink3); font-variant-numeric:tabular-nums; }
+
+/* 勾选项 */
+label.ck {
+  display:flex; gap:9px; align-items:flex-start; margin:7px 0;
+  cursor:pointer; font-size:13px; color:var(--ink2); line-height:1.6;
+}
+label.ck input { margin:3px 0 0; width:15px; height:15px; flex:0 0 15px; accent-color:var(--accent); cursor:pointer; }
+label.ck.on span { color:var(--ink3); text-decoration:line-through; text-decoration-color:#c8d2cf; }
+
+/* 表格 */
+.tw { overflow-x:auto; margin:12px 0; border:1px solid var(--line); border-radius:4px; }
+table { border-collapse:collapse; width:100%; font-size:12.5px; }
+th {
+  background:#f0f3f2; text-align:left; font-weight:600; color:var(--ink);
+  padding:8px 10px; border-bottom:1px solid var(--line); white-space:nowrap;
+}
+td { padding:7px 10px; border-bottom:1px solid #eef1f0; color:var(--ink2); vertical-align:top; }
+tr:last-child td { border-bottom:0; }
+tbody tr:hover { background:#fafbfb; }
+td.td-ck { width:40px; text-align:center; }
+td.td-ck input { width:15px; height:15px; accent-color:var(--accent); cursor:pointer; }
+td.td-rm { min-width:120px; }
+td.td-rm input {
+  width:100%; border:1px solid transparent; background:#f7f9f8; border-radius:3px;
+  padding:4px 6px; font:inherit; font-size:12px; color:var(--ink);
+}
+td.td-rm input:focus { outline:none; border-color:var(--accent); background:#fff; }
+tr.row-done td { background:#f6fbf9; }
+
+/* 导出面板 */
+.sheet {
+  position:fixed; inset:0; background:rgba(23,27,26,.42); display:none;
+  align-items:center; justify-content:center; padding:24px; z-index:100;
+}
+.sheet.on { display:flex; }
+.sheet-box {
+  background:var(--paper); border-radius:6px; width:min(860px,100%); max-height:84vh;
+  display:flex; flex-direction:column; overflow:hidden;
+}
+.sheet-hd { padding:14px 18px; border-bottom:1px solid var(--line); display:flex; align-items:center; gap:12px; }
+.sheet-hd b { font-size:14px; }
+.sheet-bd { padding:0; overflow:auto; flex:1; }
+.sheet-bd textarea {
+  width:100%; height:100%; min-height:340px; border:0; padding:16px 18px; resize:none;
+  font:12.5px/1.7 "SFMono-Regular",Consolas,monospace; color:var(--ink); background:var(--paper);
+}
+.sheet-bd textarea:focus { outline:none; }
+.sheet-ft { padding:12px 18px; border-top:1px solid var(--line); display:flex; gap:10px; justify-content:flex-end; }
+
+@media (max-width:900px) {
+  nav.toc { display:none; }
+  .wrap { padding:0 12px 100px; }
+  section { padding:18px 16px 6px; }
+  .bar-in { padding:9px 12px; gap:10px; }
+  .brand span { display:none; }
+}
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <div class="bar-in">
+    <div class="brand">QECS v2.1.0 验收清单<span>Windows 真机 · 共 137 项</span></div>
+    <div class="prog">
+      <div class="track"><div class="fill" id="fill"></div></div>
+      <div class="pnum"><b id="done">0</b> / 137</div>
+    </div>
+    <button id="btnExport" class="primary">导出结果</button>
+    <button id="btnReset">重置</button>
+  </div>
+</div>
+
+<div class="wrap">
+  <nav class="toc" id="toc"><a href="#s0">0. 结果回填表（边测边填，最后把这部分发我）</a><a href="#s1">1. 准备</a><a href="#s2">2. 迁移升级（M）——第一个做</a><a href="#s3">3. 冒烟测试（S）——5 分钟</a><a href="#s4">4. 界面逐页验收（U）</a><a href="#s5">5. 控制工作台（W）——原来那块控制功能在这</a><a href="#s6">6. SCADA 工艺组态（C）——v2.1.0 全新界面</a><a href="#s7">7. 五级权限与报警 ACK（P）——v2.1.0 新增</a><a href="#s8">8. 服务链升级与自提权（D / E / D2 / I）——从 rc4 起一直没验</a><a href="#s9">9. 会骗人的症状（先看这张，能省一小时）</a><a href="#s10">10. 全绿之后</a><a href="#s11">11. 附：已经在 macOS 上实测过的项（你不必重复）</a></nav>
+  <main id="main">
+<section id="s0" data-sec="0">
+<h2><span class="sec-t">0. 结果回填表（边测边填，最后把这部分发我）</span><span class="sec-c" data-count="10"></span></h2>
+<div class="tw"><table><thead><tr><th>#</th><th>项目</th><th>风险</th><th>结果</th><th>备注</th></tr></thead><tbody><tr><td><strong>M</strong></td><td><strong>升级迁移（v14 → v15，带着真数据）</strong></td><td><strong>最高</strong></td><td class="td-ck"><input type="checkbox" data-id="iaf7947029"></td><td class="td-rm"><input type="text" placeholder="备注" data-rm="i3989727c7"></td></tr><tr><td><strong>S</strong></td><td>冒烟（启动 + 登录 + 品牌）</td><td>中</td><td class="td-ck"><input type="checkbox" data-id="ia1fbd96b8"></td><td class="td-rm"><input type="text" placeholder="备注" data-rm="icd5f6671d"></td></tr><tr><td><strong>U</strong></td><td>界面 8 页签</td><td>低</td><td class="td-ck"><input type="checkbox" data-id="if7b085151"></td><td class="td-rm"><input type="text" placeholder="备注" data-rm="i12d99d520"></td></tr><tr><td><strong>W</strong></td><td>控制工作台（含 5 道安全闸）</td><td><strong>最高</strong></td><td class="td-ck"><input type="checkbox" data-id="i0ff99ceec"></td><td class="td-rm"><input type="text" placeholder="备注" data-rm="id16d4ec34"></td></tr><tr><td><strong>C</strong></td><td><strong>SCADA 工艺组态（v2.1.0 新增）</strong></td><td><strong>高</strong></td><td class="td-ck"><input type="checkbox" data-id="i48f18f62b"></td><td class="td-rm"><input type="text" placeholder="备注" data-rm="ied2e6698b"></td></tr><tr><td><strong>P</strong></td><td><strong>五级权限 + 报警 ACK（v2.1.0 新增）</strong></td><td><strong>高</strong></td><td class="td-ck"><input type="checkbox" data-id="i4761bb521"></td><td class="td-rm"><input type="text" placeholder="备注" data-rm="ia5ad7561c"></td></tr><tr><td><strong>D</strong></td><td>升级（服务链，rc7 → v2.1.0）</td><td><strong>最高</strong></td><td class="td-ck"><input type="checkbox" data-id="i9a419a6ec"></td><td class="td-rm"><input type="text" placeholder="备注" data-rm="i6c7efc05d"></td></tr><tr><td><strong>E</strong></td><td>同日二次升级（备份不覆盖）</td><td>中</td><td class="td-ck"><input type="checkbox" data-id="ibb5f79272"></td><td class="td-rm"><input type="text" placeholder="备注" data-rm="i6bd50fd8a"></td></tr><tr><td><strong>D2</strong></td><td>版本号真的变了</td><td><strong>高</strong></td><td class="td-ck"><input type="checkbox" data-id="i0841d7458"></td><td class="td-rm"><input type="text" placeholder="备注" data-rm="ia3b63d1d2"></td></tr><tr><td><strong>I</strong></td><td>自提权（双击 / 普通 cmd）</td><td><strong>高</strong></td><td class="td-ck"><input type="checkbox" data-id="if0e96392c"></td><td class="td-rm"><input type="text" placeholder="备注" data-rm="i6846ab010"></td></tr></tbody></table></div>
+<blockquote>⚠️ <strong>M 必须第一个做</strong>，因为 v2.1.0 改了库结构。如果升级把数据搞坏了，<br>后面所有界面测试都建立在坏数据上，白测。</blockquote>
+</section>
+<section id="s1" data-sec="1">
+<h2><span class="sec-t">1. 准备</span><span class="sec-c" data-count="2"></span></h2>
+<h3>1.1 两个包<span class="sec-c" data-count="0"></span></h3>
+<div class="tw"><table><thead><tr><th>用途</th><th>文件</th></tr></thead><tbody><tr><td>新版（被测）</td><td><code>qecs-v2.1.0-win11-x64.zip</code></td></tr><tr><td>旧版（<strong>升级测试必须用旧版带数据升级</strong>，不能全新装）</td><td><code>qecs-v2.1.0-win11-x64.zip</code>（或 rc8）</td></tr></tbody></table></div>
+<h3>1.2 校验（<strong>不能省</strong>，zip 半截下载是&quot;起不来&quot;的头号原因）<span class="sec-c" data-count="2"></span></h3>
+<pre><code>Get-FileHash .\qecs-v2.1.0-win11-x64.zip -Algorithm SHA256
+(Get-Item .\qecs-v2.1.0-win11-x64.zip).Length</code></pre>
+<p><strong>判据</strong></p>
+<label class="ck"><input type="checkbox" data-id="i2f6ff26f0"><span>SHA256 = <code>12D191B9B27D2631E0F1226A9562F25FD81C012B68E43584447E49F801B488A9</code></span></label>
+<label class="ck"><input type="checkbox" data-id="i08952a39d"><span>字节数 = <code>45346118</code></span></label>
+<blockquote>和 <code>.sha256</code> 文件<strong>逐字符比对</strong>，不要凭印象。<br>（这组值是我从 Release 实测下来的，已核对一致。）</blockquote>
+<h3>1.3 解压到两个独立目录<span class="sec-c" data-count="0"></span></h3>
+<pre><code>mkdir D:\test\v210, D:\test\old -Force
+Expand-Archive .\qecs-v2.1.0-win11-x64.zip -DestinationPath D:\test\v210 -Force
+Expand-Archive .\qecs-v2.0.0-rc7-win11-x64.zip -DestinationPath D:\test\old -Force</code></pre>
+<h3>1.4 把服务化脚本复制到 exe 同级（<strong>不做这步，装机直接报 E01</strong>）<span class="sec-c" data-count="0"></span></h3>
+<pre><code>foreach ($d in @(&quot;D:\test\v210&quot;, &quot;D:\test\old&quot;)) {
+    Copy-Item &quot;$d\scripts\windows\*&quot; $d -Force
+}
+# 三个关键文件都应返回 True
+Test-Path D:\test\v210\energy_ems.exe
+Test-Path D:\test\v210\WinSW.exe
+Test-Path D:\test\v210\energy-ems-service.xml</code></pre>
+<blockquote>是<strong>全部 7 个文件</strong>，不是 README_DEPLOY 里写的 4 个——文档漏了 <code>upgrade-service.bat</code>，<br>而它同样要求跟 exe 同目录，否则升级报 <code>E02</code>。</blockquote>
+</section>
+<section id="s2" data-sec="2">
+<h2><span class="sec-t">2. 迁移升级（M）——<strong>第一个做</strong></span><span class="sec-c" data-count="13"></span></h2>
+<blockquote>为什么排第一：v2.1.0 动了 Schema（v14 → v15，改 4 张表 + 加 2 张），<br>升级失败会伤到现场既有数据。如果先把界面测一遍、最后才发现迁移坏了，<br>所有测试都白做，而且真实现场的数据已经回不去了。</blockquote>
+<h3>M-1 造一份&quot;有数据&quot;的旧库<span class="sec-c" data-count="2"></span></h3>
+<p>用 rc7 包<strong>正常跑一段时间</strong>，让模拟器写进一些数据（也可以就用现有的旧库）：</p>
+<pre><code># 先装 rc7 并跑起来（见 S 段），等一两轮采集
+# 确认有数据：
+sqlite3 D:\test\old\energy.db &quot;SELECT COUNT(*) FROM reading;&quot;
+sqlite3 D:\test\old\energy.db &quot;SELECT COUNT(*) FROM meter;&quot;
+sqlite3 D:\test\old\energy.db &quot;SELECT MAX(version) FROM schema_version;&quot;</code></pre>
+<label class="ck"><input type="checkbox" data-id="i4d1bcc2e7"><span>记下这三个数字：<code>reading=______  meter=______  schema_version=______</code>（应为 14）</span></label>
+<label class="ck"><input type="checkbox" data-id="i0158b31be"><span><strong>先备份</strong>：把 <code>energy.db</code> 和 <code>config.json</code> 复制到别处（真出事能回退）</span></label>
+<h3>M-2 走服务链升级（不是覆盖文件！）<span class="sec-c" data-count="0"></span></h3>
+<p>按第 8 节的 D 段做。<strong>不要</strong>手工删库或手工替换 exe。</p>
+<h3>M-3 升级后逐项核对<span class="sec-c" data-count="9"></span></h3>
+<blockquote><strong>这一节有预演基线</strong>：我在 macOS 上用 rc7 真建了一个 v14 库、灌了数据、<br>再用 v2.1.0 迁移，结果附在 §11。你机器上的<strong>具体数字会不同</strong>（数据量不一样），<br>但增减规律必须一致。</blockquote>
+<label class="ck"><input type="checkbox" data-id="i0bd0576a5"><span><code>schema_version</code> 变成 <strong>15</strong></span></label>
+<label class="ck"><input type="checkbox" data-id="if68e6ae38"><span><code>reading</code> / <code>meter</code> / <code>device</code> / <code>point</code> / <code>qms_batch</code> 行数 <strong>不少于</strong> M-1 记的值</span></label>
+<label class="ck"><input type="checkbox" data-id="i1e37820c4"><span><code>user_account</code>、<code>scada_view</code> 两张表存在</span></label>
+<label class="ck"><input type="checkbox" data-id="if2b635995"><span>业务表总数 = <strong>21</strong></span></label>
+<label class="ck"><input type="checkbox" data-id="i9403e5675"><span><strong><code>device</code> / <code>point</code> 条数可能变多</strong>，这是正常的——启动时模拟器会补</span></label>
+<p>v2.1.0 新增的 SCADA 演示设备 <code>A-AHU-203</code>（预演里 device 8→9、point 227→251）。</p>
+<p><strong>关键是老设备一条不能少</strong>，按 id 对一遍</p>
+<label class="ck"><input type="checkbox" data-id="ib2e35da73"><span><strong>新增字段不能有 NULL</strong>（全 NULL 会让界面直接炸）。重点查这几列：</span></label>
+<p><code>device.equipment_type</code>（默认 <code>generic</code>）、<code>device.pos_x/pos_y</code>（默认 0）、</p>
+<p><code>device.options_json</code>（默认 <code>{}</code>）、<code>point.min_write_level</code>（默认 2）、</p>
+<p><code>point.is_critical_control</code>（默认 0）、<code>point.display_decimals</code>（默认 1）</p>
+<label class="ck"><input type="checkbox" data-id="i4402f09fc"><span><strong><code>alert_state.ack_status</code> 在已有告警上必须是 <code>UNACK</code>，不能是 NULL</strong></span></label>
+<p>（定义是 <code>NOT NULL DEFAULT &#x27;UNACK&#x27;</code>）。这条是安全关键：NULL 会让前端判断出错，</p>
+<p>已确认的旧告警可能显示成&quot;正常&quot;</p>
+<label class="ck"><input type="checkbox" data-id="iff6f65ebf"><span>登录后<strong>能看到升级前的历史数据</strong>（看板有数、报表能查出旧日期）</span></label>
+<label class="ck"><input type="checkbox" data-id="ibc29fb1f5"><span>用 <code>admin</code> 仍能登录（L4 向后兼容）</span></label>
+<h3>M-3.5 一键核对脚本（Windows，复制即跑）<span class="sec-c" data-count="0"></span></h3>
+<p>需要 <code>sqlite3.exe</code>（<a href='https://www.sqlite.org/download.html'>官网</a> 下 <code>sqlite-tools-win-x64</code>，</p>
+<p>解压出 <code>sqlite3.exe</code> 放到 PATH 或当前目录）。<strong>没有 sqlite3 也可以用</strong></p>
+<p>登录后访问 <code>http://127.0.0.1:8000/api/health</code>，里面有 <code>schema_version</code>。</p>
+<pre><code>$db = &quot;D:\test\old\energy.db&quot;
+
+# 1) 版本与表
+sqlite3 $db &quot;SELECT &#x27;schema_version = &#x27; || MAX(version) FROM schema_version;&quot;
+sqlite3 $db &quot;SELECT &#x27;business_tables = &#x27; || COUNT(*) FROM sqlite_master WHERE type=&#x27;table&#x27; AND name NOT LIKE &#x27;sqlite_%&#x27; AND name&lt;&gt;&#x27;schema_version&#x27;;&quot;
+sqlite3 $db &quot;SELECT name FROM sqlite_master WHERE type=&#x27;table&#x27; AND name IN (&#x27;user_account&#x27;,&#x27;scada_view&#x27;);&quot;
+
+# 2) 数据量（跟 M-1 记的值比，只能不减）
+sqlite3 $db &quot;SELECT &#x27;reading=&#x27;||COUNT(*) FROM reading;&quot;
+sqlite3 $db &quot;SELECT &#x27;meter=&#x27;||COUNT(*) FROM meter;&quot;
+sqlite3 $db &quot;SELECT &#x27;device=&#x27;||COUNT(*) FROM device;&quot;
+sqlite3 $db &quot;SELECT &#x27;point=&#x27;||COUNT(*) FROM point;&quot;
+sqlite3 $db &quot;SELECT &#x27;qms_batch=&#x27;||COUNT(*) FROM qms_batch;&quot;
+
+# 3) 新增字段有没有 NULL（每条都应是 0）
+sqlite3 $db &quot;SELECT &#x27;device.equipment_type NULL=&#x27;||COUNT(*) FROM device WHERE equipment_type IS NULL;&quot;
+sqlite3 $db &quot;SELECT &#x27;device.pos_x NULL=&#x27;||COUNT(*) FROM device WHERE pos_x IS NULL;&quot;
+sqlite3 $db &quot;SELECT &#x27;device.options_json NULL=&#x27;||COUNT(*) FROM device WHERE options_json IS NULL;&quot;
+sqlite3 $db &quot;SELECT &#x27;point.min_write_level NULL=&#x27;||COUNT(*) FROM point WHERE min_write_level IS NULL;&quot;
+sqlite3 $db &quot;SELECT &#x27;point.display_decimals NULL=&#x27;||COUNT(*) FROM point WHERE display_decimals IS NULL;&quot;
+
+# 4) 安全关键：已有告警的 ack_status
+sqlite3 $db &quot;SELECT &#x27;alert ack_status NULL=&#x27;||COUNT(*) FROM alert_state WHERE ack_status IS NULL;&quot;
+sqlite3 $db &quot;SELECT id, state, ack_status FROM alert_state LIMIT 10;&quot;
+
+# 5) 老设备一条都没少（跟 M-1 记的 id 清单对）
+sqlite3 $db &quot;SELECT id, name FROM device ORDER BY id;&quot;</code></pre>
+<p><strong>判定：</strong></p>
+<div class="li">· <code>schema_version = 15</code>、<code>business_tables = 21</code></div>
+<div class="li">· 第 3、4 组<strong>全部是 0</strong></div>
+<div class="li">· 第 5 组的 id 1..N 与你升级前记的<strong>完全一致</strong>（只是末尾多了新设备）</div>
+<h3>M-4 幂等（再启动一次不炸）<span class="sec-c" data-count="2"></span></h3>
+<label class="ck"><input type="checkbox" data-id="i1ddf34b26"><span>重启服务 → 正常起来，<code>schema_version</code> 仍是 15</span></label>
+<label class="ck"><input type="checkbox" data-id="ia81aef404"><span>日志里没有迁移报错</span></label>
+<blockquote>迁移代码是幂等的（有 <code>test_qecs_v12_to_v15_migration_matches_schema_on_top_of_ems020</code> 守着），<br>但<strong>真机上重复启动</strong>从没验过——第一次启动崩在半路的库，第二次能不能救回来，只有真机能回答。</blockquote>
+</section>
+<section id="s3" data-sec="3">
+<h2><span class="sec-t">3. 冒烟测试（S）——5 分钟</span><span class="sec-c" data-count="16"></span></h2>
+<h3>S-1 双击启动<span class="sec-c" data-count="2"></span></h3>
+<p>双击 <code>D:\test\v210\energy_ems.exe</code>。</p>
+<label class="ck"><input type="checkbox" data-id="i6de6041b7"><span>弹出黑色控制台窗口，<strong>不闪退</strong></span></label>
+<label class="ck"><input type="checkbox" data-id="i64e896768"><span>窗口里出现类似 <code>Uvicorn running on http://127.0.0.1:8000</code></span></label>
+<blockquote>如果闪退，日志里会出现 <code>Could not import module &quot;main&quot;</code>——那是 v0.1.7 的老 bug，v2.1.0 不该有。</blockquote>
+<h3>S-2 健康检查<span class="sec-c" data-count="4"></span></h3>
+<p>浏览器打开 <code>http://127.0.0.1:8000/healthz</code></p>
+<label class="ck"><input type="checkbox" data-id="i8d598e399"><span>HTTP 200</span></label>
+<label class="ck"><input type="checkbox" data-id="i6a77e5ff9"><span><code>status</code> 为 <strong><code>ok</code></strong></span></label>
+<label class="ck"><input type="checkbox" data-id="i23d6ba981"><span><code>db.ok</code> 为 <code>true</code></span></label>
+<label class="ck"><input type="checkbox" data-id="i2d8ac16bd"><span><code>version</code> 为 <strong><code>2.1.0</code></strong></span></label>
+<p>&gt; 注意：rc4~rc8 的 <code>healthz</code> 都硬编码返回 <code>2.0.0</code>，只有 v2.1.0 才返回真实版本号。</p>
+<p>&gt; 这里返回 <code>2.0.0</code> 说明你装的不是 v2.1.0。</p>
+<pre><code>{&quot;status&quot;:&quot;ok&quot;,&quot;version&quot;:&quot;2.1.0&quot;,&quot;uptime_sec&quot;:42,&quot;db&quot;:{&quot;ok&quot;:true,&quot;last_reading_ts&quot;:null}}</code></pre>
+<blockquote>⚠️ <strong>如果 <code>status</code> 是 <code>degraded</code>，不一定坏了</strong>。看 <code>db.stale</code>：<br>- <code>db.stale = true</code> → 说明离上次读到数据超过 <strong>15 分钟</strong>。全新安装第一次启动、<br>或升级后带着旧库启动时会这样，<strong>等一轮采集（模拟器 5 分钟一次）再刷新</strong>即可。<br>- <code>collector.running &lt; collector.devices</code> → 采集任务掉了，这才是真的异常。</blockquote>
+<h3>S-3 登录 + 强制改密<span class="sec-c" data-count="6"></span></h3>
+<p>打开 <code>http://127.0.0.1:8000/</code>，密码填 <code>ems2026</code>。</p>
+<label class="ck"><input type="checkbox" data-id="ie671d16ce"><span>登录后<strong>不会</strong>进看板，而是出现「修改密码」卡片（默认密码下业务接口一律 403，这是刻意的）</span></label>
+<label class="ck"><input type="checkbox" data-id="iae1f9a0a0"><span>填原密码 <code>ems2026</code> + 新密码（<strong>至少 8 位</strong>，且不能还是 <code>ems2026</code>）+ 确认新密码</span></label>
+<p>&gt; 试一下填 7 位 → 应报「新密码至少 8 位」；填 <code>ems2026</code> → 应报「新密码不能与默认密码相同」</p>
+<label class="ck"><input type="checkbox" data-id="i41ac5349b"><span>提交后提示「<strong>密码已修改，请重新登录</strong>」，并被<strong>自动踢回登录页</strong></span></label>
+<p>&gt; 这是设计行为，不是登录失败。改密会清掉当前会话。</p>
+<label class="ck"><input type="checkbox" data-id="i5edc657b7"><span>用<strong>新密码</strong>重新登录 → 进入看板</span></label>
+<label class="ck"><input type="checkbox" data-id="i41b39c3f8"><span>刷新页面<strong>不用</strong>重新登录（会话 cookie 生效）</span></label>
+<label class="ck"><input type="checkbox" data-id="i90db8620c"><span>再开一个浏览器（或无痕窗口）用<strong>旧密码</strong> <code>ems2026</code> → 登录失败（旧口令确实失效了）</span></label>
+<h3>S-4 品牌核对（<strong>rc7 的核心，这次就是这里出的问题</strong>）<span class="sec-c" data-count="5"></span></h3>
+<div class="tw"><table><thead><tr><th>位置</th><th>应显示</th><th>结果</th></tr></thead><tbody><tr><td>浏览器标签页</td><td><code>QECS · 质量与能源管控系统</code></td><td class="td-ck"><input type="checkbox" data-id="i1844b5dc3"></td></tr><tr><td>侧栏顶部标题</td><td><code>QECS</code> / 质量与能源管控系统</td><td class="td-ck"><input type="checkbox" data-id="i825dab13b"></td></tr><tr><td><strong>顶栏右侧副标题</strong></td><td><code>QUALITY &amp; ENERGY CONTROL SYSTEM</code></td><td class="td-ck"><input type="checkbox" data-id="i16bc84ffc"></td></tr><tr><td>侧栏最底部</td><td><code>v2.1.0 · MIT</code></td><td class="td-ck"><input type="checkbox" data-id="i3fec0873b"></td></tr></tbody></table></div>
+<blockquote>⚠️ <strong>两个容易误判的点</strong>：<br>1. 副标题显示成<strong>大写</strong>是正常的（CSS <code>text-transform: uppercase</code>）。源码里写的是<br><code>Quality &amp; Energy Control System</code>，显示大写只说明样式生效了。<br>2. <strong>大屏模式（F11 全屏）和窄窗口下副标题会被隐藏</strong>——那两个断点有意 <code>display: none</code>。<br>想验副标题请在<strong>正常窗口</strong>下看。<br>这一段只要看到任何地方写着 <code>Energy Management System</code> / <code>ENERGY MANAGEMENT SYSTEM</code><br>/ <code>Energy EMS</code>，就是装错了包或包有问题，<strong>立刻停下来告诉我</strong>。</blockquote>
+<label class="ck"><input type="checkbox" data-id="ieff6ba616"><span>全页面 Ctrl+F 搜 <code>Energy Management</code> → <strong>0 个结果</strong></span></label>
+<h3>S-5 语言与主题<span class="sec-c" data-count="3"></span></h3>
+<label class="ck"><input type="checkbox" data-id="i08fdde34e"><span>点右上角 <code>EN</code> 能切英文，再点回中文</span></label>
+<label class="ck"><input type="checkbox" data-id="i85943451f"><span>点月亮/太阳图标能切深色/浅色</span></label>
+<label class="ck"><input type="checkbox" data-id="ie4828b51f"><span>切到深色后<strong>刷新页面</strong>，主题保持（localStorage）</span></label>
+</section>
+<section id="s4" data-sec="4">
+<h2><span class="sec-t">4. 界面逐页验收（U）</span><span class="sec-c" data-count="12"></span></h2>
+<p>侧栏 8 个页签，逐个点开。因为是 simulate 模式，开箱就有 100 块电表 + 5 组冷却塔的数据。</p>
+<div class="tw"><table><thead><tr><th>#</th><th>页签</th><th>操作</th><th>判据</th><th>结果</th></tr></thead><tbody><tr><td>U-1</td><td>看板</td><td>直接看</td><td>KPI 卡有数字；小时电量折线有曲线；「最新读数」有记录；<strong>没有</strong>满屏 <code>NaN</code> / <code>undefined</code></td><td class="td-ck"><input type="checkbox" data-id="i64049dd2f"></td></tr><tr><td>U-2</td><td>配置</td><td>看设备列表</td><td>能看到 <code>模拟-注塑机01号(S7-1200)</code>、<code>模拟-空压机02号(S7-1500)</code>、100 个电表设备；点「点位试读」能返回数值</td><td class="td-ck"><input type="checkbox" data-id="ifb2a6c477"></td></tr><tr><td>U-3</td><td>报表</td><td>选今天，导出</td><td>表格有数据；导出 CSV 能下载、Excel 打开中文不乱码</td><td class="td-ck"><input type="checkbox" data-id="i4e0772ef0"></td></tr><tr><td>U-4</td><td>手动录入</td><td>选一个「机械排水量」点位，填 <code>12.5</code> 提交</td><td>提交成功，「最近录入」出现这条记录</td><td class="td-ck"><input type="checkbox" data-id="i75dbb8ee7"></td></tr><tr><td>U-5</td><td>事件日志</td><td>直接看</td><td>有记录；表头时间/级别/内容可读；<strong>长文本不撑破表格</strong></td><td class="td-ck"><input type="checkbox" data-id="id82c86141"></td></tr><tr><td>U-6</td><td>控制工作台</td><td>见第 5 节</td><td>——</td><td class="td-ck"><input type="checkbox" data-id="ia4d774f06"></td></tr><tr><td>U-7</td><td><strong>工艺组态</strong></td><td>见第 6 节</td><td>——</td><td class="td-ck"><input type="checkbox" data-id="ie654a344e"></td></tr><tr><td>U-8</td><td>登录/登出</td><td>点右上「退出登录」再登进来</td><td>能正常登出；重新登录后回到看板</td><td class="td-ck"><input type="checkbox" data-id="i772ca7223"></td></tr></tbody></table></div>
+<p><strong>通用判据</strong>（每个页签都看一眼）</p>
+<label class="ck"><input type="checkbox" data-id="ic2802cd81"><span>中文没乱码（<code>æ</code> <code>???</code> 这类）</span></label>
+<label class="ck"><input type="checkbox" data-id="i0912cc9db"><span>表格长设备名不把表格撑出容器</span></label>
+<label class="ck"><input type="checkbox" data-id="ice499a67b"><span>按钮 hover / 点击有反馈，没有&quot;点了没反应&quot;的按钮</span></label>
+<label class="ck"><input type="checkbox" data-id="i6be54ab8f"><span>浏览器控制台（F12）<strong>没有红色报错</strong></span></label>
+<p>&gt; 特别注意 <code>404</code> 的 <code>app.js</code> / <code>app.css</code>——那是打包漏文件的典型症状，</p>
+<p>&gt; 表现是<strong>页面能打开但全白</strong>。</p>
+</section>
+<section id="s5" data-sec="5">
+<h2><span class="sec-t">5. 控制工作台（W）——原来那块控制功能在这</span><span class="sec-c" data-count="13"></span></h2>
+<h3>W-1 找到入口（<strong>这条直接对应&quot;控制板块没了&quot;的反馈</strong>）<span class="sec-c" data-count="3"></span></h3>
+<label class="ck"><input type="checkbox" data-id="i4822d7878"><span>侧栏第 7 项是「<strong>控制工作台</strong>」</span></label>
+<label class="ck"><input type="checkbox" data-id="ia455582d0"><span>直接访问 <code>http://127.0.0.1:8000/#workbench</code> 也能到</span></label>
+<label class="ck"><input type="checkbox" data-id="i0052db180"><span>页面里有三个子页签：<strong>设备远程控制</strong> / <strong>批次质量与单品能耗</strong> / <strong>全厂告警状态</strong></span></label>
+<blockquote>访问 <code>http://127.0.0.1:8000/qecs.html</code> 会看到一个说明页（不是功能页），<br>上面有「直达 PLC 控制工作台」按钮——这是 rc4 起的设计，<strong>不是 bug</strong>。</blockquote>
+<h3>W-2 先查出 ID（表单要填设备 ID / 点位 ID）<span class="sec-c" data-count="0"></span></h3>
+<p>登录状态下，浏览器直接打开：</p>
+<pre><code>http://127.0.0.1:8000/api/config/device
+http://127.0.0.1:8000/api/config/point</code></pre>
+<p>在返回的 JSON 里找名字，记下 <code>id</code>：</p>
+<div class="tw"><table><thead><tr><th>设备 / 点位</th><th>特征</th><th>我实测的 ID（全新 simulate 库，你的可能不同）</th></tr></thead><tbody><tr><td><code>模拟-注塑机01号(S7-1200)</code></td><td>设备，<code>is_controllable = 1</code></td><td>设备 <strong>7</strong></td></tr><tr><td><code>注塑机01-设定温度</code></td><td><strong>可写</strong> f32，150 ~ 230 ℃，<code>min_write_level=2</code></td><td>点位 <strong>223</strong></td></tr><tr><td><code>注塑机01-启停控制</code></td><td><strong>可写</strong> bool，只能 0/1</td><td>点位 <strong>224</strong></td></tr><tr><td><code>注塑机01-模温</code></td><td><strong>只读</strong>（拿来测拒绝）</td><td>点位 <strong>221</strong> 附近</td></tr><tr><td><code>模拟-空压机02号(S7-1500)</code></td><td>设备，<code>is_controllable = 1</code></td><td>设备 <strong>8</strong></td></tr><tr><td><code>空压机02-远程启停</code></td><td><strong>可写</strong> bool</td><td>点位 <strong>227</strong></td></tr><tr><td><code>A-AHU-203-送风机频率设定</code></td><td><strong>可写</strong> f32，0 ~ 50 Hz（v2.1.0 新增）</td><td>点位 <strong>245</strong></td></tr></tbody></table></div>
+<blockquote>上面的数字是用<strong>全新库</strong>跑出来的，只作参照。<strong>以你机器上查到的为准</strong>，<br>记到下面：</blockquote>
+<p>记下来：</p>
+<pre><code>注塑机设备 ID = ______      设定温度点位 ID = ______
+启停控制点位 ID = ______    只读模温点位 ID = ______
+空压机设备 ID = ______      远程启停点位 ID = ______</code></pre>
+<h3>W-3 五道安全闸——<strong>反向测试（每条都必须被拒绝）</strong><span class="sec-c" data-count="8"></span></h3>
+<p>这是整个清单最重要的一节。写 PLC 是<strong>不可撤销</strong>的动作，闸门失效比功能缺失严重得多。</p>
+<div class="tw"><table><thead><tr><th>#</th><th>用例</th><th>填什么</th><th>期望结果</th><th>结果</th></tr></thead><tbody><tr><td>W-3a</td><td>写<strong>只读</strong>点位</td><td>设备 ID = 注塑机，点位 ID = <strong>模温</strong>，值 <code>180</code></td><td>403，提示「目标点位为只读点位，禁止写入 (is_writable=0)」</td><td class="td-ck"><input type="checkbox" data-id="id75cc019c"></td></tr><tr><td>W-3b</td><td><strong>超上限</strong></td><td>设定温度，值 <code>300</code>（上限 230）</td><td>400，提示「写入值 300.0 高于安全上限 230.0」</td><td class="td-ck"><input type="checkbox" data-id="i188539927"></td></tr><tr><td>W-3c</td><td><strong>低于下限</strong></td><td>设定温度，值 <code>100</code>（下限 150）</td><td>400，提示「写入值 100.0 低于安全下限 150.0」</td><td class="td-ck"><input type="checkbox" data-id="ide2afe407"></td></tr><tr><td>W-3d</td><td><strong>BOOL 填非 0/1</strong></td><td>启停控制，值 <code>5</code></td><td>400，提示「BOOL 点位写入值仅支持 0 或 1」</td><td class="td-ck"><input type="checkbox" data-id="i02b9aa7b8"></td></tr><tr><td>W-3e</td><td><strong>设备不存在</strong></td><td>设备 ID = <code>999999</code></td><td>404，提示「设备 id=999999 不存在」</td><td class="td-ck"><input type="checkbox" data-id="i0a52663d7"></td></tr><tr><td>W-3f</td><td><strong>点位不属于该设备</strong></td><td>设备 = 空压机，点位 = 注塑机的设定温度</td><td>404，提示「点位 id=… 不存在或不属于设备 id=…」</td><td class="td-ck"><input type="checkbox" data-id="i7cec6dd7d"></td></tr></tbody></table></div>
+<label class="ck"><input type="checkbox" data-id="id99594aea"><span>五条<strong>全部被拒绝</strong>，且每条的报错文案跟期望一致</span></label>
+<label class="ck"><input type="checkbox" data-id="i29f33fe0c"><span>被拒绝的操作<strong>没有</strong>在「远程控制指令审计记录」里留下 SUCCESS</span></label>
+<h3>W-4 只读 Token 不能写（第 5 道闸，server 端）<span class="sec-c" data-count="4"></span></h3>
+<blockquote><strong>注意</strong>：界面上<strong>没有</strong>签发 Token 的入口，只有 API（<code>POST /api/token</code>）。<br>最省事的办法是在已登录的浏览器里用 F12 控制台发一次请求（同源，自动带 cookie）。</blockquote>
+<p><strong>第一步：签发</strong>。在 <code>http://127.0.0.1:8000/</code> 的 F12 Console 里执行：</p>
+<pre><code>fetch(&#x27;/api/token&#x27;, {
+  method: &#x27;POST&#x27;,
+  headers: {&#x27;Content-Type&#x27;: &#x27;application/json&#x27;},
+  body: JSON.stringify({label: &#x27;test-readonly&#x27;})
+}).then(r =&gt; r.json()).then(d =&gt; console.log(d.token))</code></pre>
+<label class="ck"><input type="checkbox" data-id="i3375bb28c"><span>控制台打印出以 <code>ems_</code> 开头的字符串（<strong>明文只出现这一次</strong>，复制下来）</span></label>
+<label class="ck"><input type="checkbox" data-id="i87769dc90"><span>若返回拒绝，先确认已改掉默认密码（默认密码状态下签发一律拒绝）</span></label>
+<p><strong>第二步：拿它去写</strong>。PowerShell：</p>
+<pre><code>$t = &quot;ems_粘贴刚才那串&quot;
+try {
+  Invoke-WebRequest -Method Post -Uri &quot;http://127.0.0.1:8000/api/control/write&quot; `
+    -Headers @{ Authorization = &quot;Bearer $t&quot; } `
+    -ContentType &quot;application/json&quot; `
+    -Body &#x27;{&quot;device_id&quot;:1,&quot;point_id&quot;:1,&quot;value&quot;:200,&quot;operator&quot;:&quot;test&quot;}&#x27;
+} catch {
+  &quot;HTTP &quot; + [int]$_.Exception.Response.StatusCode
+}</code></pre>
+<label class="ck"><input type="checkbox" data-id="ifb63dedd3"><span>输出 <strong><code>HTTP 405</code></strong>（不是 403、更不是 200）</span></label>
+<p>&gt; 只读凭据被服务端硬限制为 GET，对 <code>/write</code> 的 POST 直接 405。这是刻意设计。</p>
+<label class="ck"><input type="checkbox" data-id="i60cde8719"><span>用同一个 Token <code>GET /api/config/device</code> 能正常读（说明 Token 本身是好的，只是不能写）</span></label>
+<h3>W-5 正向写入（must succeed）<span class="sec-c" data-count="5"></span></h3>
+<p>simulate 模式下写入是模拟的，回读值 = 目标值，状态 <code>SUCCESS</code>。</p>
+<div class="tw"><table><thead><tr><th>#</th><th>填什么</th><th>期望</th><th>结果</th></tr></thead><tbody><tr><td>W-5a</td><td>注塑机 + 设定温度 + <code>200</code> + 操作员 <code>张工</code></td><td>提示成功，<strong>回读值 200</strong>，状态 <code>SUCCESS</code></td><td class="td-ck"><input type="checkbox" data-id="ic23e2422e"></td></tr><tr><td>W-5b</td><td>注塑机 + 启停控制 + <code>1</code></td><td>成功，回读 <code>1</code></td><td class="td-ck"><input type="checkbox" data-id="icad1ae355"></td></tr><tr><td>W-5c</td><td>空压机 + 远程启停 + <code>1</code></td><td>成功</td><td class="td-ck"><input type="checkbox" data-id="ibaec00480"></td></tr></tbody></table></div>
+<label class="ck"><input type="checkbox" data-id="i635a04d26"><span>每次都在「<strong>远程控制指令审计记录</strong>」里新增一条，含：时间、设备、点位、目标值、<strong>回读值</strong>、操作员、状态</span></label>
+<label class="ck"><input type="checkbox" data-id="i0ec565e13"><span>点「刷新审计」能刷出最新记录</span></label>
+<h3>W-6 批次质量（开启 → 回溯 → 删除保护）<span class="sec-c" data-count="4"></span></h3>
+<div class="tw"><table><thead><tr><th>操作</th><th>判据</th><th>结果</th></tr></thead><tbody><tr><td>填批次号 <code>B20261130-01</code>、产品编码 <code>PROD-01</code>、计划产量 <code>500</code>，点「开启新生产批次」</td><td>创建成功</td><td class="td-ck"><input type="checkbox" data-id="i53b28709a"></td></tr><tr><td>再到「批次工艺参数曲线回溯」选这个批次</td><td>能画出曲线（注塑机模温/锁模力）；无数据时给<strong>教学式空状态</strong>而不是只写&quot;暂无数据&quot;</td><td class="td-ck"><input type="checkbox" data-id="i226775929"></td></tr><tr><td>试着删掉<strong>正在进行</strong>的批次</td><td>400，提示「批次 … 仍在生产中（RUNNING），请先结束批次再删除」</td><td class="td-ck"><input type="checkbox" data-id="i2a0423229"></td></tr><tr><td>结束批次后再删</td><td>成功</td><td class="td-ck"><input type="checkbox" data-id="i4a3aa124f"></td></tr></tbody></table></div>
+<h3>W-7 全厂告警<span class="sec-c" data-count="2"></span></h3>
+<label class="ck"><input type="checkbox" data-id="i1d6006c94"><span>告警列表能显示当前活跃告警（模拟器会周期性制造超限，比如锁模力）</span></label>
+<label class="ck"><input type="checkbox" data-id="i8ca5fcb77"><span>有「控制/批次 CSV 归档清理」入口，能点</span></label>
+</section>
+<section id="s6" data-sec="6">
+<h2><span class="sec-t">6. SCADA 工艺组态（C）——v2.1.0 全新界面</span><span class="sec-c" data-count="18"></span></h2>
+<p>这是 v2.1.0 最大的新增面，rc4~rc7 从未验过。侧栏第 7 项是「<strong>工艺组态</strong>」（<code>data-tab=&quot;scada&quot;</code>）。</p>
+<h3>C-1 基础渲染<span class="sec-c" data-count="4"></span></h3>
+<label class="ck"><input type="checkbox" data-id="i612a182b7"><span>点开「工艺组态」不白屏、控制台无红色报错</span></label>
+<label class="ck"><input type="checkbox" data-id="if16864b95"><span>默认是<strong>深空石板暗色</strong>主题</span></label>
+<label class="ck"><input type="checkbox" data-id="i8e4a0487d"><span>顶部有一键全屏中控入口，进入后能退出</span></label>
+<label class="ck"><input type="checkbox" data-id="i7eac33fb0"><span>切到 ISA-101 柔和工业灰主题，<strong>刷新后主题保持</strong></span></label>
+<h3>C-2 标杆画面 A-AHU-203（轻 2.5D 矢量图）<span class="sec-c" data-count="6"></span></h3>
+<label class="ck"><input type="checkbox" data-id="ie0fe0ce36"><span>叶轮在<strong>转</strong>（有旋转动画）</span></label>
+<label class="ck"><input type="checkbox" data-id="i1a3126240"><span>冷水流向有流动效果</span></label>
+<label class="ck"><input type="checkbox" data-id="i00f2cec68"><span>PID 回路是<strong>虚线</strong>表示</span></label>
+<label class="ck"><input type="checkbox" data-id="i6507d6916"><span>HEPA 压差条有数值和色阶</span></label>
+<label class="ck"><input type="checkbox" data-id="i260b14dc6"><span>近 1h 趋势有 SVG Sparkline</span></label>
+<label class="ck"><input type="checkbox" data-id="i8d570b40f"><span>手动覆写状态有<strong>琥珀色角标</strong></span></label>
+<blockquote>如果开过系统「减少动态效果」，动画会停——这是 <code>prefers-reduced-motion</code> 生效，不是 bug。</blockquote>
+<h3>C-3 实时推送（WebSocket / SSE 双通道）<span class="sec-c" data-count="3"></span></h3>
+<label class="ck"><input type="checkbox" data-id="i287a31a0c"><span>页面<strong>放着不动 2~3 分钟</strong>，数值会自己跳动（不需要刷新）</span></label>
+<label class="ck"><input type="checkbox" data-id="i3f3ff8b4c"><span>F12 → Network → WS，能看到 <code>/api/ws/telemetry</code> 已连接</span></label>
+<label class="ck"><input type="checkbox" data-id="i16bca3b52"><span><strong>断网 30 秒再恢复</strong>：数值能自愈重连（不是永久停更）</span></label>
+<p>&gt; 这条最容易漏，也最影响车间：网线被蹭掉一次就再也不更新的页面，现场会当它是&quot;数据正常&quot;。</p>
+<h3>C-4 六大工具弹窗 + 告警流<span class="sec-c" data-count="3"></span></h3>
+<label class="ck"><input type="checkbox" data-id="ic4969d3a2"><span>即时警报 / 报警确认 / 空气焓湿图 / 历史警报 / 历史曲线 / 系统架构 六个都能打开、能关闭</span></label>
+<label class="ck"><input type="checkbox" data-id="ieca6fb28f"><span>底部实时告警流在滚动（模拟器会周期性制造告警）</span></label>
+<label class="ck"><input type="checkbox" data-id="i1f5df8a38"><span>右侧 L4 控制抽屉（Faceplate）能滑出、能关</span></label>
+<h3>C-5 空间树<span class="sec-c" data-count="2"></span></h3>
+<label class="ck"><input type="checkbox" data-id="i631fe16b9"><span>五栋 × 五层（A/B/C/D/F × B1/1F/2F/3F/RF）能展开</span></label>
+<label class="ck"><input type="checkbox" data-id="i4d76090d2"><span>点设备能定位到对应画面</span></label>
+</section>
+<section id="s7" data-sec="7">
+<h2><span class="sec-t">7. 五级权限与报警 ACK（P）——v2.1.0 新增</span><span class="sec-c" data-count="7"></span></h2>
+<p>simulate 模式预置了 4 个演示账号，<strong>口令统一 <code>qecs1234</code></strong>：</p>
+<div class="tw"><table><thead><tr><th>账号</th><th>角色</th><th>级别</th></tr></thead><tbody><tr><td><code>viewer</code></td><td>大屏只读</td><td>L0</td></tr><tr><td><code>inspector</code></td><td>值班巡检</td><td>L1</td></tr><tr><td><code>operator</code></td><td>中控操作员</td><td>L2</td></tr><tr><td><code>engineer</code></td><td>工艺工程师</td><td>L3</td></tr></tbody></table></div>
+<blockquote>原来那个单口令 <code>admin</code> 自动映射 <strong>L4</strong>，100% 向后兼容——你之前用 <code>admin</code> 登录的行为不该有任何变化。</blockquote>
+<blockquote>⚠️ <strong>前置：必须先改掉 admin 的默认密码。</strong><br>我实测发现：全新安装时 demo 账号能<strong>登录成功</strong>（返回 <code>level: 0~3</code>），<br>但调任何业务接口都会被「<strong>请先修改默认密码</strong>」拦住——这个闸门是<strong>全局</strong>的，<br>不看你是哪个账号。所以 P 段必须在 S-3 改完密码之后做。</blockquote>
+<h3>P-1 越权必须被拒（<strong>核心</strong>）<span class="sec-c" data-count="6"></span></h3>
+<blockquote>下面「期望」一列的文案是我在 v2.1.0 上<strong>实测</strong>出来的原文，不是推测。</blockquote>
+<div class="tw"><table><thead><tr><th>#</th><th>用哪个账号</th><th>做什么</th><th>期望</th><th>结果</th></tr></thead><tbody><tr><td>P-1a</td><td><code>viewer</code>（L0）</td><td>确认报警 <code>POST /api/alert/ack</code></td><td><strong>403</strong>「权限不足：该操作需要级别 L1 及以上（当前为 L0）」</td><td class="td-ck"><input type="checkbox" data-id="ifc63bf6be"></td></tr><tr><td>P-1b</td><td><code>viewer</code>（L0）</td><td>下发控制指令</td><td><strong>403</strong>「权限不足：该点位写入需要级别 L2 及以上（当前为 L0）」</td><td class="td-ck"><input type="checkbox" data-id="i9ac54670a"></td></tr><tr><td>P-1c</td><td><code>viewer</code>（L0）</td><td>看 SCADA / 看板</td><td><strong>200 正常看到</strong>（只读是它的本职）</td><td class="td-ck"><input type="checkbox" data-id="i1889b1f4e"></td></tr><tr><td>P-1d</td><td><code>inspector</code>（L1）</td><td>确认报警</td><td><strong>200</strong>，<code>ack_status</code> 变 <code>ACK</code>、<code>ack_by</code> 是 <code>inspector</code></td><td class="td-ck"><input type="checkbox" data-id="i518559070"></td></tr><tr><td>P-1e</td><td><code>inspector</code>（L1）</td><td>下发控制指令</td><td><strong>403</strong>「…需要级别 L2 及以上（当前为 L1）」</td><td class="td-ck"><input type="checkbox" data-id="i625eef154"></td></tr><tr><td>P-1f</td><td><code>operator</code>（L2）</td><td>下发控制指令</td><td><strong>200 SUCCESS</strong>，<code>readback_value</code> = 目标值</td><td class="td-ck"><input type="checkbox" data-id="i32adf19da"></td></tr></tbody></table></div>
+<blockquote>报错文案应是「权限不足：该点位写入需要级别 L2 及以上（当前为 L1）」这种<strong>具体到级别</strong>的话，<br>而不是笼统的&quot;无权限&quot;——现场要知道找谁授权。</blockquote>
+<h3>P-2 报警 ACK 闭环<span class="sec-c" data-count="3"></span></h3>
+<label class="ck"><input type="checkbox" data-id="id94e31162"><span>单条确认：点某条报警的确认 → 状态变 <code>ACK</code>，记录确认人和时间</span></label>
+<label class="ck"><input type="checkbox" data-id="id492ea722"><span>一键确认全部（需要 L1+）</span></label>
+<label class="ck"><input type="checkbox" data-id="i8b25c0054"><span><strong>复发自动复位</strong>：让同一条报警再次触发 → 状态从 <code>ACK</code> <strong>回到 <code>UNACK</code></strong></span></label>
+<p>&gt; 这条是安全关键：已确认的报警如果复发还显示&quot;已确认&quot;，值班的人就会忽略第二次真事故。</p>
+<h3>P-3 用户管理<span class="sec-c" data-count="4"></span></h3>
+<label class="ck"><input type="checkbox" data-id="i0180eed1d"><span>用 <code>admin</code>（L4）能进用户管理，看到 4 个演示账号</span></label>
+<label class="ck"><input type="checkbox" data-id="icfbfebe69"><span>能新建一个账号、改级别、禁用</span></label>
+<label class="ck"><input type="checkbox" data-id="i968ee0033"><span><strong>禁用后不能登录</strong></span></label>
+<label class="ck"><input type="checkbox" data-id="i1ec22fbde"><span>非 L4 账号登录后<strong>看不到</strong>用户管理入口</span></label>
+</section>
+<section id="s8" data-sec="8">
+<h2><span class="sec-t">8. 服务链升级与自提权（D / E / D2 / I）——从 rc4 起一直没验</span><span class="sec-c" data-count="23"></span></h2>
+<blockquote>这一节必须在<strong>管理员之外的普通权限</strong>下开始（I 需要），中途会弹 UAC。<br><strong>服务名全局唯一</strong>（<code>Energy EMS</code>），每项之间先卸载，否则会&quot;装好了但打开的是旧版&quot;。</blockquote>
+<h3>D. 升级 rc7 → v2.1.0（服务链）<span class="sec-c" data-count="4"></span></h3>
+<p><strong>关键</strong>：升级脚本在<strong>旧安装目录</strong>里跑，用 <code>/src:</code> 指向<strong>新版本目录</strong>。</p>
+<p>在新目录里跑会报 <code>E02 not a service install</code>。</p>
+<pre><code>:: 1) 先把新版的升级脚本复制到旧目录（顺便验&quot;替换脚本&quot;）
+copy /y D:\test\v210\upgrade-service.bat D:\test\old\upgrade-service.bat
+
+:: 2) 记录升级前版本
+powershell -c &quot;(Get-Item D:\test\old\energy_ems.exe).VersionInfo.ProductVersion&quot;
+
+:: 3) 在旧目录里执行升级
+cd /d D:\test\old
+upgrade-service.bat /src:D:\test\v210
+echo ExitCode=%ERRORLEVEL%</code></pre>
+<p><strong>判据</strong></p>
+<label class="ck"><input type="checkbox" data-id="iaf60667e9"><span>五步全过：<code>[1/5] service stopped</code> → <code>[2/5] backed up</code> → <code>[3/5] files replaced</code></span></label>
+<p>→ <code>[4/5] service started</code> → <code>[5/5] probing</code> → <code>[OK] upgrade finished and the service is healthy</code></p>
+<label class="ck"><input type="checkbox" data-id="i73e39a886"><span><code>ExitCode=0</code></span></label>
+<label class="ck"><input type="checkbox" data-id="i366f93d3a"><span>备份目录 <code>D:\test\old\backup\upgrade-&lt;时间戳&gt;\</code> 里同时有 <code>energy.db</code> <strong>和</strong> <code>config.json</code></span></label>
+<label class="ck"><input type="checkbox" data-id="i92e6a4a3f"><span>登录后能看到升级前的历史数据</span></label>
+<p><strong>失败码对照</strong></p>
+<div class="tw"><table><thead><tr><th>码</th><th>含义</th><th>先查这个</th></tr></thead><tbody><tr><td><code>E01</code></td><td><code>/src:</code> 目录里没有 <code>energy_ems.exe</code></td><td>路径拼错</td></tr><tr><td><code>E02</code></td><td><strong>本目录不是服务安装</strong></td><td>你在新目录里跑了，改到旧目录</td></tr><tr><td><code>E31</code></td><td>停不下来</td><td><code>sc query energy-ems</code>（服务 id 是 <code>energy-ems</code>，不是 <code>energy-ems-service</code>）</td></tr><tr><td><code>E32</code></td><td>备份失败</td><td>磁盘空间 / <code>backup\</code> 权限。<strong>此时一个文件都没动</strong></td></tr><tr><td><code>E33</code></td><td>复制失败</td><td>服务没真停，<code>energy_ems.exe</code> 还被锁——查<strong>孤儿进程</strong></td></tr><tr><td><code>E34</code></td><td>起不来</td><td><code>logs\ems-*.log</code>、<code>Get-WinEvent -ProviderName energy-ems -MaxEvents 20</code></td></tr><tr><td><code>E35</code></td><td>起来了但探活失败</td><td>服务被故意留着，回滚命令看输出</td></tr></tbody></table></div>
+<h3>D2. 版本号真的变了（<strong>最容易漏，别只看 <code>[OK]</code></strong>）<span class="sec-c" data-count="8"></span></h3>
+<pre><code>powershell -c &quot;(Get-Item D:\test\old\energy_ems.exe).VersionInfo.ProductVersion&quot;</code></pre>
+<label class="ck"><input type="checkbox" data-id="iefb42cc38"><span>升级前是 <code>2.0.0-rc7</code>，升级后变成 <strong><code>2.1.0</code></strong></span></label>
+<blockquote>⚠️ <strong>别用 <code>/healthz</code> 判版本</strong>：它返回的 <code>version</code> 取自 <code>settings.APP_VERSION</code>，<br>虽然这版包里确实是 <code>&quot;2.1.0&quot;</code>，但它是<strong>进程内</strong>的值——服务没真重启时还会报旧值；<br>而且在 rc 阶段所有 rc 都硬编码成 <code>&quot;2.0.0&quot;</code>，历史上一度完全无法区分。<br><strong>exe 的内嵌文件版本是唯一硬判据。</strong></blockquote>
+<label class="ck"><input type="checkbox" data-id="i6a42a86be"><span><strong>库结构升到了 v15</strong>（这条是本版最关键的一项，D 段只验到&quot;服务活了&quot;，不验到这个等于没验迁移）：</span></label>
+<pre><code># 用打包内的 python 不方便，直接看 healthz 的 schema_version（需登录后的详细健康接口）
+# 或直接读库：
+$db = &quot;D:\test\old\energy.db&quot;
+# 有 sqlite3.exe 时：
+sqlite3 $db &quot;SELECT MAX(version) FROM schema_version;&quot;</code></pre>
+<label class="ck"><input type="checkbox" data-id="ie0d28945f"><span><code>schema_version</code> = <strong><code>15</code></strong></span></label>
+<label class="ck"><input type="checkbox" data-id="ia23393fc5"><span><code>user_account</code> 与 <code>scada_view</code> 两张表存在：</span></label>
+<p><code>sqlite3 $db &quot;.tables&quot;</code> 里能看到</p>
+<label class="ck"><input type="checkbox" data-id="i14a9e2bb6"><span>业务表总数 = <strong>21</strong>（<code>sqlite3 $db &quot;.tables&quot; | tr &#x27; &#x27; &#x27;\n&#x27; | grep -v schema_version | wc -l</code>）</span></label>
+<label class="ck"><input type="checkbox" data-id="i192c425fe"><span><strong>老数据一条没少</strong>：升级前记下 <code>reading</code> 表行数，升级后对得上</span></label>
+<pre><code># 升级前后各跑一次，数字必须一致（或只增不减）
+sqlite3 $db &quot;SELECT COUNT(*) FROM reading;&quot;
+sqlite3 $db &quot;SELECT COUNT(*) FROM meter;&quot;</code></pre>
+<blockquote>没有 <code>sqlite3.exe</code> 就用登录后的 <code>GET /api/health</code>，里面有 <code>schema_version</code> 字段。</blockquote>
+<p>交叉验证文件真被替换：</p>
+<pre><code>(Get-Item D:\test\old\energy_ems.exe).LastWriteTime      # 应是今天
+(Get-FileHash D:\test\old\energy_ems.exe -Algorithm SHA256).Hash
+(Get-FileHash D:\test\v210\energy_ems.exe -Algorithm SHA256).Hash   # 两个应完全一致</code></pre>
+<label class="ck"><input type="checkbox" data-id="i1130913c7"><span>两个 SHA256 一致</span></label>
+<label class="ck"><input type="checkbox" data-id="ifb830b162"><span><strong>升级后打开看板，顶栏副标题还是 <code>QUALITY &amp; ENERGY CONTROL SYSTEM</code></strong></span></label>
+<p>（这条把 D2 和品牌验收连起来了——旧包的 exe 配上新包的静态资源不会出现这种情况，</p>
+<p>但反过来&quot;D2 版本对了、界面还是旧的&quot;很有可能是静态资源没被替换，值得确认）</p>
+<h3>E. 同日第二次升级（备份不能互相覆盖）<span class="sec-c" data-count="3"></span></h3>
+<pre><code>cd /d D:\test\old
+upgrade-service.bat /src:D:\test\v210</code></pre>
+<label class="ck"><input type="checkbox" data-id="i04a0fa4dd"><span>又生成<strong>第二个</strong> <code>backup\upgrade-&lt;时间戳&gt;\</code></span></label>
+<label class="ck"><input type="checkbox" data-id="ibdbb58e39"><span><strong>第一个备份目录还在、内容没被覆盖</strong>（<code>dir D:\test\old\backup</code> 应有两个目录）</span></label>
+<label class="ck"><input type="checkbox" data-id="ib5de969f7"><span><code>ExitCode=0</code></span></label>
+<h3>I. 自提权（双击 / 普通 cmd）<span class="sec-c" data-count="8"></span></h3>
+<p><strong>前置</strong>：确认当前不是管理员。</p>
+<pre><code>net session &gt;nul 2&gt;&amp;1 &amp;&amp; echo [ADMIN-无效，换普通账号] || echo [OK 普通权限]</code></pre>
+<p><strong>I-1 双击安装</strong></p>
+<p>资源管理器里<strong>双击</strong> <code>install-service.bat</code>（不要右键&quot;以管理员身份运行&quot;）。</p>
+<label class="ck"><input type="checkbox" data-id="ie6689a99e"><span>弹 UAC 授权框</span></label>
+<label class="ck"><input type="checkbox" data-id="i351ba716c"><span>同意后<strong>新开一个窗口</strong>跑完，出现 <code>[1/3]</code>…<code>[OK]</code></span></label>
+<label class="ck"><input type="checkbox" data-id="ic197c6f9b"><span><strong>原来那个窗口立即关闭</strong>（脚本 <code>exit /b 0</code>，不等子进程）——这是<strong>预期行为</strong>，不是崩溃</span></label>
+<label class="ck"><input type="checkbox" data-id="i1ba4ef6cc"><span>服务注册成功并 RUNNING，<code>/healthz</code> 200</span></label>
+<blockquote>判据看<strong>客观状态</strong>（服务列表、healthz），不要看原窗口退出码——它必然是 0，不代表成功。</blockquote>
+<p><strong>I-2 静默提权退出码透传</strong></p>
+<pre><code>cd /d D:\test\v210
+install-service.bat /quiet
+echo ExitCode=%ERRORLEVEL%</code></pre>
+<label class="ck"><input type="checkbox" data-id="i536a1ff49"><span><code>ExitCode=0</code></span></label>
+<label class="ck"><input type="checkbox" data-id="i22e00006e"><span><code>sc query energy-ems</code> 是 <code>RUNNING</code></span></label>
+<blockquote>若 ExitCode 非 0 但服务其实是好的 → 就是 <code>-PassThru</code> 退出码透传 bug 复现了。<br>这个 bug 会让升级脚本回滚一个本来装好的版本，<strong>必须报我</strong>。</blockquote>
+<p><strong>I-3 提权后 <code>/src:</code> 仍传得对</strong></p>
+<pre><code>cd /d D:\test\v210
+upgrade-service.bat /quiet /src:D:\test\old
+echo ExitCode=%ERRORLEVEL%</code></pre>
+<label class="ck"><input type="checkbox" data-id="i536a1ff49"><span><code>ExitCode=0</code></span></label>
+<label class="ck"><input type="checkbox" data-id="i63ca57563"><span>备份目录生成，服务 RUNNING</span></label>
+</section>
+<section id="s9" data-sec="9">
+<h2><span class="sec-t">9. 会骗人的症状（先看这张，能省一小时）</span><span class="sec-c" data-count="0"></span></h2>
+<div class="tw"><table><thead><tr><th>看到的现象</th><th>真实原因</th></tr></thead><tbody><tr><td>服务显示「已停止」，但 <code>http://127.0.0.1:8000/</code> 还能打开</td><td><strong>孤儿进程</strong>。<code>Get-Process energy_ems</code> 看是不是有个没被服务管理的进程还在跑</td></tr><tr><td><code>/healthz</code> 的 version 和 exe 版本对不上</td><td>服务没真重启（进程里还是旧代码）。看 <code>CurrentVersion</code> 与进程启动时间</td></tr><tr><td>顶栏副标题不显示</td><td>大屏模式或窄窗口下有意隐藏。用正常窗口看</td></tr><tr><td>装了新版，打开还是旧界面</td><td>服务名全局唯一，旧服务没卸干净，<code>install</code> 覆盖了另一个目录的注册</td></tr><tr><td>页面能打开但<strong>全白</strong></td><td>查包内 <code>_internal/dashboard/app.js</code>、<code>app.css</code>、<code>scada/scada.js</code> 是否都在。F12 能看到 404</td></tr><tr><td><strong>「工艺组态」页签白屏或按钮全无反应</strong></td><td>多半是 <code>dashboard/scada/scada.js</code> 没打进包（v2.1.0 新增目录，打包清单容易漏）</td></tr><tr><td>SCADA 数值<strong>一直不动</strong></td><td>WebSocket/SSE 断了。F12 → Network → WS 看连接状态；断网恢复后不重连就是 bug</td></tr><tr><td>SCADA 告警一直显示「已确认」</td><td>复发没有复位成 <code>UNACK</code>。这条是安全关键，必须报</td></tr><tr><td>迁移后登录进去是空的</td><td><code>EMS_DATA_DIR</code> 指到了别的目录，读的是另一份空库</td></tr><tr><td>迁移卡住、启动报 db 相关错误</td><td>先<strong>别删库</strong>，把 <code>energy.db</code> 留证。我实测过：<strong>半截迁移（加了一半列、没建表）重启能自愈</strong>，所以先原样再启动一次，别急着删</td></tr><tr><td>双击 bat 窗口一闪就没</td><td>自提权分支的正常行为（<code>exit /b 0</code>）。看 UAC 后新开的那个窗口</td></tr><tr><td>卸载报 <code>E03</code></td><td><strong>卸载脚本不自提权</strong>，必须用管理员 cmd</td></tr><tr><td>登录后所有业务接口 403</td><td>还在用默认密码 <code>ems2026</code>，服务端强制改密</td></tr><tr><td>演示账号登不上</td><td>账号只在 <strong>simulate 模式</strong>下预置；live 模式没有。口令是 <code>qecs1234</code> 不是 <code>ems2026</code></td></tr></tbody></table></div>
+<h3>一键状态快照（任何时候都能跑）<span class="sec-c" data-count="0"></span></h3>
+<pre><code>sc query energy-ems
+Get-Process energy_ems -ErrorAction SilentlyContinue | Select-Object Id, StartTime
+(Get-Item D:\test\old\energy_ems.exe).VersionInfo.ProductVersion
+try { (Invoke-WebRequest http://127.0.0.1:8000/healthz -UseBasicParsing).Content } catch { &quot;healthz 不可达&quot; }
+dir D:\test\old\backup
+Get-NetTCPConnection -LocalPort 8000 -ErrorAction SilentlyContinue | Select-Object State, OwningProcess
+# 库版本与数据量
+sqlite3 D:\test\old\energy.db &quot;SELECT MAX(version) FROM schema_version; SELECT COUNT(*) FROM reading;&quot;</code></pre>
+</section>
+<section id="s10" data-sec="10">
+<h2><span class="sec-t">10. 全绿之后</span><span class="sec-c" data-count="0"></span></h2>
+<p>把第 0 节的回填表填好发我，我会：</p>
+<div class="li"><span class="num">1.</span> 把结果写进 <code>docs/windows-acceptance-checklist.md</code>（这份清单的前身）</div>
+<div class="li"><span class="num">2.</span> 把 D/E/D2/I 从&quot;未验证&quot;降级</div>
+<div class="li"><span class="num">3.</span> 记录 v2.1.0 正式版的验收结论</div>
+<p><strong>任何一项红，先别自己改，把截图和 <code>ExitCode</code> 发我。</strong></p>
+</section>
+<section id="s11" data-sec="11">
+<h2><span class="sec-t">11. 附：已经在 macOS 上实测过的项（你不必重复）</span><span class="sec-c" data-count="0"></span></h2>
+<p>这些是我在源码版 v2.1.0 上跑出来的，<strong>结论可直接采信</strong>，Windows 上不用再做一遍</p>
+<p>（除非结果不一致——那本身就是 bug）。</p>
+<h3>代码与包<span class="sec-c" data-count="0"></span></h3>
+<div class="tw"><table><thead><tr><th>项</th><th>结果</th></tr></thead><tbody><tr><td>全量 pytest</td><td><strong>789 passed</strong>，覆盖率 <strong>90%</strong></td></tr><tr><td><code>ruff check .</code></td><td>All checks passed（原为 1 条 F841，已修）</td></tr><tr><td>包 SHA256</td><td><code>12d191b9…1b488a9</code>，与 Release 的 <code>.sha256</code> <strong>一致</strong></td></tr><tr><td>包内 <code>dashboard/scada/scada.js</code> / <code>scada.css</code> / <code>ahu_svg.js</code></td><td><strong>都在</strong>（v2.1.0 新增目录没漏打）</td></tr><tr><td>包内顶栏副标题</td><td><code>Quality &amp; Energy Control System</code>（rc7 的品牌修复没被回退）</td></tr><tr><td>包内旧品牌 <code>Energy Management System</code></td><td><strong>0 次</strong></td></tr><tr><td>包内 <code>index.html</code> appVer 与 <code>settings.APP_VERSION</code></td><td>都是 <code>2.1.0</code>，一致</td></tr><tr><td>exe 内嵌版本</td><td><code>2.1.0</code>，无 rc6/rc7/rc8 残留</td></tr></tbody></table></div>
+<h3>运行时（本地 http://127.0.0.1:8891 实测）<span class="sec-c" data-count="0"></span></h3>
+<div class="tw"><table><thead><tr><th>项</th><th>结果</th></tr></thead><tbody><tr><td><code>/healthz</code></td><td>200，<code>version: 2.1.0</code>，<code>db.ok: true</code>，<code>stale: false</code></td></tr><tr><td><code>/</code>、<code>/scada/scada.js</code>、<code>/scada/scada.css</code></td><td>全 <strong>200</strong>（静态挂载子目录正常）</td></tr><tr><td>未登录访问 <code>/api/scada/tree</code>、<code>/api/users</code>、<code>/api/ai/context</code></td><td>全 <strong>401</strong></td></tr><tr><td>4 个演示账号登录</td><td>全部 <code>ok:true</code>，<code>level</code> 分别为 <strong>0 / 1 / 2 / 3</strong></td></tr><tr><td>未改默认密码时调业务接口</td><td>被「请先修改默认密码」拦住（<strong>全局闸门</strong>）</td></tr><tr><td><code>viewer</code>(L0) 确认告警</td><td><strong>403</strong>「该操作需要级别 L1 及以上（当前为 L0）」</td></tr><tr><td><code>inspector</code>(L1) 确认告警</td><td><strong>200</strong>，<code>ack_status: ACK</code>，<code>ack_by: inspector</code></td></tr><tr><td><code>viewer</code>(L0) / <code>inspector</code>(L1) 写 PLC</td><td>都 <strong>403</strong>「该点位写入需要级别 L2 及以上」</td></tr><tr><td><code>operator</code>(L2) 写 PLC（点位 223，值 200）</td><td><strong>200 SUCCESS</strong>，<code>readback_value: 200.0</code>，<code>target_addr: DB1.DBD8</code></td></tr><tr><td>可写点位数量（全新库）</td><td>11 个，全部 <code>min_write_level=2</code></td></tr><tr><td>点位总数（全新库）</td><td>251</td></tr></tbody></table></div>
+<h3>Schema v14 → v15 迁移预演（2026-11-30，macOS 实测）<span class="sec-c" data-count="0"></span></h3>
+<p>做法：用 rc7 的代码真建一个 v14 库、灌 3 轮模拟数据，再用 v2.1.0 的迁移升它。</p>
+<p><strong>迁移前（v14）</strong></p>
+<div class="tw"><table><thead><tr><th>项</th><th>值</th></tr></thead><tbody><tr><td><code>schema_version</code></td><td>14</td></tr><tr><td>业务表</td><td>19</td></tr><tr><td>reading</td><td>222</td></tr><tr><td>meter</td><td>100</td></tr><tr><td>device</td><td>8</td></tr><tr><td>point</td><td>227</td></tr><tr><td>qms_batch</td><td>1</td></tr><tr><td>库大小</td><td>244 KB</td></tr></tbody></table></div>
+<p><strong>迁移后（v15）</strong></p>
+<div class="tw"><table><thead><tr><th>项</th><th>值</th><th>结论</th></tr></thead><tbody><tr><td><code>schema_version</code></td><td><strong>15</strong></td><td>✅</td></tr><tr><td>业务表</td><td><strong>21</strong></td><td>✅</td></tr><tr><td><code>user_account</code> / <code>scada_view</code></td><td>均存在</td><td>✅</td></tr><tr><td>reading / meter / qms_batch</td><td>222 / 100 / 1</td><td>✅ <strong>零丢失</strong></td></tr><tr><td>device</td><td>8 → <strong>9</strong></td><td>✅ 老 8 个原样，新增 <code>A-AHU-203</code></td></tr><tr><td>point</td><td>227 → <strong>251</strong></td><td>✅ 老点位原样，新增 SCADA 点位</td></tr><tr><td>新增字段 NULL 数</td><td><strong>全部 0</strong></td><td>✅ 有合理默认值</td></tr><tr><td><code>alert_state.ack_status</code></td><td><code>UNACK</code>（<code>NOT NULL DEFAULT &#x27;UNACK&#x27;</code>）</td><td>✅ 安全</td></tr><tr><td>启动日志报错</td><td><strong>0 条</strong></td><td>✅</td></tr><tr><td><code>/healthz</code></td><td>200，<code>version: 2.1.0</code>，<code>db.ok: true</code></td><td>✅</td></tr></tbody></table></div>
+<p><strong>幂等</strong>：连续再启动 2 次（共 3 次），<code>schema_version</code> 稳定 15，</p>
+<p>reading/meter/device/point 数量不变，无报错 → ✅</p>
+<p><strong>迁移后接口实测</strong>（用迁移库启动 v2.1.0 服务）</p>
+<div class="tw"><table><thead><tr><th>接口</th><th>结果</th></tr></thead><tbody><tr><td><code>/api/config/device</code></td><td>200，9 条（老 8 + A-AHU-203）</td></tr><tr><td><code>/api/config/point</code></td><td>200，251 条</td></tr><tr><td><code>/api/scada/tree</code></td><td>200，5 栋</td></tr><tr><td><code>/api/scada/architecture</code></td><td>200，9 个设备</td></tr><tr><td><code>/api/scada/alarms</code></td><td>200，2 条</td></tr><tr><td><code>/api/alert/state</code></td><td>200，2 条</td></tr><tr><td><code>/api/users</code></td><td>200，4 个演示账号</td></tr></tbody></table></div>
+<p><strong>半截迁移能否自愈</strong>（模拟断电/崩溃中断）</p>
+<p>造法：从 v14 库出发，手工 <code>ALTER TABLE</code> 加上<strong>部分</strong> v15 列（<code>device.equipment_type</code>、</p>
+<p><code>point.semantic_role</code>），但<strong>不建</strong> <code>user_account</code>/<code>scada_view</code>、也不更新 <code>schema_version</code>，</p>
+<p>故意留下&quot;做了一半&quot;的状态。</p>
+<p>结果：再跑一次迁移 → <strong>✅ 自愈成功</strong>，<code>schema_version=15</code>、21 张业务表、</p>
+<p>两张新表都建出来了、原有数据一条没丢。</p>
+<p>原因：迁移脚本对 <code>ADD COLUMN</code> 先查 <code>PRAGMA table_info</code> 再决定是否执行，</p>
+<p>不是无脑 ALTER。所以真机上<strong>升级中途崩溃，重启后能接着做完</strong>，不必手工修库。</p>
+<blockquote>这一点比&quot;顺利升级&quot;更重要：顺利是常态，中断才是事故。</blockquote>
+<p><strong>版本跨度确认</strong>：rc4 / rc5 / rc6 / rc7 / rc8 的 <code>SCHEMA_VERSION</code> <strong>全部是 v14</strong>，</p>
+<p>只有 v2.1.0 是 v15。所以真机无论从哪个 rc 升上来，都是 <strong>v14 → v15 单步</strong>，</p>
+<p>不存在跨多版本迁移的风险。</p>
+<h3>只有真机能回答的（清单主体就是这些）<span class="sec-c" data-count="0"></span></h3>
+<div class="li">· Windows 服务链：安装 / 卸载 / 升级 / 自提权（D / E / D2 / I）</div>
+<div class="li">· <strong>Schema v14 → v15 迁移，带着真数据</strong>（M 段）</div>
+<div class="li">· 浏览器里 WebSocket 断网重连、双主题视觉、动画效果（C 段）</div>
+<div class="li">· 打包后的 exe 在 Windows 上的实际启动与探活</div>
+</section>
+  </main>
+</div>
+
+<div class="sheet" id="sheet">
+  <div class="sheet-box">
+    <div class="sheet-hd"><b>测试结果</b><span class="pnum" style="margin-left:auto">复制这段发回即可</span></div>
+    <div class="sheet-bd"><textarea id="out" readonly></textarea></div>
+    <div class="sheet-ft">
+      <button id="btnCopy" class="primary">复制</button>
+      <button id="btnClose">关闭</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var KEY = 'qecs-v210-acceptance-v1';
+  var state = { checks: {}, remarks: {} };
+  try {
+    var raw = localStorage.getItem(KEY);
+    if (raw) state = JSON.parse(raw);
+  } catch (e) {}
+  state.checks = state.checks || {};
+  state.remarks = state.remarks || {};
+
+  var boxes = Array.prototype.slice.call(document.querySelectorAll('input[type=checkbox][data-id]'));
+  var rms = Array.prototype.slice.call(document.querySelectorAll('input[data-rm]'));
+  var TOTAL = boxes.length;
+
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  function paint() {
+    var n = 0;
+    boxes.forEach(function (b) {
+      var on = !!state.checks[b.getAttribute('data-id')];
+      b.checked = on;
+      if (on) n++;
+      var lb = b.closest('label.ck');
+      if (lb) lb.classList.toggle('on', on);
+      var tr = b.closest('tr');
+      if (tr) tr.classList.toggle('row-done', on);
+    });
+    document.getElementById('done').textContent = n;
+    document.getElementById('fill').style.width = (TOTAL ? (n / TOTAL * 100) : 0) + '%';
+
+    // 每个章节的完成度
+    document.querySelectorAll('section').forEach(function (sec) {
+      var bs = sec.querySelectorAll('input[type=checkbox][data-id]');
+      var c = 0;
+      bs.forEach(function (b) { if (state.checks[b.getAttribute('data-id')]) c++; });
+      sec.classList.toggle('done', bs.length > 0 && c === bs.length);
+      var tag = sec.querySelector('h2 .sec-c[data-count]');
+      if (tag && bs.length) tag.textContent = c + '/' + bs.length;
+    });
+    // 子节完成度
+    document.querySelectorAll('h3 .sec-c[data-count]').forEach(function (tag) {
+      var h3 = tag.parentNode;
+      var bs = [];
+      var el = h3.nextElementSibling;
+      while (el && el.tagName !== 'H3' && el.tagName !== 'SECTION') {
+        el.querySelectorAll && el.querySelectorAll('input[type=checkbox][data-id]').forEach(function (b) { bs.push(b); });
+        el = el.nextElementSibling;
+      }
+      var c = 0;
+      bs.forEach(function (b) { if (state.checks[b.getAttribute('data-id')]) c++; });
+      if (bs.length) tag.textContent = c + '/' + bs.length;
+    });
+  }
+
+  boxes.forEach(function (b) {
+    var id = b.getAttribute('data-id');
+    b.addEventListener('change', function () {
+      if (b.checked) state.checks[id] = 1; else delete state.checks[id];
+      save(); paint();
+    });
+  });
+
+  rms.forEach(function (r) {
+    var id = r.getAttribute('data-rm');
+    if (state.remarks[id]) r.value = state.remarks[id];
+    r.addEventListener('input', function () {
+      if (r.value) state.remarks[id] = r.value; else delete state.remarks[id];
+      save();
+    });
+  });
+
+  // 目录高亮
+  var links = Array.prototype.slice.call(document.querySelectorAll('nav.toc a'));
+  var secs = Array.prototype.slice.call(document.querySelectorAll('section'));
+  function onScroll() {
+    var y = window.scrollY + 90, cur = 0;
+    secs.forEach(function (s, i) { if (s.offsetTop <= y) cur = i; });
+    links.forEach(function (a, i) { a.classList.toggle('on', i === cur); });
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  // 导出
+  document.getElementById('btnExport').addEventListener('click', function () {
+    var lines = [];
+    lines.push('QECS v2.1.0 验收结果  ' + new Date().toLocaleString('zh-CN'));
+    var n = 0; boxes.forEach(function (b) { if (state.checks[b.getAttribute('data-id')]) n++; });
+    lines.push('完成 ' + n + ' / ' + TOTAL);
+    lines.push('');
+    secs.forEach(function (sec) {
+      var h2 = sec.querySelector('h2 .sec-t');
+      if (!h2) return;
+      var items = [];
+      sec.querySelectorAll('input[type=checkbox][data-id]').forEach(function (b) {
+        var tr = b.closest('tr');
+        var label;
+        if (tr) {
+          var tds = tr.querySelectorAll('td');
+          label = tds.length ? (tds[0].innerText + (tds[1] ? ' ' + tds[1].innerText : '')) : tr.innerText;
+          var rm = tr.querySelector('input[data-rm]');
+          var note = rm && rm.value ? '（' + rm.value + '）' : '';
+          label = label.replace(/\s+/g, ' ').trim().slice(0, 96) + note;
+        } else {
+          var lb = b.closest('label.ck');
+          label = lb ? lb.innerText.replace(/\s+/g, ' ').trim().slice(0, 110) : '';
+        }
+        items.push((state.checks[b.getAttribute('data-id')] ? '  [x] ' : '  [ ] ') + label);
+      });
+      if (items.length) {
+        lines.push('## ' + h2.innerText.trim());
+        lines.push.apply(lines, items);
+        lines.push('');
+      }
+    });
+    // 未勾选的单独列出来，方便一眼看漏
+    var miss = [];
+    boxes.forEach(function (b) {
+      if (state.checks[b.getAttribute('data-id')]) return;
+      var tr = b.closest('tr'), lb = b.closest('label.ck');
+      var t = tr ? tr.querySelector('td').innerText : (lb ? lb.innerText : '');
+      if (t) miss.push('  - ' + t.replace(/\s+/g, ' ').trim().slice(0, 96));
+    });
+    if (miss.length) {
+      lines.push('## 未完成 ' + miss.length + ' 项');
+      lines.push.apply(lines, miss);
+    }
+    document.getElementById('out').value = lines.join('\n');
+    document.getElementById('sheet').classList.add('on');
+  });
+
+  document.getElementById('btnCopy').addEventListener('click', function () {
+    var t = document.getElementById('out');
+    t.removeAttribute('readonly'); t.select(); t.setSelectionRange(0, 999999);
+    try { document.execCommand('copy'); } catch (e) {}
+    if (navigator.clipboard) navigator.clipboard.writeText(t.value).catch(function () {});
+    t.setAttribute('readonly', 'readonly');
+    var btn = document.getElementById('btnCopy');
+    btn.textContent = '已复制';
+    setTimeout(function () { btn.textContent = '复制'; }, 1400);
+  });
+
+  document.getElementById('btnClose').addEventListener('click', function () {
+    document.getElementById('sheet').classList.remove('on');
+  });
+  document.getElementById('sheet').addEventListener('click', function (e) {
+    if (e.target.id === 'sheet') e.currentTarget.classList.remove('on');
+  });
+
+  document.getElementById('btnReset').addEventListener('click', function () {
+    if (!confirm('清空所有勾选和备注？此操作不可撤销。')) return;
+    state.checks = {}; state.remarks = {}; save();
+    rms.forEach(function (r) { r.value = ''; });
+    paint();
+  });
+
+  paint();
+})();
+</script>
+</body>
+</html>
