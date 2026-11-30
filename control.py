@@ -17,6 +17,7 @@ from typing import Any
 import archive
 import auth
 import db
+from modbus import ModbusError, ModbusTCPClient, ModbusTimeoutError
 from siemens_s7 import S7Error, SiemensS7Client, format_s7_address
 
 CONTROL_TIMEOUT_SEC: float = 5.0
@@ -156,11 +157,12 @@ async def execute_control(
         is_sim_write = data_mode == "simulate" or device.get("protocol") in ("manual", "simulate")
 
         try:
+            proto = str(device.get("protocol") or "")
             if is_sim_write:
                 await asyncio.sleep(0.1)
                 readback_val = target_val
                 status = "SUCCESS"
-            elif device.get("protocol") == "siemens_s7":
+            elif proto == "siemens_s7":
                 client = SiemensS7Client(
                     host=str(device["host"]),
                     port=int(device.get("port") or 102),
@@ -178,12 +180,35 @@ async def execute_control(
                 else:
                     status = "FAILED"
                     error_msg = f"回读校验不一致：期望 {target_val}，实际回读 {readback_val}"
+            elif proto == "modbus_tcp":
+                timeout_sec = max(0.5, float(device.get("timeout_ms") or 3000) / 1000.0)
+                mb_client = ModbusTCPClient(
+                    host=str(device["host"]),
+                    port=int(device.get("port") or 502),
+                    timeout=timeout_sec,
+                )
+                unit_id = int(point.get("slave_id") or 1)
+                readback_val = await asyncio.wait_for(
+                    mb_client.write_and_readback(
+                        point,
+                        target_val,
+                        unit_id=unit_id,
+                        delay_sec=READBACK_DELAY_SEC,
+                    ),
+                    timeout=CONTROL_TIMEOUT_SEC,
+                )
+                pt_scale = float(point.get("scale") if point.get("scale") is not None else 1.0)
+                if _is_matched(str(point["data_type"]), target_val, readback_val, scale=pt_scale):
+                    status = "SUCCESS"
+                else:
+                    status = "FAILED"
+                    error_msg = f"回读校验不一致：期望 {target_val}，实际回读 {readback_val}"
             else:
-                error_msg = f"当前协议 {device.get('protocol')} 暂未开放远程写入"
-        except asyncio.TimeoutError:
+                error_msg = f"当前协议 {proto} 暂未开放远程写入"
+        except (asyncio.TimeoutError, ModbusTimeoutError):
             status = "TIMEOUT"
             error_msg = f"指令执行与回读超过 {CONTROL_TIMEOUT_SEC}s 超时"
-        except S7Error as exc:
+        except (S7Error, ModbusError) as exc:
             status = "FAILED"
             error_msg = str(exc)
         except Exception as exc:

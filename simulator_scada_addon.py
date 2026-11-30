@@ -239,6 +239,180 @@ EXHAUST_SCRUBBER_CONTROL_SPECS: tuple[ControlSpec, ...] = (
     ("lead_lag_mode", "主备轮换模式", "bool", "", 0, 1.0, 0.0, 1.0, 3, 0, "fan_remote"),
 )
 
+AIR_COMPRESSOR_MONITOR_SPECS: tuple[MonitorSpec, ...] = (
+    ("run", "运行状态", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("fault", "综合故障", "bool", "", 0, 0.0, 0.0, 1.0),
+    ("remote", "远程控制状态", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("load_state", "加卸载状态", "u16", "", 0, 1.0, 0.0, 2.0),
+    ("discharge_press", "排气压力", "f32", "MPa", 2, 0.74, 0.0, 1.2),
+    ("discharge_temp", "排气温度", "f32", "℃", 1, 81.5, 20.0, 120.0),
+    ("header_press", "母管压力", "f32", "MPa", 2, 0.72, 0.0, 1.2),
+    ("current_a", "主机电流", "f32", "A", 1, 142.0, 0.0, 300.0),
+    ("power_kw", "实时功率", "f32", "kW", 1, 78.5, 0.0, 200.0),
+    ("oil_filter_dp", "油滤压差", "f32", "MPa", 2, 0.08, 0.0, 0.5),
+    ("air_filter_dp", "空滤压差", "f32", "MPa", 2, 0.04, 0.0, 0.5),
+    ("sep_dp", "油分压差", "f32", "MPa", 2, 0.12, 0.0, 0.5),
+    ("dryer_dew_t", "冷干机露点", "f32", "℃", 1, 3.4, -20.0, 30.0),
+)
+
+AIR_COMPRESSOR_CONTROL_SPECS: tuple[ControlSpec, ...] = (
+    ("start_stop_cmd", "空压机启停指令", "bool", "", 0, 1.0, 0.0, 1.0, 2, 1, "remote"),
+    ("load_unload_cmd", "手动加卸载指令", "bool", "", 0, 1.0, 0.0, 1.0, 2, 0, "remote"),
+    ("load_press_sp", "加载压力设定", "f32", "MPa", 2, 0.68, 0.55, 0.75, 3, 0, "remote"),
+    ("unload_press_sp", "卸载压力设定", "f32", "MPa", 2, 0.80, 0.75, 0.90, 3, 0, "remote"),
+    ("lead_lag_mode", "主备联控模式", "bool", "", 0, 1.0, 0.0, 1.0, 3, 0, "remote"),
+)
+
+VACUUM_PUMP_MONITOR_SPECS: tuple[MonitorSpec, ...] = (
+    ("run", "运行状态", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("fault", "综合故障", "bool", "", 0, 0.0, 0.0, 1.0),
+    ("remote", "远程控制状态", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("header_vac", "母管真空度", "f32", "kPa", 1, -82.5, -101.0, 0.0),
+    ("pump_temp", "泵体温度", "f32", "℃", 1, 64.0, 15.0, 110.0),
+    ("current_a", "运行电流", "f32", "A", 1, 26.4, 0.0, 100.0),
+    ("power_kw", "实时功率", "f32", "kW", 1, 14.2, 0.0, 60.0),
+    ("oil_or_water_lvl", "油/液位", "f32", "%", 1, 84.0, 0.0, 100.0),
+    ("inlet_valve_fb", "进气阀反馈", "bool", "", 0, 1.0, 0.0, 1.0),
+)
+
+VACUUM_PUMP_CONTROL_SPECS: tuple[ControlSpec, ...] = (
+    ("start_stop_cmd", "真空泵启停指令", "bool", "", 0, 1.0, 0.0, 1.0, 2, 0, "remote"),
+    ("inlet_valve_cmd", "进气阀控制指令", "bool", "", 0, 1.0, 0.0, 1.0, 2, 0, "remote"),
+    ("vac_start_sp", "启泵真空度设定", "f32", "kPa", 1, -75.0, -95.0, -60.0, 3, 0, "remote"),
+    ("vac_stop_sp", "停泵真空度设定", "f32", "kPa", 1, -88.0, -98.0, -75.0, 3, 0, "remote"),
+    ("auto_rotate", "自动轮换模式", "bool", "", 0, 1.0, 0.0, 1.0, 3, 0, "remote"),
+)
+
+GAS_STATION_MONITOR_SPECS: tuple[MonitorSpec, ...] = (
+    ("run", "运行状态", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("fault", "综合故障", "bool", "", 0, 0.0, 0.0, 1.0),
+    ("remote", "远程控制状态", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("n2_purity", "氮气纯度", "f32", "%", 2, 99.94, 95.0, 100.0),
+    ("o2_ppm", "残氧含量", "f32", "ppm", 1, 600.0, 0.0, 50000.0),
+    ("dew_temp", "露点温度", "f32", "℃", 1, -42.5, -70.0, 20.0),
+    ("header_press", "供气母管压力", "f32", "MPa", 2, 0.62, 0.0, 1.0),
+    ("flow_nm3h", "瞬时产气流量", "f32", "Nm³/h", 1, 185.0, 0.0, 500.0),
+    ("tank_lvl", "储罐液位", "f32", "%", 1, 76.0, 0.0, 100.0),
+    ("tower_state", "吸附塔切换状态", "bool", "", 0, 1.0, 0.0, 1.0),
+)
+
+GAS_STATION_CONTROL_SPECS: tuple[ControlSpec, ...] = (
+    ("start_stop_cmd", "制氮机启停指令", "bool", "", 0, 1.0, 0.0, 1.0, 2, 0, "remote"),
+    ("purity_low_sp", "纯度下限设定", "f32", "%", 2, 99.9, 99.0, 99.99, 3, 0, "remote"),
+    ("press_sp", "供气压力设定", "f32", "MPa", 2, 0.62, 0.4, 0.8, 3, 0, "remote"),
+    ("vent_valve_cmd", "排空阀控制", "bool", "", 0, 0.0, 0.0, 1.0, 3, 0, "remote"),
+)
+
+PURE_WATER_MONITOR_SPECS: tuple[MonitorSpec, ...] = (
+    ("raw_tank_lvl", "原水箱液位", "f32", "%", 1, 78.0, 0.0, 100.0),
+    ("pure_tank_lvl", "纯水箱液位", "f32", "%", 1, 85.0, 0.0, 100.0),
+    ("ro_in_press", "RO进水压力", "f32", "MPa", 2, 1.15, 0.0, 2.0),
+    ("ro_out_press", "RO浓水压力", "f32", "MPa", 2, 0.92, 0.0, 2.0),
+    ("ro_dp", "RO膜压差", "f32", "MPa", 2, 0.23, 0.0, 1.0),
+    ("cond_us", "产水电导率", "f32", "μS/cm", 2, 1.4, 0.0, 50.0),
+    ("res_mohm", "EDI电阻率", "f32", "MΩ·cm", 1, 16.8, 0.0, 18.2),
+    ("prod_flow", "产水流量", "f32", "m³/h", 1, 18.5, 0.0, 50.0),
+    ("conc_flow", "浓水流量", "f32", "m³/h", 1, 4.2, 0.0, 20.0),
+    ("raw_pump_run", "原水泵运行", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("hp_pump_run", "高压泵运行", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("supply_pump_run", "供水泵运行", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("uv_run", "UV杀菌运行", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("fault", "综合故障", "bool", "", 0, 0.0, 0.0, 1.0),
+    ("remote", "远程控制状态", "bool", "", 0, 1.0, 0.0, 1.0),
+)
+
+PURE_WATER_CONTROL_SPECS: tuple[ControlSpec, ...] = (
+    ("sys_mode", "系统运行模式", "u16", "", 0, 1.0, 0.0, 2.0, 2, 0, "remote"),
+    ("raw_pump_cmd", "原水泵启停指令", "bool", "", 0, 1.0, 0.0, 1.0, 2, 0, "remote"),
+    ("hp_pump_cmd", "高压泵启停指令", "bool", "", 0, 1.0, 0.0, 1.0, 2, 1, "remote"),
+    ("supply_pump_cmd", "供水泵启停指令", "bool", "", 0, 1.0, 0.0, 1.0, 2, 0, "remote"),
+    ("flush_valve_cmd", "冲洗阀控制指令", "bool", "", 0, 0.0, 0.0, 1.0, 3, 0, "remote"),
+    ("cond_alarm_sp", "电导率报警上限", "f32", "μS/cm", 1, 5.0, 0.5, 10.0, 3, 0, "remote"),
+)
+
+WASTEWATER_MONITOR_SPECS: tuple[MonitorSpec, ...] = (
+    ("eq_tank_lvl", "调节池液位", "f32", "%", 1, 62.0, 0.0, 100.0),
+    ("eff_tank_lvl", "排放池液位", "f32", "%", 1, 48.0, 0.0, 100.0),
+    ("ph_val", "出水pH值", "f32", "pH", 2, 7.25, 0.0, 14.0),
+    ("orp_mv", "氧化还原电位ORP", "f32", "mV", 1, 265.0, -500.0, 1000.0),
+    ("cod_mgl", "出水COD浓度", "f32", "mg/L", 1, 38.0, 0.0, 500.0),
+    ("nh3n_mgl", "出水氨氮浓度", "f32", "mg/L", 1, 2.4, 0.0, 50.0),
+    ("eff_flow", "排放流量", "f32", "m³/h", 1, 14.6, 0.0, 100.0),
+    ("lift_pump_run", "提升泵运行", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("blower_run", "曝气风机运行", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("mixer_run", "搅拌机运行", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("dosing_pump_run", "加药泵运行", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("discharge_valve_fb", "排放电动阀反馈", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("fault", "综合故障", "bool", "", 0, 0.0, 0.0, 1.0),
+    ("remote", "远程控制状态", "bool", "", 0, 1.0, 0.0, 1.0),
+)
+
+WASTEWATER_CONTROL_SPECS: tuple[ControlSpec, ...] = (
+    ("lift_pump_cmd", "提升泵启停指令", "bool", "", 0, 1.0, 0.0, 1.0, 2, 0, "remote"),
+    ("blower_cmd", "曝气风机启停指令", "bool", "", 0, 1.0, 0.0, 1.0, 2, 0, "remote"),
+    ("mixer_cmd", "搅拌机启停指令", "bool", "", 0, 1.0, 0.0, 1.0, 2, 0, "remote"),
+    ("dosing_freq_sp", "加药泵频率设定", "f32", "Hz", 1, 28.0, 0.0, 50.0, 3, 0, "remote"),
+    ("discharge_valve_cmd", "排放阀控制指令", "bool", "", 0, 1.0, 0.0, 1.0, 2, 1, "remote"),
+    ("ph_low_sp", "pH下限设定", "f32", "pH", 1, 6.5, 6.0, 7.0, 3, 0, "remote"),
+    ("ph_high_sp", "pH上限设定", "f32", "pH", 1, 8.5, 7.5, 9.0, 3, 0, "remote"),
+)
+
+SAFETY_MONITOR_SPECS: tuple[MonitorSpec, ...] = (
+    ("fire_tank_lvl", "消防水箱液位", "f32", "%", 1, 94.0, 0.0, 100.0),
+    ("sprinkler_press", "喷淋管网压力", "f32", "MPa", 2, 0.78, 0.0, 1.6),
+    ("hydrant_press", "消火栓管网压力", "f32", "MPa", 2, 0.82, 0.0, 1.6),
+    ("fire_pump_run", "消防泵运行状态", "bool", "", 0, 0.0, 0.0, 1.0),
+    ("fire_pump_auto", "消防泵自动巡检", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("fire_pump_fault", "消防泵故障", "bool", "", 0, 0.0, 0.0, 1.0),
+    ("leak_zone_alarm", "漏液报警状态", "bool", "", 0, 0.0, 0.0, 1.0),
+    ("gas_lel_pct", "可燃气体浓度", "f32", "%LEL", 1, 0.4, 0.0, 100.0),
+    ("gas_toxic_ppm", "有毒气体浓度", "f32", "ppm", 1, 0.2, 0.0, 50.0),
+)
+
+POWER_DIST_MONITOR_SPECS: tuple[MonitorSpec, ...] = (
+    ("breaker_state", "主断路器状态", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("trip_fault", "跳闸故障", "bool", "", 0, 0.0, 0.0, 1.0),
+    ("remote", "远程控制状态", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("u_ab", "AB线电压", "f32", "V", 1, 401.2, 300.0, 460.0),
+    ("u_bc", "BC线电压", "f32", "V", 1, 400.8, 300.0, 460.0),
+    ("u_ca", "CA线电压", "f32", "V", 1, 401.5, 300.0, 460.0),
+    ("i_a", "A相电流", "f32", "A", 1, 485.0, 0.0, 1600.0),
+    ("i_b", "B相电流", "f32", "A", 1, 492.0, 0.0, 1600.0),
+    ("i_c", "C相电流", "f32", "A", 1, 478.0, 0.0, 1600.0),
+    ("p_kw", "总有功功率", "f32", "kW", 1, 326.5, 0.0, 1200.0),
+    ("pf", "总功率因数", "f32", "", 2, 0.96, 0.0, 1.0),
+    ("tx_temp_a", "A相绕组温度", "f32", "℃", 1, 64.2, 10.0, 150.0),
+    ("tx_temp_b", "B相绕组温度", "f32", "℃", 1, 66.8, 10.0, 150.0),
+    ("tx_temp_c", "C相绕组温度", "f32", "℃", 1, 63.5, 10.0, 150.0),
+    ("busbar_temp", "母排温度", "f32", "℃", 1, 48.5, 10.0, 120.0),
+    ("tx_fan_run", "冷却风机运行", "bool", "", 0, 1.0, 0.0, 1.0),
+)
+
+POWER_DIST_CONTROL_SPECS: tuple[ControlSpec, ...] = (
+    ("tx_fan_cmd", "冷却风机启停指令", "bool", "", 0, 1.0, 0.0, 1.0, 2, 0, "remote"),
+)
+
+UPS_GENERATOR_MONITOR_SPECS: tuple[MonitorSpec, ...] = (
+    ("ups_mode", "UPS运行模式", "u16", "", 0, 1.0, 1.0, 3.0),
+    ("load_pct", "UPS负载率", "f32", "%", 1, 46.5, 0.0, 110.0),
+    ("power_kw", "输出功率", "f32", "kW", 1, 55.8, 0.0, 200.0),
+    ("batt_soc", "蓄电池SOC", "f32", "%", 1, 99.0, 0.0, 100.0),
+    ("batt_volt", "蓄电池电压", "f32", "V", 1, 538.4, 400.0, 600.0),
+    ("batt_temp", "电池环境温度", "f32", "℃", 1, 24.6, 0.0, 60.0),
+    ("bypass_alarm", "旁路切换告警", "bool", "", 0, 0.0, 0.0, 1.0),
+    ("gen_run", "柴发运行状态", "bool", "", 0, 0.0, 0.0, 1.0),
+    ("gen_fault", "柴发故障", "bool", "", 0, 0.0, 0.0, 1.0),
+    ("gen_auto", "柴发自动就绪", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("fuel_lvl", "日用油箱液位", "f32", "%", 1, 88.0, 0.0, 100.0),
+    ("coolant_temp", "冷却液温度", "f32", "℃", 1, 32.0, 0.0, 110.0),
+    ("ats_pos", "ATS双电源位置", "bool", "", 0, 1.0, 0.0, 1.0),
+    ("remote", "远程控制状态", "bool", "", 0, 1.0, 0.0, 1.0),
+)
+
+UPS_GENERATOR_CONTROL_SPECS: tuple[ControlSpec, ...] = (
+    ("gen_test_cmd", "柴发空载试机指令", "bool", "", 0, 0.0, 0.0, 1.0, 3, 1, "remote"),
+)
+
 EQUIPMENT_SPECS: dict[str, tuple[tuple[MonitorSpec, ...], tuple[ControlSpec, ...]]] = {
     "chiller": (CHILLER_MONITOR_SPECS, CHILLER_CONTROL_SPECS),
     "pump_station": (PUMP_STATION_MONITOR_SPECS, PUMP_STATION_CONTROL_SPECS),
@@ -247,6 +421,14 @@ EQUIPMENT_SPECS: dict[str, tuple[tuple[MonitorSpec, ...], tuple[ControlSpec, ...
     "cooling_tower": (COOLING_TOWER_MONITOR_SPECS, COOLING_TOWER_CONTROL_SPECS),
     "heat_pump": (HEAT_PUMP_MONITOR_SPECS, HEAT_PUMP_CONTROL_SPECS),
     "exhaust_scrubber": (EXHAUST_SCRUBBER_MONITOR_SPECS, EXHAUST_SCRUBBER_CONTROL_SPECS),
+    "air_compressor": (AIR_COMPRESSOR_MONITOR_SPECS, AIR_COMPRESSOR_CONTROL_SPECS),
+    "vacuum_pump": (VACUUM_PUMP_MONITOR_SPECS, VACUUM_PUMP_CONTROL_SPECS),
+    "gas_station": (GAS_STATION_MONITOR_SPECS, GAS_STATION_CONTROL_SPECS),
+    "pure_water": (PURE_WATER_MONITOR_SPECS, PURE_WATER_CONTROL_SPECS),
+    "wastewater": (WASTEWATER_MONITOR_SPECS, WASTEWATER_CONTROL_SPECS),
+    "safety_monitor": (SAFETY_MONITOR_SPECS, ()),
+    "power_dist": (POWER_DIST_MONITOR_SPECS, POWER_DIST_CONTROL_SPECS),
+    "ups_generator": (UPS_GENERATOR_MONITOR_SPECS, UPS_GENERATOR_CONTROL_SPECS),
 }
 
 # Phase 2 跨五栋 16 台新增标杆设备（不含已有的 A-AHU-203）
@@ -267,6 +449,27 @@ PHASE2_DEVICES_SPECS: tuple[tuple[str, str, str, str, str, float, float, str], .
     ("D-HP-01", "D", "RF", "heat_pump", "heat_pump_v1", 52.0, 46.0, "D栋楼顶空气源热泵"),
     ("F-PUMP-101", "F", "B1", "pump_station", "pump_station_v1", 48.0, 44.0, "F栋B1水泵组与换热站"),
     ("F-EXH-01", "F", "RF", "exhaust_scrubber", "exhaust_scrubber_v1", 54.0, 46.0, "F栋楼顶排风机与废气洗涤塔"),
+)
+
+# Phase 3.1 跨五栋 16 台动力/水务/配电标杆设备（补齐全部 16 大类）
+# (name, building_code, floor_no, equipment_type, template_id, pos_x, pos_y, remark, is_controllable)
+PHASE3_DEVICES_SPECS: tuple[tuple[str, str, str, str, str, float, float, str, int], ...] = (
+    ("A-AC-101", "A", "1F", "air_compressor", "air_compressor_v1", 62.0, 34.0, "A栋1F螺杆空压机（1#主机）", 1),
+    ("B-AC-101", "B", "1F", "air_compressor", "air_compressor_v1", 62.0, 34.0, "B栋1F螺杆空压机", 1),
+    ("A-VP-101", "A", "B1", "vacuum_pump", "vacuum_pump_v1", 82.0, 74.0, "A栋B1干式真空泵组", 1),
+    ("C-VP-101", "C", "B1", "vacuum_pump", "vacuum_pump_v1", 78.0, 70.0, "C栋B1真空泵组", 1),
+    ("A-N2-101", "A", "1F", "gas_station", "gas_station_v1", 84.0, 34.0, "A栋1F PSA制氮机与气体站", 1),
+    ("D-N2-101", "D", "1F", "gas_station", "gas_station_v1", 84.0, 34.0, "D栋1F制氮机与气体站", 1),
+    ("A-PW-101", "A", "B1", "pure_water", "pure_water_v1", 26.0, 74.0, "A栋B1 RO/EDI纯水系统", 1),
+    ("B-PW-101", "B", "B1", "pure_water", "pure_water_v1", 28.0, 72.0, "B栋B1 RO/EDI纯水系统", 1),
+    ("A-WWT-101", "A", "B1", "wastewater", "wastewater_v1", 54.0, 74.0, "A栋B1污水处理站(WWT)", 1),
+    ("F-WWT-101", "F", "B1", "wastewater", "wastewater_v1", 54.0, 72.0, "F栋B1污水处理站(WWT)", 1),
+    ("A-SAFE-B1", "A", "B1", "safety_monitor", "safety_monitor_v1", 86.0, 26.0, "A栋B1消防水务与漏液/气体安全监测（只监不控）", 0),
+    ("A-SAFE-2F", "A", "2F", "safety_monitor", "safety_monitor_v1", 20.0, 74.0, "A栋2F洁净区漏液与气体安全监测（只监不控）", 0),
+    ("A-TX-101", "A", "1F", "power_dist", "power_dist_v1", 22.0, 34.0, "A栋1F 10kV/0.4kV干式变压器与配电柜", 1),
+    ("C-TX-101", "C", "1F", "power_dist", "power_dist_v1", 24.0, 36.0, "C栋1F干式变压器与配电柜", 1),
+    ("A-UPS-101", "A", "1F", "ups_generator", "ups_generator_v1", 42.0, 34.0, "A栋1F UPS与柴油发电机组", 1),
+    ("D-UPS-101", "D", "1F", "ups_generator", "ups_generator_v1", 42.0, 34.0, "D栋1F UPS与柴油发电机组", 1),
 )
 
 DEMO_USERS: tuple[tuple[str, str, int], ...] = (
@@ -383,7 +586,9 @@ def _ensure_scada_device(
     pos_x: float,
     pos_y: float,
     remark: str,
+    is_controllable: int = 1,
 ) -> int:
+    ctrl_flag = 1 if int(is_controllable) else 0
     row = conn.execute("SELECT id, pos_x, pos_y FROM device WHERE name=? LIMIT 1", (name,)).fetchone()
     if row is not None:
         dev_id = int(row["id"])
@@ -394,9 +599,9 @@ def _ensure_scada_device(
         conn.execute(
             "UPDATE device SET node_id=?, building_node_id=?, floor_node_id=?, "
             "equipment_type=?, template_id=?, protocol='simulate', "
-            "is_controllable=1, is_enabled=1, pos_x=?, pos_y=? "
+            "is_controllable=?, is_enabled=1, pos_x=?, pos_y=? "
             "WHERE id=?",
-            (floor_id, building_id, floor_id, equipment_type, template_id, px, py, dev_id),
+            (floor_id, building_id, floor_id, equipment_type, template_id, ctrl_flag, px, py, dev_id),
         )
         return dev_id
     now = int(time.time())
@@ -406,8 +611,8 @@ def _ensure_scada_device(
         " is_enabled, is_demo, last_ok_at, remark, is_controllable, "
         " equipment_type, building_node_id, floor_node_id, template_id, pos_x, pos_y) "
         "VALUES (?, ?, 'simulate', '127.0.0.1', 502, 3000, 2, 10, "
-        " 1, 1, ?, ?, 1, ?, ?, ?, ?, ?, ?)",
-        (name, floor_id, now, remark, equipment_type, building_id, floor_id, template_id, pos_x, pos_y),
+        " 1, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (name, floor_id, now, remark, ctrl_flag, equipment_type, building_id, floor_id, template_id, pos_x, pos_y),
     )
     return int(cur.lastrowid or 0)
 
@@ -654,6 +859,7 @@ def _provision_typed_device(
     pos_y: float,
     remark: str,
     rng: random.Random,
+    is_controllable: int = 1,
 ) -> dict[str, Any]:
     dev_id = _ensure_scada_device(
         conn,
@@ -665,6 +871,7 @@ def _provision_typed_device(
         pos_x=pos_x,
         pos_y=pos_y,
         remark=remark,
+        is_controllable=is_controllable,
     )
     if equipment_type == "ahu":
         mon_specs = tuple(
@@ -809,6 +1016,23 @@ def ensure_scada_baseline(
                 rng=r,
             )
 
+        # 3. Phase 3.1 跨五栋 16 台动力/水务/配电标杆设备（凑齐全部 16 大类）
+        phase3_devices: dict[str, dict[str, Any]] = {}
+        for d_name, b_code, f_no, eq_type, tpl_id, px, py, remark, ctrl_flag in PHASE3_DEVICES_SPECS:
+            phase3_devices[d_name] = _provision_typed_device(
+                c,
+                name=d_name,
+                building_id=buildings[b_code],
+                floor_id=floors[b_code][f_no],
+                equipment_type=eq_type,
+                template_id=tpl_id,
+                pos_x=px,
+                pos_y=py,
+                remark=remark,
+                rng=r,
+                is_controllable=ctrl_flag,
+            )
+
         return {
             "site_id": site_id,
             "buildings": buildings,
@@ -817,6 +1041,7 @@ def ensure_scada_baseline(
             "points": points,
             "init_values": init_values,
             "devices": devices,
+            "phase3_devices": phase3_devices,
         }
 
     if conn is not None:
@@ -1238,6 +1463,252 @@ def _simulate_exhaust_scrubber_step(val_fn: Any, r: random.Random) -> dict[str, 
     }
 
 
+def _simulate_air_compressor_step(val_fn: Any, r: random.Random) -> dict[str, float]:
+    run_cmd = 1.0 if val_fn("start_stop_cmd", 1.0) >= 0.5 else 0.0
+    load_cmd = 1.0 if val_fn("load_unload_cmd", 1.0) >= 0.5 else 0.0
+    load_sp = val_fn("load_press_sp", 0.68)
+    unload_sp = val_fn("unload_press_sp", 0.80)
+    mid_press = (load_sp + unload_sp) * 0.5
+
+    if run_cmd < 0.5:
+        load_state = 0.0
+        target_disch_p = 0.12
+        target_header_p = max(0.20, val_fn("header_press", 0.72) - 0.04)
+        target_temp = 38.0
+        target_curr = 0.0
+        target_pwr = 0.0
+    elif load_cmd >= 0.5:
+        load_state = 1.0
+        target_disch_p = mid_press + 0.02
+        target_header_p = mid_press
+        target_temp = 81.5
+        target_curr = 142.0
+        target_pwr = 78.5
+    else:
+        load_state = 2.0
+        target_disch_p = max(0.35, load_sp - 0.08)
+        target_header_p = max(0.45, load_sp - 0.03)
+        target_temp = 66.0
+        target_curr = 46.0
+        target_pwr = 24.5
+
+    cur_dp = val_fn("discharge_press", 0.74)
+    cur_hp = val_fn("header_press", 0.72)
+    cur_dt = val_fn("discharge_temp", 81.5)
+    cur_ia = val_fn("current_a", 142.0)
+    cur_pw = val_fn("power_kw", 78.5)
+
+    return {
+        "run": run_cmd,
+        "load_state": load_state,
+        "discharge_press": round(max(0.0, cur_dp + (target_disch_p - cur_dp) * 0.45 + r.uniform(-0.01, 0.01)), 2),
+        "header_press": round(max(0.0, cur_hp + (target_header_p - cur_hp) * 0.4 + r.uniform(-0.01, 0.01)), 2),
+        "discharge_temp": round(max(20.0, cur_dt + (target_temp - cur_dt) * 0.35 + r.uniform(-0.4, 0.4)), 1),
+        "current_a": round(max(0.0, cur_ia + (target_curr - cur_ia) * 0.5 + (r.uniform(-1.5, 1.5) if run_cmd else 0.0)), 1),
+        "power_kw": round(max(0.0, cur_pw + (target_pwr - cur_pw) * 0.5 + (r.uniform(-0.8, 0.8) if run_cmd else 0.0)), 1),
+        "oil_filter_dp": round(0.08 + r.uniform(-0.005, 0.005), 2),
+        "air_filter_dp": round(0.04 + r.uniform(-0.004, 0.004), 2),
+        "sep_dp": round(0.12 + r.uniform(-0.006, 0.006), 2),
+        "dryer_dew_t": round(3.4 + r.uniform(-0.2, 0.2), 1),
+    }
+
+
+def _simulate_vacuum_pump_step(val_fn: Any, r: random.Random) -> dict[str, float]:
+    run_cmd = 1.0 if val_fn("start_stop_cmd", 1.0) >= 0.5 else 0.0
+    valve_cmd = 1.0 if val_fn("inlet_valve_cmd", 1.0) >= 0.5 else 0.0
+    vac_start = val_fn("vac_start_sp", -75.0)
+    vac_stop = val_fn("vac_stop_sp", -88.0)
+    target_vac = (vac_start + vac_stop) * 0.5 if (run_cmd >= 0.5 and valve_cmd >= 0.5) else -15.0
+    target_temp = 64.0 if run_cmd >= 0.5 else 30.0
+    target_curr = 26.4 if run_cmd >= 0.5 else 0.0
+    target_pwr = 14.2 if run_cmd >= 0.5 else 0.0
+
+    cur_vac = val_fn("header_vac", -82.5)
+    cur_t = val_fn("pump_temp", 64.0)
+    cur_ia = val_fn("current_a", 26.4)
+    cur_pw = val_fn("power_kw", 14.2)
+
+    return {
+        "run": run_cmd,
+        "inlet_valve_fb": valve_cmd,
+        "header_vac": round(min(0.0, max(-100.0, cur_vac + (target_vac - cur_vac) * 0.4 + r.uniform(-0.6, 0.6))), 1),
+        "pump_temp": round(max(18.0, cur_t + (target_temp - cur_t) * 0.35 + r.uniform(-0.4, 0.4)), 1),
+        "current_a": round(max(0.0, cur_ia + (target_curr - cur_ia) * 0.5 + (r.uniform(-0.4, 0.4) if run_cmd else 0.0)), 1),
+        "power_kw": round(max(0.0, cur_pw + (target_pwr - cur_pw) * 0.5 + (r.uniform(-0.3, 0.3) if run_cmd else 0.0)), 1),
+        "oil_or_water_lvl": round(84.0 + r.uniform(-0.3, 0.3), 1),
+    }
+
+
+def _simulate_gas_station_step(val_fn: Any, r: random.Random) -> dict[str, float]:
+    run_cmd = 1.0 if val_fn("start_stop_cmd", 1.0) >= 0.5 else 0.0
+    press_sp = val_fn("press_sp", 0.62)
+    vent_cmd = 1.0 if val_fn("vent_valve_cmd", 0.0) >= 0.5 else 0.0
+
+    target_press = max(0.10, press_sp - (0.08 if vent_cmd else 0.0)) if run_cmd >= 0.5 else 0.15
+    target_flow = (185.0 if vent_cmd < 0.5 else 110.0) if run_cmd >= 0.5 else 0.0
+    target_purity = 99.94 if run_cmd >= 0.5 else 98.5
+
+    cur_p = val_fn("header_press", 0.62)
+    cur_f = val_fn("flow_nm3h", 185.0)
+    cur_pur = val_fn("n2_purity", 99.94)
+    new_pur = round(min(99.99, max(95.0, cur_pur + (target_purity - cur_pur) * 0.4 + r.uniform(-0.01, 0.01))), 2)
+    o2_ppm = round(max(50.0, (100.0 - new_pur) * 10000.0), 1)
+    tower_state = 0.0 if val_fn("tower_state", 1.0) >= 0.5 else 1.0
+
+    return {
+        "run": run_cmd,
+        "n2_purity": new_pur,
+        "o2_ppm": o2_ppm,
+        "dew_temp": round(-42.5 + r.uniform(-0.4, 0.4), 1),
+        "header_press": round(max(0.0, cur_p + (target_press - cur_p) * 0.4 + r.uniform(-0.01, 0.01)), 2),
+        "flow_nm3h": round(max(0.0, cur_f + (target_flow - cur_f) * 0.45 + (r.uniform(-2.0, 2.0) if run_cmd else 0.0)), 1),
+        "tank_lvl": round(76.0 + r.uniform(-0.4, 0.4), 1),
+        "tower_state": tower_state if run_cmd >= 0.5 else val_fn("tower_state", 1.0),
+    }
+
+
+def _simulate_pure_water_step(val_fn: Any, r: random.Random) -> dict[str, float]:
+    sys_mode = int(round(val_fn("sys_mode", 1.0)))  # 0=停机, 1=制水, 2=冲洗
+    raw_cmd = 1.0 if val_fn("raw_pump_cmd", 1.0) >= 0.5 else 0.0
+    hp_cmd = 1.0 if val_fn("hp_pump_cmd", 1.0) >= 0.5 else 0.0
+    sup_cmd = 1.0 if val_fn("supply_pump_cmd", 1.0) >= 0.5 else 0.0
+    flush_cmd = 1.0 if val_fn("flush_valve_cmd", 0.0) >= 0.5 else 0.0
+
+    if sys_mode == 0:
+        raw_run, hp_run, sup_run, uv_run = 0.0, 0.0, sup_cmd, 0.0
+        target_in_p, target_out_p = 0.05, 0.04
+        target_prod, target_conc = 0.0, 0.0
+        target_cond, target_res = 2.6, 12.5
+    elif sys_mode == 2 or flush_cmd >= 0.5:
+        raw_run, hp_run, sup_run, uv_run = 1.0, 0.0, sup_cmd, 1.0
+        target_in_p, target_out_p = 0.42, 0.35
+        target_prod, target_conc = 3.5, 12.0
+        target_cond, target_res = 3.8, 11.2
+    else:
+        raw_run, hp_run, sup_run, uv_run = raw_cmd, hp_cmd, sup_cmd, 1.0
+        active = 1.0 if (raw_run >= 0.5 and hp_run >= 0.5) else 0.0
+        target_in_p = 1.15 if active else 0.20
+        target_out_p = 0.92 if active else 0.16
+        target_prod = 18.5 if active else 0.0
+        target_conc = 4.2 if active else 0.0
+        target_cond = 1.4 if active else 2.2
+        target_res = 16.8 if active else 14.0
+
+    cur_in_p = val_fn("ro_in_press", 1.15)
+    cur_out_p = val_fn("ro_out_press", 0.92)
+    new_in_p = round(max(0.0, cur_in_p + (target_in_p - cur_in_p) * 0.45 + r.uniform(-0.01, 0.01)), 2)
+    new_out_p = round(max(0.0, cur_out_p + (target_out_p - cur_out_p) * 0.45 + r.uniform(-0.01, 0.01)), 2)
+    cur_prod = val_fn("prod_flow", 18.5)
+    cur_conc = val_fn("conc_flow", 4.2)
+    cur_cond = val_fn("cond_us", 1.4)
+    cur_res = val_fn("res_mohm", 16.8)
+
+    return {
+        "raw_tank_lvl": round(78.0 + r.uniform(-0.4, 0.4), 1),
+        "pure_tank_lvl": round(85.0 + r.uniform(-0.4, 0.4), 1),
+        "ro_in_press": new_in_p,
+        "ro_out_press": new_out_p,
+        "ro_dp": round(max(0.0, new_in_p - new_out_p), 2),
+        "cond_us": round(max(0.1, cur_cond + (target_cond - cur_cond) * 0.4 + r.uniform(-0.05, 0.05)), 2),
+        "res_mohm": round(min(18.2, max(0.5, cur_res + (target_res - cur_res) * 0.4 + r.uniform(-0.1, 0.1))), 1),
+        "prod_flow": round(max(0.0, cur_prod + (target_prod - cur_prod) * 0.5 + (r.uniform(-0.3, 0.3) if target_prod > 0 else 0.0)), 1),
+        "conc_flow": round(max(0.0, cur_conc + (target_conc - cur_conc) * 0.5 + (r.uniform(-0.1, 0.1) if target_conc > 0 else 0.0)), 1),
+        "raw_pump_run": raw_run,
+        "hp_pump_run": hp_run,
+        "supply_pump_run": sup_run,
+        "uv_run": uv_run,
+    }
+
+
+def _simulate_wastewater_step(val_fn: Any, r: random.Random) -> dict[str, float]:
+    lift_cmd = 1.0 if val_fn("lift_pump_cmd", 1.0) >= 0.5 else 0.0
+    blower_cmd = 1.0 if val_fn("blower_cmd", 1.0) >= 0.5 else 0.0
+    mixer_cmd = 1.0 if val_fn("mixer_cmd", 1.0) >= 0.5 else 0.0
+    dosing_freq = val_fn("dosing_freq_sp", 28.0)
+    disch_cmd = 1.0 if val_fn("discharge_valve_cmd", 1.0) >= 0.5 else 0.0
+
+    # 加药频率 28Hz 对应中性 7.25 pH，频率升高偏碱、降低偏酸
+    target_ph = 7.25 + (dosing_freq - 28.0) * 0.045
+    target_flow = 14.6 if (lift_cmd >= 0.5 and disch_cmd >= 0.5) else 0.0
+    target_cod = 38.0 if blower_cmd >= 0.5 else 62.0
+
+    cur_ph = val_fn("ph_val", 7.25)
+    cur_flow = val_fn("eff_flow", 14.6)
+    cur_cod = val_fn("cod_mgl", 38.0)
+
+    return {
+        "eq_tank_lvl": round(62.0 + r.uniform(-0.5, 0.5), 1),
+        "eff_tank_lvl": round(48.0 + r.uniform(-0.5, 0.5), 1),
+        "ph_val": round(min(14.0, max(0.0, cur_ph + (target_ph - cur_ph) * 0.4 + r.uniform(-0.04, 0.04))), 2),
+        "orp_mv": round(265.0 + r.uniform(-4.0, 4.0), 1),
+        "cod_mgl": round(max(5.0, cur_cod + (target_cod - cur_cod) * 0.35 + r.uniform(-0.8, 0.8)), 1),
+        "nh3n_mgl": round(2.4 + r.uniform(-0.1, 0.1), 1),
+        "eff_flow": round(max(0.0, cur_flow + (target_flow - cur_flow) * 0.5 + (r.uniform(-0.3, 0.3) if target_flow > 0 else 0.0)), 1),
+        "lift_pump_run": lift_cmd,
+        "blower_run": blower_cmd,
+        "mixer_run": mixer_cmd,
+        "dosing_pump_run": 1.0 if dosing_freq > 1.0 else 0.0,
+        "discharge_valve_fb": disch_cmd,
+    }
+
+
+def _simulate_safety_monitor_step(val_fn: Any, r: random.Random) -> dict[str, float]:
+    return {
+        "fire_tank_lvl": round(94.0 + r.uniform(-0.2, 0.2), 1),
+        "sprinkler_press": round(0.78 + r.uniform(-0.01, 0.01), 2),
+        "hydrant_press": round(0.82 + r.uniform(-0.01, 0.01), 2),
+        "fire_pump_run": 0.0,
+        "fire_pump_auto": 1.0,
+        "fire_pump_fault": 0.0,
+        "leak_zone_alarm": 0.0,
+        "gas_lel_pct": round(max(0.0, 0.4 + r.uniform(-0.1, 0.1)), 1),
+        "gas_toxic_ppm": round(max(0.0, 0.2 + r.uniform(-0.05, 0.05)), 1),
+    }
+
+
+def _simulate_power_dist_step(val_fn: Any, r: random.Random) -> dict[str, float]:
+    fan_cmd = 1.0 if val_fn("tx_fan_cmd", 1.0) >= 0.5 else 0.0
+    # 风机运行绕组温度稳定在 ~65℃，停机时逐步升高至 ~79℃
+    delta_t = 0.0 if fan_cmd >= 0.5 else 14.0
+    cur_ta = val_fn("tx_temp_a", 64.2)
+    cur_tb = val_fn("tx_temp_b", 66.8)
+    cur_tc = val_fn("tx_temp_c", 63.5)
+
+    return {
+        "u_ab": round(401.2 + r.uniform(-0.8, 0.8), 1),
+        "u_bc": round(400.8 + r.uniform(-0.8, 0.8), 1),
+        "u_ca": round(401.5 + r.uniform(-0.8, 0.8), 1),
+        "i_a": round(485.0 + r.uniform(-6.0, 6.0), 1),
+        "i_b": round(492.0 + r.uniform(-6.0, 6.0), 1),
+        "i_c": round(478.0 + r.uniform(-6.0, 6.0), 1),
+        "p_kw": round(326.5 + r.uniform(-4.0, 4.0), 1),
+        "pf": round(min(1.0, max(0.85, 0.96 + r.uniform(-0.01, 0.01))), 2),
+        "tx_temp_a": round(cur_ta + (64.2 + delta_t - cur_ta) * 0.35 + r.uniform(-0.3, 0.3), 1),
+        "tx_temp_b": round(cur_tb + (66.8 + delta_t - cur_tb) * 0.35 + r.uniform(-0.3, 0.3), 1),
+        "tx_temp_c": round(cur_tc + (63.5 + delta_t - cur_tc) * 0.35 + r.uniform(-0.3, 0.3), 1),
+        "busbar_temp": round(48.5 + r.uniform(-0.3, 0.3), 1),
+        "tx_fan_run": fan_cmd,
+    }
+
+
+def _simulate_ups_generator_step(val_fn: Any, r: random.Random) -> dict[str, float]:
+    gen_test = 1.0 if val_fn("gen_test_cmd", 0.0) >= 0.5 else 0.0
+    target_coolant = 78.0 if gen_test >= 0.5 else 32.0
+    cur_coolant = val_fn("coolant_temp", 32.0)
+    cur_fuel = val_fn("fuel_lvl", 88.0)
+
+    return {
+        "load_pct": round(46.5 + r.uniform(-0.8, 0.8), 1),
+        "power_kw": round(55.8 + r.uniform(-1.0, 1.0), 1),
+        "batt_soc": round(min(100.0, 99.0 + r.uniform(-0.2, 0.2)), 1),
+        "batt_volt": round(538.4 + r.uniform(-0.6, 0.6), 1),
+        "batt_temp": round(24.6 + r.uniform(-0.2, 0.2), 1),
+        "gen_run": gen_test,
+        "fuel_lvl": round(max(10.0, cur_fuel - (0.1 if gen_test >= 0.5 else 0.0)), 1),
+        "coolant_temp": round(cur_coolant + (target_coolant - cur_coolant) * 0.4 + r.uniform(-0.3, 0.3), 1),
+    }
+
+
 _SIMULATORS = {
     "ahu": _simulate_ahu_step,
     "chiller": _simulate_chiller_step,
@@ -1247,6 +1718,14 @@ _SIMULATORS = {
     "cooling_tower": _simulate_cooling_tower_step,
     "heat_pump": _simulate_heat_pump_step,
     "exhaust_scrubber": _simulate_exhaust_scrubber_step,
+    "air_compressor": _simulate_air_compressor_step,
+    "vacuum_pump": _simulate_vacuum_pump_step,
+    "gas_station": _simulate_gas_station_step,
+    "pure_water": _simulate_pure_water_step,
+    "wastewater": _simulate_wastewater_step,
+    "safety_monitor": _simulate_safety_monitor_step,
+    "power_dist": _simulate_power_dist_step,
+    "ups_generator": _simulate_ups_generator_step,
 }
 
 
@@ -1255,13 +1734,13 @@ def tick_scada_simulation(
     rng: random.Random | None = None,
     ts: int | None = None,
 ) -> int:
-    """读取当前控制设定值并按热力学/流体惯性模型平滑联动更新全部 8 类 SCADA 设备监测反馈点。"""
+    """读取当前控制设定值并按物理惯性模型平滑联动更新全部 16 类 SCADA 设备监测反馈点。"""
     if not ctx or "points" not in ctx:
         return 0
     r = rng or random.Random()
     now = int(ts if ts is not None else time.time())
 
-    # 汇总 A-AHU-203 与全部 Phase 2 设备列表
+    # 汇总 A-AHU-203 与全部 Phase 2 + Phase 3.1 设备列表
     all_entries: list[tuple[int, str, dict[str, int], dict[str, float]]] = [
         (
             int(ctx.get("ahu_device_id") or 0),
@@ -1270,14 +1749,15 @@ def tick_scada_simulation(
             ctx.get("init_values") or {},
         )
     ]
-    for dev_ctx in (ctx.get("devices") or {}).values():
-        if isinstance(dev_ctx, dict) and dev_ctx.get("points"):
-            all_entries.append((
-                int(dev_ctx.get("device_id") or 0),
-                str(dev_ctx.get("equipment_type") or ""),
-                dev_ctx["points"],
-                dev_ctx.get("init_values") or {},
-            ))
+    for group_key in ("devices", "phase3_devices"):
+        for dev_ctx in (ctx.get(group_key) or {}).values():
+            if isinstance(dev_ctx, dict) and dev_ctx.get("points"):
+                all_entries.append((
+                    int(dev_ctx.get("device_id") or 0),
+                    str(dev_ctx.get("equipment_type") or ""),
+                    dev_ctx["points"],
+                    dev_ctx.get("init_values") or {},
+                ))
 
     all_pids: list[int] = []
     for _, _, pts, _ in all_entries:

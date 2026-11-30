@@ -51,6 +51,7 @@
     overviewData: null,
     floorData: null,
     chillerPlantData: null,
+    airStationData: null,
     editMode: false,
     pendingNodeCoords: {},
     pendingDeviceCoords: {},
@@ -496,7 +497,18 @@
       return;
     }
 
-    var eqType = String((data.device && data.device.equipment_type) || "").toLowerCase();
+    var dev = (data && data.device) || {};
+    var eqType = String(dev.equipment_type || "").toLowerCase();
+    if (dev.is_controllable === 0 || dev.is_controllable === false || eqType === "safety_monitor") {
+      bar.innerHTML =
+        '<div class="scada-qb-readonly" role="status">' +
+        '  <span class="scada-qb-readonly-badge">🔒 安全锁定</span>' +
+        '  <span class="scada-qb-readonly-text">只监不控 · 安全硬件锁定（仅支持实时监视与报警确认）</span>' +
+        "</div>";
+      bar.hidden = false;
+      return;
+    }
+
     var items = [];
     var usedIds = {};
 
@@ -612,6 +624,55 @@
       addMotorItem("变频水泵", "pump_cmd", "freq_sp", "freq_fb", "pump_run", "pump_fault");
       addBoolItem("lead_lag_mode", "主备联锁", "一用一备", "单泵独立", "切换", false);
       addBoolItem("auto_rotate", "自动轮换", "已启用", "已关闭", "切换", false);
+    } else if (eqType === "air_compressor") {
+      addAnalogItem("load_press_sp", "加载压力", "MPa", true, "⚙ 设置");
+      addAnalogItem("unload_press_sp", "卸载压力", "MPa", true, "⚙ 设置");
+      addMotorItem("空压主机", "start_stop_cmd", null, null, "run", "fault");
+      addBoolItem("load_unload_cmd", "加卸载", "加载", "卸载", "切换", false);
+      addBoolItem("lead_lag_mode", "主备联控", "自动轮换", "单机独立", "切换", false);
+    } else if (eqType === "vacuum_pump") {
+      addAnalogItem("vac_start_sp", "启泵真空", "kPa", true, "⚙ 设置");
+      addAnalogItem("vac_stop_sp", "停泵真空", "kPa", true, "⚙ 设置");
+      addMotorItem("真空泵组", "start_stop_cmd", null, null, "run", "fault");
+      addBoolItem("inlet_valve_cmd", "进气阀", "开启", "关闭", "切换", false);
+      addBoolItem("auto_rotate", "自动轮换", "已启用", "手动固定", "切换", false);
+    } else if (eqType === "gas_station") {
+      addAnalogItem("purity_low_sp", "纯度下限", "%", true, "⚙ 设置");
+      addAnalogItem("press_sp", "供气压力", "MPa", true, "⚙ 设置");
+      addMotorItem("制氮机组", "start_stop_cmd", null, null, "run", "fault");
+      addBoolItem("vent_valve_cmd", "不合格排空阀", "排空开启", "正常关闭", "切换", false);
+    } else if (eqType === "pure_water") {
+      var pwModePt = resolvePointByRole(pts, "sys_mode");
+      if (pwModePt) {
+        markUsed(pwModePt);
+        var pwModeNum = Math.round(Number(pwModePt.value != null ? pwModePt.value : 1));
+        var pwModeTxt = pwModeNum === 0 ? "停机" : (pwModeNum === 2 ? "冲洗" : "制水");
+        var pwModeCls = pwModeNum === 1 ? "ok" : (pwModeNum === 2 ? "warn" : "muted");
+        items.push(
+          '<div class="scada-qb-item highlight">' +
+          '  <span class="scada-qb-label">运行模式</span>' +
+          '  <span class="scada-qb-val ' + pwModeCls + '">' + esc(pwModeTxt) + "</span>" +
+          '  <button type="button" class="scada-qb-btn primary" data-qb-role="sys_mode">制水/冲洗切换</button>' +
+          "</div>"
+        );
+      }
+      addMotorItem("原水泵", "raw_pump_cmd", null, null, "raw_pump_run", "fault");
+      addMotorItem("高压泵", "hp_pump_cmd", null, null, "hp_pump_run", "fault");
+      addMotorItem("供水泵", "supply_pump_cmd", null, null, "supply_pump_run", "fault");
+      addBoolItem("flush_valve_cmd", "冲洗阀", "开启", "关闭", "切换", false);
+      addAnalogItem("cond_alarm_sp", "电导上限", "μS/cm", false, "设置");
+    } else if (eqType === "wastewater") {
+      addAnalogItem("dosing_freq_sp", "加药频率", "Hz", true, "⚙ 设置");
+      addAnalogItem("ph_low_sp", "pH下限", "pH", false, "设置");
+      addAnalogItem("ph_high_sp", "pH上限", "pH", false, "设置");
+      addMotorItem("提升泵", "lift_pump_cmd", null, null, "lift_pump_run", "fault");
+      addMotorItem("曝气风机", "blower_cmd", null, null, "blower_run", "fault");
+      addMotorItem("搅拌机", "mixer_cmd", null, null, "mixer_run", "fault");
+      addBoolItem("discharge_valve_cmd", "排放阀", "开启", "关闭", "切换", false);
+    } else if (eqType === "power_dist") {
+      addMotorItem("变压器风机", "tx_fan_cmd", null, null, "tx_fan_run", "trip_fault");
+    } else if (eqType === "ups_generator") {
+      addBoolItem("gen_test_cmd", "柴发空载试机 (L3)", "试机中", "待机就绪", "试机切换", false);
     }
 
     var keys = Object.keys(pts);
@@ -659,6 +720,12 @@
         window.QecsHvacTemplates.update(host, data);
       } else {
         window.QecsHvacTemplates.render(host, data, openDrawer);
+      }
+    } else if (window.QecsPowerWaterTemplates && window.QecsPowerWaterTemplates.supports(eqType)) {
+      if (incremental && host.querySelector('.scada-pw-svg[data-eq-type="' + eqType + '"]')) {
+        window.QecsPowerWaterTemplates.update(host, data);
+      } else {
+        window.QecsPowerWaterTemplates.render(host, data, openDrawer);
       }
     } else {
       renderGenericDevice(data);
@@ -1243,6 +1310,7 @@
     S.modalKind = "architecture";
     var modal = showModal("系统通信架构与采集链路", '<div style="padding:24px;text-align:center;color:var(--sc-text-dim)">正在查询采集链路状态...</div>', false);
     if (!modal) return;
+    modal.classList.add("wide");
     try {
       var arch = await req("/api/scada/architecture");
       var protos = (arch && arch.protocols) || [];
@@ -1256,8 +1324,12 @@
           "</tr>"
         );
       }).join("");
+      var svgHtml = (window.QecsPowerWaterTemplates && typeof window.QecsPowerWaterTemplates.renderArchitectureSvg === "function")
+        ? '<div class="scada-arch-svg-wrap">' + window.QecsPowerWaterTemplates.renderArchitectureSvg(arch) + "</div>"
+        : "";
       var body = modal.querySelector(".scada-modal-body");
       body.innerHTML = [
+        svgHtml,
         '<div class="scada-arch-grid">',
         '  <div class="scada-arch-card"><div class="k">运行模式</div><div class="v" style="color:var(--sc-cyan)">' + esc(arch.data_mode) + '</div></div>',
         '  <div class="scada-arch-card"><div class="k">在线 / 总设备</div><div class="v" style="color:var(--sc-green)">' + arch.online_devices + " / " + arch.total_devices + '</div></div>',
@@ -1464,6 +1536,24 @@
     return eq === "chiller" || eq === "pump_station" || eq === "cooling_tower";
   }
 
+  function isAirStationEligibleFloor(floorData) {
+    if (!floorData) return false;
+    var fn = String(floorData.floor_no || "").toUpperCase().trim();
+    if (fn === "1F") return true;
+    var devs = Array.isArray(floorData.devices) ? floorData.devices : [];
+    for (var i = 0; i < devs.length; i++) {
+      var eq = String((devs[i] && devs[i].equipment_type) || "").toLowerCase();
+      if (eq === "air_compressor" || eq === "gas_station") return true;
+    }
+    return false;
+  }
+
+  function isAirStationDevice(dev) {
+    if (!dev) return false;
+    var eq = String(dev.equipment_type || "").toLowerCase();
+    return eq === "air_compressor" || eq === "gas_station";
+  }
+
   function getDefaultFloorForBuilding(code) {
     var b = findBuilding(code);
     if (b && b.floors && b.floors.length) {
@@ -1498,6 +1588,12 @@
       crumbs.push('<button type="button" class="scada-crumb-btn" data-crumb="building">' + esc(bName) + "</button>");
       crumbs.push('<span class="scada-crumb-sep">&gt;</span>');
       crumbs.push('<span class="scada-crumb-cur">冷站群控总图 (L2)</span>');
+    } else if (S.viewMode === "air_station") {
+      crumbs.push('<button type="button" class="scada-crumb-btn" data-crumb="site">园区总览</button>');
+      crumbs.push('<span class="scada-crumb-sep">&gt;</span>');
+      crumbs.push('<button type="button" class="scada-crumb-btn" data-crumb="building">' + esc(bName) + "</button>");
+      crumbs.push('<span class="scada-crumb-sep">&gt;</span>');
+      crumbs.push('<span class="scada-crumb-cur">空压与气体站总图 (L2)</span>');
     } else {
       var devName = (S.deviceData && S.deviceData.device && S.deviceData.device.name) || ("设备 #" + (S.activeDeviceId || ""));
       crumbs.push('<button type="button" class="scada-crumb-btn" data-crumb="site">园区总览</button>');
@@ -1533,11 +1629,17 @@
       if (S.viewMode === "floor" && isChillerPlantEligibleFloor(S.floorData)) {
         acts.push('<button type="button" class="scada-action-btn accent" data-va="open-chiller-plant">冷站群控总图 (L2)</button>');
       }
+      if (S.viewMode === "floor" && isAirStationEligibleFloor(S.floorData)) {
+        acts.push('<button type="button" class="scada-action-btn accent" data-va="open-air-station">空压与气体站总图 (L2)</button>');
+      }
     } else if (S.viewMode === "device") {
       if (S.deviceData && isChillerPlantDevice(S.deviceData.device)) {
         acts.push('<button type="button" class="scada-action-btn accent" data-va="open-chiller-plant">冷站群控总图 (L2)</button>');
       }
-    } else if (S.viewMode === "chiller_plant") {
+      if (S.deviceData && isAirStationDevice(S.deviceData.device)) {
+        acts.push('<button type="button" class="scada-action-btn accent" data-va="open-air-station">空压与气体站总图 (L2)</button>');
+      }
+    } else if (S.viewMode === "chiller_plant" || S.viewMode === "air_station") {
       acts.push('<button type="button" class="scada-action-btn" data-va="back-floor">返回楼层平面图 (L1)</button>');
     }
 
@@ -1589,6 +1691,9 @@
         },
         onOpenChillerPlant: function (bCode) {
           openChillerPlantView(bCode || S.activeBuildingCode, false);
+        },
+        onOpenAirStation: function (bCode) {
+          openAirStationView(bCode || S.activeBuildingCode, false);
         }
       });
     }
@@ -1702,6 +1807,42 @@
       }
     } catch (e) {
       if (!silent) showToast("加载冷站群控总图失败：" + e.message, true);
+    }
+  }
+
+  async function openAirStationView(buildingCode, silent) {
+    if (!S.mounted) return;
+    var bCode = String(buildingCode || S.activeBuildingCode || "A").toUpperCase();
+    if (!silent) {
+      closeDrawer();
+      S.editMode = false;
+      S.pendingNodeCoords = {};
+      S.pendingDeviceCoords = {};
+      S.viewMode = "air_station";
+      S.activeBuildingCode = bCode;
+      hideQuickBar();
+    }
+    try {
+      var data = await req("/api/scada/system/air-station?building_code=" + encodeURIComponent(bCode));
+      if (!S.mounted || S.viewMode !== "air_station") return;
+      S.airStationData = data;
+      renderTopTabs();
+      renderTree();
+      renderViewBar();
+      var host = S.rootEl && S.rootEl.querySelector("#sc-canvas-host");
+      if (host && window.QecsPowerWaterTemplates) {
+        if (silent && host._qecsPwMode === "air_station") {
+          window.QecsPowerWaterTemplates.updateAirStation(host, data);
+        } else {
+          window.QecsPowerWaterTemplates.renderAirStation(host, data, {
+            onSelectDevice: function (devId) {
+              if (devId) selectDevice(devId);
+            }
+          });
+        }
+      }
+    } catch (e) {
+      if (!silent) showToast("加载空压与气体站总图失败：" + e.message, true);
     }
   }
 
@@ -1856,6 +1997,8 @@
         openFloorView(S.activeBuildingCode, S.activeFloorNo, true, false);
       } else if (S.viewMode === "chiller_plant") {
         openChillerPlantView(S.activeBuildingCode, true);
+      } else if (S.viewMode === "air_station") {
+        openAirStationView(S.activeBuildingCode, true);
       }
     }, 4000);
   }
@@ -2146,6 +2289,8 @@
         handleCancelEdit();
       } else if (act === "open-chiller-plant") {
         openChillerPlantView(S.activeBuildingCode, false);
+      } else if (act === "open-air-station") {
+        openAirStationView(S.activeBuildingCode, false);
       } else if (act === "back-floor") {
         openFloorView(S.activeBuildingCode, S.activeFloorNo || getDefaultFloorForBuilding(S.activeBuildingCode), false, false);
       }
@@ -2281,6 +2426,8 @@
         openFloorView(S.activeBuildingCode, S.activeFloorNo, true, false);
       } else if (S.viewMode === "chiller_plant") {
         openChillerPlantView(S.activeBuildingCode, true);
+      } else if (S.viewMode === "air_station") {
+        openAirStationView(S.activeBuildingCode, true);
       }
       var wsOpen = S.ws && S.ws.readyState <= 1;
       var sseOpen = S.sse && S.sse.readyState <= 1;

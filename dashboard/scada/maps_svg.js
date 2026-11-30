@@ -78,12 +78,16 @@
       air_compressor: { label: '空压', tone: 'amber' },
       nitrogen: { label: '制氮', tone: 'cyan' },
       n2_generator: { label: '制氮', tone: 'cyan' },
+      gas_station: { label: '制氮', tone: 'cyan' },
       ro_edi: { label: '纯水', tone: 'blue' },
       pure_water: { label: '纯水', tone: 'blue' },
       wwt: { label: '污水', tone: 'slate' },
       wastewater: { label: '污水', tone: 'slate' },
       vacuum: { label: '真空', tone: 'slate' },
       vacuum_pump: { label: '真空', tone: 'slate' },
+      safety_monitor: { label: '安防', tone: 'amber' },
+      power_dist: { label: '配电', tone: 'amber' },
+      ups_generator: { label: 'UPS', tone: 'amber' },
       ups: { label: 'UPS', tone: 'amber' },
       transformer: { label: '配电', tone: 'amber' },
       power: { label: '配电', tone: 'amber' },
@@ -998,6 +1002,20 @@
     return false;
   }
 
+  function shouldShowAirStationBtn(floorData) {
+    if (!floorData) return false;
+    var fn = String(floorData.floor_no || '').toUpperCase().trim();
+    if (fn === '1F') return true;
+    var devices = Array.isArray(floorData.devices) ? floorData.devices : [];
+    for (var i = 0; i < devices.length; i++) {
+      var eq = String((devices[i] && devices[i].equipment_type) || '').toLowerCase().trim();
+      if (eq === 'air_compressor' || eq === 'gas_station') {
+        return true;
+      }
+    }
+    return false;
+  }
+
   function renderFloorMap(container, floorData, opts) {
     if (!container) return;
     ensureStyles();
@@ -1047,21 +1065,38 @@
     }
     stage.appendChild(hudTl);
 
-    /* Top-right Action Button: Open Chiller Plant L2 */
-    if (shouldShowChillerPlantBtn(data)) {
+    /* Top-right Action Buttons: Open Chiller Plant L2 / Air Station L2 */
+    var showChillerBtn = shouldShowChillerPlantBtn(data);
+    var showAirBtn = shouldShowAirStationBtn(data);
+    if (showChillerBtn || showAirBtn) {
       var hudTr = document.createElement('div');
       hudTr.className = 'scada-map-hud-tr';
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'scada-map-chiller-btn';
-      btn.textContent = '查看冷站群控总图 (L2)';
-      btn.addEventListener('click', function (ev) {
-        ev.stopPropagation();
-        if (typeof options.onOpenChillerPlant === 'function') {
-          options.onOpenChillerPlant(data.building_code);
-        }
-      });
-      hudTr.appendChild(btn);
+      if (showChillerBtn) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'scada-map-chiller-btn';
+        btn.textContent = '查看冷站群控总图 (L2)';
+        btn.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          if (typeof options.onOpenChillerPlant === 'function') {
+            options.onOpenChillerPlant(data.building_code);
+          }
+        });
+        hudTr.appendChild(btn);
+      }
+      if (showAirBtn) {
+        var airBtn = document.createElement('button');
+        airBtn.type = 'button';
+        airBtn.className = 'scada-map-chiller-btn';
+        airBtn.textContent = '空压与气体站总图 (L2)';
+        airBtn.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          if (typeof options.onOpenAirStation === 'function') {
+            options.onOpenAirStation(data.building_code);
+          }
+        });
+        hudTr.appendChild(airBtn);
+      }
       stage.appendChild(hudTr);
     }
 

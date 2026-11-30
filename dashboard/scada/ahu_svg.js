@@ -1,5 +1,5 @@
 /* ==========================================================================
-   QECS ISA-101 High-Performance HMI — Light 2.5D AHU SVG Renderer (A-AHU-203)
+   QECS ISA-101 High-Performance HMI — Realistic 2.5D Industrial Digital Twin AHU SVG Renderer
    Exports: window.QecsAhuSvg = { render(container, deviceData, onSelectControl), update(container, deviceData) }
    ========================================================================== */
 (function () {
@@ -46,18 +46,144 @@
     return { line: line, area: area };
   }
 
+  function buildFanImpeller(cx, cy, r, bindName, gradId, accentColor) {
+    var b = r * 0.78;
+    var s = r * 0.36;
+    var blades = [];
+    for (var a = 0; a < 6; a++) {
+      var deg = a * 60;
+      blades.push(
+        '        <path d="M' + cx + " " + cy + " C" + (cx - s * 0.35) + " " + (cy - b * 0.55) + ", " + (cx + s * 0.85) + " " + (cy - b) + ", " + (cx + s * 0.45) + " " + (cy - s * 0.35) + ' Z" fill="url(#' + gradId + ')" stroke="' + accentColor + '" stroke-width="0.6" transform="rotate(' + deg + " " + cx + " " + cy + ')"/>'
+      );
+    }
+    return [
+      '      <g class="scada-impeller" data-bind="' + bindName + '" data-running="1">',
+      '        <circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="none"/>',
+      blades.join("\n"),
+      '        <circle cx="' + cx + '" cy="' + cy + '" r="' + Math.round(r * 0.24) + '" fill="url(#ahuSteelHub)" stroke="' + accentColor + '" stroke-width="1.6"/>',
+      '        <circle cx="' + cx + '" cy="' + cy + '" r="2.8" fill="#E2E8F0"/>',
+      '      </g>'
+    ].join("\n");
+  }
+
   function svgTemplate() {
     return [
       '<svg class="scada-ahu-svg" viewBox="0 0 1180 570" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="A-AHU-203 洁净空调机组工艺流程图">',
       '  <defs>',
+      /* Sparkline Gradients */
       '    <linearGradient id="scSparkCyan" x1="0" y1="0" x2="0" y2="1">',
-      '      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.32"/>',
+      '      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.34"/>',
       '      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.0"/>',
       '    </linearGradient>',
       '    <linearGradient id="scSparkGreen" x1="0" y1="0" x2="0" y2="1">',
-      '      <stop offset="0%" stop-color="#22C55E" stop-opacity="0.28"/>',
+      '      <stop offset="0%" stop-color="#22C55E" stop-opacity="0.30"/>',
       '      <stop offset="100%" stop-color="#22C55E" stop-opacity="0.0"/>',
       '    </linearGradient>',
+
+      /* 2.5D Sheet-Metal Casing Gradients */
+      '    <linearGradient id="ahuTopFace" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop offset="0%" stop-color="#64748B" stop-opacity="0.65"/>',
+      '      <stop offset="45%" stop-color="#475569" stop-opacity="0.72"/>',
+      '      <stop offset="100%" stop-color="#334155" stop-opacity="0.88"/>',
+      '    </linearGradient>',
+      '    <linearGradient id="ahuSideFace" x1="0" y1="0" x2="1" y2="0">',
+      '      <stop offset="0%" stop-color="#1E293B" stop-opacity="0.95"/>',
+      '      <stop offset="100%" stop-color="#0F172A" stop-opacity="0.98"/>',
+      '    </linearGradient>',
+      '    <linearGradient id="ahuChamberBg" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop offset="0%" stop-color="#0B1324" stop-opacity="0.96"/>',
+      '      <stop offset="18%" stop-color="#111D33" stop-opacity="0.92"/>',
+      '      <stop offset="85%" stop-color="#0F172A" stop-opacity="0.95"/>',
+      '      <stop offset="100%" stop-color="#070D19" stop-opacity="0.98"/>',
+      '    </linearGradient>',
+      '    <linearGradient id="ahuMetalFrame" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop offset="0%" stop-color="#94A3B8"/>',
+      '      <stop offset="28%" stop-color="#CBD5E1"/>',
+      '      <stop offset="65%" stop-color="#64748B"/>',
+      '      <stop offset="100%" stop-color="#334155"/>',
+      '    </linearGradient>',
+      '    <linearGradient id="ahuBaseRail" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop offset="0%" stop-color="#64748B"/>',
+      '      <stop offset="45%" stop-color="#334155"/>',
+      '      <stop offset="100%" stop-color="#0F172A"/>',
+      '    </linearGradient>',
+
+      /* Duct & Pipe 3D Cylindrical Gradients */
+      '    <linearGradient id="ahuDuctMetal" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop offset="0%" stop-color="#475569" stop-opacity="0.92"/>',
+      '      <stop offset="22%" stop-color="#64748B" stop-opacity="0.85"/>',
+      '      <stop offset="78%" stop-color="#1E293B" stop-opacity="0.95"/>',
+      '      <stop offset="100%" stop-color="#0F172A" stop-opacity="0.98"/>',
+      '    </linearGradient>',
+      '    <linearGradient id="ahuPipeChwV" x1="0" y1="0" x2="1" y2="0">',
+      '      <stop offset="0%" stop-color="#0C4A6E"/>',
+      '      <stop offset="32%" stop-color="#38BDF8"/>',
+      '      <stop offset="62%" stop-color="#0284C7"/>',
+      '      <stop offset="100%" stop-color="#082F49"/>',
+      '    </linearGradient>',
+      '    <linearGradient id="ahuPipeChwH" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop offset="0%" stop-color="#0C4A6E"/>',
+      '      <stop offset="30%" stop-color="#7DD3FC"/>',
+      '      <stop offset="65%" stop-color="#0284C7"/>',
+      '      <stop offset="100%" stop-color="#082F49"/>',
+      '    </linearGradient>',
+      '    <linearGradient id="ahuPipeRetH" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop offset="0%" stop-color="#1E3A8A"/>',
+      '      <stop offset="30%" stop-color="#60A5FA"/>',
+      '      <stop offset="68%" stop-color="#2563EB"/>',
+      '      <stop offset="100%" stop-color="#172554"/>',
+      '    </linearGradient>',
+      '    <linearGradient id="ahuCopperCoil" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop offset="0%" stop-color="#FDE68A"/>',
+      '      <stop offset="35%" stop-color="#D97706"/>',
+      '      <stop offset="75%" stop-color="#92400E"/>',
+      '      <stop offset="100%" stop-color="#451A03"/>',
+      '    </linearGradient>',
+
+      /* Fan Volute, Motor & Impeller Gradients */
+      '    <radialGradient id="ahuVoluteGrad" cx="38%" cy="32%" r="68%">',
+      '      <stop offset="0%" stop-color="#475569"/>',
+      '      <stop offset="55%" stop-color="#1E293B"/>',
+      '      <stop offset="100%" stop-color="#090F1C"/>',
+      '    </radialGradient>',
+      '    <linearGradient id="ahuMotorCyl" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop offset="0%" stop-color="#334155"/>',
+      '      <stop offset="25%" stop-color="#94A3B8"/>',
+      '      <stop offset="55%" stop-color="#475569"/>',
+      '      <stop offset="100%" stop-color="#0F172A"/>',
+      '    </linearGradient>',
+      '    <linearGradient id="ahuBladeCyan" x1="0" y1="0" x2="1" y2="1">',
+      '      <stop offset="0%" stop-color="#BAE6FD"/>',
+      '      <stop offset="50%" stop-color="#38BDF8"/>',
+      '      <stop offset="100%" stop-color="#0369A1"/>',
+      '    </linearGradient>',
+      '    <linearGradient id="ahuBladeGreen" x1="0" y1="0" x2="1" y2="1">',
+      '      <stop offset="0%" stop-color="#BBF7D0"/>',
+      '      <stop offset="50%" stop-color="#4ADE80"/>',
+      '      <stop offset="100%" stop-color="#15803D"/>',
+      '    </linearGradient>',
+      '    <radialGradient id="ahuSteelHub" cx="35%" cy="35%" r="65%">',
+      '      <stop offset="0%" stop-color="#E2E8F0"/>',
+      '      <stop offset="60%" stop-color="#64748B"/>',
+      '      <stop offset="100%" stop-color="#1E293B"/>',
+      '    </radialGradient>',
+      '    <linearGradient id="ahuGlassGlare" x1="0" y1="0" x2="1" y2="1">',
+      '      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>',
+      '      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0.03"/>',
+      '      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.06"/>',
+      '    </linearGradient>',
+      '    <linearGradient id="ahuActuator" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop offset="0%" stop-color="#38BDF8"/>',
+      '      <stop offset="45%" stop-color="#0284C7"/>',
+      '      <stop offset="100%" stop-color="#0C4A6E"/>',
+      '    </linearGradient>',
+
+      /* Drop Shadow Filter */
+      '    <filter id="ahuDropShadow" x="-10%" y="-10%" width="125%" height="130%">',
+      '      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#020617" flood-opacity="0.45"/>',
+      '    </filter>',
+
+      /* Flow Markers */
       '    <marker id="scArrowCyan" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">',
       '      <path d="M 1 1 L 9 5 L 1 9 z" fill="#38BDF8"/>',
       '    </marker>',
@@ -71,7 +197,7 @@
       '    <rect x="16" y="12" width="1148" height="48" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
       '    <circle data-bind="online-dot" cx="38" cy="36" r="6" fill="var(--sc-green)"/>',
       '    <text data-bind="dev-name" x="54" y="34" fill="var(--sc-text)" font-size="16" font-weight="700">A-AHU-203</text>',
-      '    <text data-bind="dev-loc" x="54" y="50" fill="var(--sc-text-sub)" font-size="11.5">A栋 · 2F 洁净空调机组 · ISA-101 轻2.5D工艺画面</text>',
+      '    <text data-bind="dev-loc" x="54" y="50" fill="var(--sc-text-sub)" font-size="11.5">A栋 · 2F 洁净空调机组 · 2.5D 工业数字孪生画面</text>',
 
       /* Manual Override Banner in Header */
       '    <g data-bind="header-manual-badge" style="display:none">',
@@ -92,61 +218,91 @@
       '      <text data-bind="freeze-text" x="664" y="40" fill="var(--sc-text)" font-size="11.5" font-weight="600">防冻开关: 正常</text>',
       '    </g>',
 
-      /* Header hint */
       '    <text x="1148" y="40" text-anchor="end" fill="var(--sc-text-sub)" font-size="11.5">点击风机 / 变频器 / 水阀 / 设定值打开 L4 控制抽屉</text>',
       '  </g>',
 
-      /* ---- 2.5D Air Duct Casing ---- */
-      '  <g id="ahu-duct-25d">',
-      /* Top axonometric bevel */
-      '    <polygon points="108,118 140,94 1068,94 1036,118" fill="var(--sc-duct-top)" stroke="var(--sc-duct-stroke)" stroke-width="1.5"/>',
-      /* Right side axonometric bevel */
-      '    <polygon points="1036,118 1068,94 1068,308 1036,332" fill="var(--sc-duct-side)" stroke="var(--sc-duct-stroke)" stroke-width="1.5"/>',
-      /* Front main chamber */
-      '    <rect x="108" y="118" width="928" height="214" fill="var(--sc-duct-front)" stroke="var(--sc-duct-stroke)" stroke-width="1.8"/>',
+      /* ---- 2.5D Double-Wall Insulated Sheet-Metal AHU Casing ---- */
+      '  <g id="ahu-duct-25d" filter="url(#ahuDropShadow)">',
+      /* Steel Base Skid & Vibration Isolators */
+      '    <rect x="104" y="332" width="936" height="12" rx="2" fill="url(#ahuBaseRail)" stroke="#475569" stroke-width="1.2"/>',
+      '    <polygon points="1040,332 1070,308 1070,320 1040,344" fill="#0F172A" stroke="#334155" stroke-width="1"/>',
+      '    <rect x="148" y="344" width="22" height="7" rx="1.5" fill="#334155"/><rect x="380" y="344" width="22" height="7" rx="1.5" fill="#334155"/>',
+      '    <rect x="640" y="344" width="22" height="7" rx="1.5" fill="#334155"/><rect x="974" y="344" width="22" height="7" rx="1.5" fill="#334155"/>',
 
-      /* Section dividers */
-      '    <line x1="340" y1="118" x2="340" y2="332" stroke="var(--sc-border-strong)" stroke-width="1.2" stroke-dasharray="4 4"/>',
-      '    <line x1="575" y1="118" x2="575" y2="332" stroke="var(--sc-border-strong)" stroke-width="1.2" stroke-dasharray="4 4"/>',
-      '    <line x1="825" y1="118" x2="825" y2="332" stroke="var(--sc-border-strong)" stroke-width="1.2" stroke-dasharray="4 4"/>',
+      /* Top Axonometric Insulated Roof */
+      '    <polygon points="108,118 142,92 1068,92 1036,118" fill="url(#ahuTopFace)" stroke="#64748B" stroke-width="1.4"/>',
+      /* Roof Flange Seams */
+      '    <line x1="340" y1="118" x2="374" y2="92" stroke="#94A3B8" stroke-width="1.6" stroke-opacity="0.7"/>',
+      '    <line x1="575" y1="118" x2="609" y2="92" stroke="#94A3B8" stroke-width="1.6" stroke-opacity="0.7"/>',
+      '    <line x1="825" y1="118" x2="859" y2="92" stroke="#94A3B8" stroke-width="1.6" stroke-opacity="0.7"/>',
+      /* Top Roof Highlight Strip */
+      '    <line x1="144" y1="95" x2="1062" y2="95" stroke="#E2E8F0" stroke-width="1.1" stroke-opacity="0.35"/>',
 
-      /* Section Top Labels */
-      '    <text x="224" y="110" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">01 · 回风段 RETURN</text>',
-      '    <text x="458" y="110" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">02 · 表冷段 COOLING COIL</text>',
-      '    <text x="700" y="110" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">03 · 送风段 SUPPLY FAN</text>',
-      '    <text x="932" y="110" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">04 · 高效过滤段 HEPA</text>',
+      /* Right Side Depth Panel */
+      '    <polygon points="1036,118 1068,92 1068,308 1036,332" fill="url(#ahuSideFace)" stroke="#475569" stroke-width="1.4"/>',
 
-      /* Intake Duct (Left) */
-      '    <rect x="20" y="182" width="88" height="72" rx="4" fill="var(--sc-duct-front)" stroke="var(--sc-duct-stroke)" stroke-width="1.5"/>',
-      '    <text x="64" y="172" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">回风进风</text>',
-      '    <line data-bind="flow-return-1" class="scada-flow-line" x1="28" y1="205" x2="98" y2="205" stroke="var(--sc-cyan)" stroke-width="2.4" marker-end="url(#scArrowCyan)"/>',
-      '    <line data-bind="flow-return-2" class="scada-flow-line" x1="28" y1="230" x2="98" y2="230" stroke="var(--sc-cyan)" stroke-width="2.4" marker-end="url(#scArrowCyan)"/>',
+      /* Front Double-Wall Insulated Casing Outer Frame */
+      '    <rect x="108" y="118" width="928" height="214" rx="3" fill="url(#ahuChamberBg)" stroke="url(#ahuMetalFrame)" stroke-width="3.2"/>',
+      /* Inner Bevel Trim */
+      '    <rect x="113" y="123" width="918" height="204" rx="2" fill="none" stroke="#334155" stroke-width="1"/>',
 
-      /* Internal Airflow Lines */
-      '    <line data-bind="flow-mid-1" class="scada-flow-line" x1="286" y1="218" x2="395" y2="218" stroke="var(--sc-cyan)" stroke-width="2.2" marker-end="url(#scArrowCyan)"/>',
-      '    <line data-bind="flow-mid-2" class="scada-flow-line" x1="518" y1="218" x2="622" y2="218" stroke="var(--sc-cyan)" stroke-width="2.2" marker-end="url(#scArrowCyan)"/>',
-      '    <line data-bind="flow-mid-3" class="scada-flow-line" x1="762" y1="218" x2="875" y2="218" stroke="var(--sc-cyan)" stroke-width="2.2" marker-end="url(#scArrowCyan)"/>',
+      /* Modular Section Bolted Flange Pillars */
+      '    <rect x="336" y="118" width="8" height="214" fill="url(#ahuMetalFrame)" stroke="#1E293B" stroke-width="0.9"/>',
+      '    <rect x="571" y="118" width="8" height="214" fill="url(#ahuMetalFrame)" stroke="#1E293B" stroke-width="0.9"/>',
+      '    <rect x="821" y="118" width="8" height="214" fill="url(#ahuMetalFrame)" stroke="#1E293B" stroke-width="0.9"/>',
+      /* Inspection Door Glare & Handles on Each Section */
+      '    <rect x="120" y="126" width="210" height="198" rx="3" fill="url(#ahuGlassGlare)" stroke="#334155" stroke-width="0.9" stroke-opacity="0.7"/>',
+      '    <rect x="350" y="126" width="215" height="198" rx="3" fill="url(#ahuGlassGlare)" stroke="#334155" stroke-width="0.9" stroke-opacity="0.7"/>',
+      '    <rect x="585" y="126" width="230" height="198" rx="3" fill="url(#ahuGlassGlare)" stroke="#334155" stroke-width="0.9" stroke-opacity="0.7"/>',
+      '    <rect x="835" y="126" width="192" height="198" rx="3" fill="url(#ahuGlassGlare)" stroke="#334155" stroke-width="0.9" stroke-opacity="0.7"/>',
+      /* Door Latches */
+      '    <rect x="322" y="212" width="5" height="20" rx="2" fill="#94A3B8"/><rect x="556" y="212" width="5" height="20" rx="2" fill="#94A3B8"/>',
+      '    <rect x="806" y="212" width="5" height="20" rx="2" fill="#94A3B8"/><rect x="1018" y="212" width="5" height="20" rx="2" fill="#94A3B8"/>',
 
-      /* Supply Outlet Duct (Right) */
-      '    <rect x="1068" y="176" width="94" height="76" rx="4" fill="var(--sc-duct-front)" stroke="var(--sc-duct-stroke)" stroke-width="1.5"/>',
-      '    <text x="1115" y="166" text-anchor="middle" fill="var(--sc-cyan)" font-size="11.5" font-weight="700">洁净送风</text>',
-      '    <line data-bind="flow-supply-1" class="scada-flow-line" x1="1076" y1="200" x2="1152" y2="200" stroke="var(--sc-cyan)" stroke-width="2.5" marker-end="url(#scArrowCyan)"/>',
-      '    <line data-bind="flow-supply-2" class="scada-flow-line" x1="1076" y1="226" x2="1152" y2="226" stroke="var(--sc-cyan)" stroke-width="2.5" marker-end="url(#scArrowCyan)"/>',
+      /* Section Top Labels on Roof */
+      '    <text x="234" y="109" text-anchor="middle" fill="#E2E8F0" font-size="11" font-weight="700">01 · 回风段 RETURN</text>',
+      '    <text x="468" y="109" text-anchor="middle" fill="#E2E8F0" font-size="11" font-weight="700">02 · 表冷段 COOLING COIL</text>',
+      '    <text x="710" y="109" text-anchor="middle" fill="#E2E8F0" font-size="11" font-weight="700">03 · 送风段 SUPPLY FAN</text>',
+      '    <text x="942" y="109" text-anchor="middle" fill="#E2E8F0" font-size="11" font-weight="700">04 · 高效过滤段 HEPA</text>',
+
+      /* Left 3D Intake Air Duct + Flange */
+      '    <polygon points="20,182 34,172 108,172 108,182" fill="url(#ahuTopFace)" stroke="#64748B" stroke-width="1"/>',
+      '    <rect x="20" y="182" width="88" height="72" rx="2" fill="url(#ahuDuctMetal)" stroke="#64748B" stroke-width="1.5"/>',
+      '    <rect x="101" y="176" width="7" height="84" rx="1.5" fill="url(#ahuMetalFrame)" stroke="#1E293B" stroke-width="1"/>',
+      '    <text x="62" y="166" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">回风进风</text>',
+      '    <line data-bind="flow-return-1" class="scada-flow-line" x1="28" y1="205" x2="96" y2="205" stroke="#38BDF8" stroke-width="2.6" marker-end="url(#scArrowCyan)"/>',
+      '    <line data-bind="flow-return-2" class="scada-flow-line" x1="28" y1="230" x2="96" y2="230" stroke="#38BDF8" stroke-width="2.6" marker-end="url(#scArrowCyan)"/>',
+
+      /* Internal Airflow Streamlines */
+      '    <line data-bind="flow-mid-1" class="scada-flow-line" x1="292" y1="216" x2="404" y2="216" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#scArrowCyan)"/>',
+      '    <line data-bind="flow-mid-2" class="scada-flow-line" x1="518" y1="216" x2="626" y2="216" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#scArrowCyan)"/>',
+      '    <line data-bind="flow-mid-3" class="scada-flow-line" x1="764" y1="216" x2="880" y2="216" stroke="#38BDF8" stroke-width="2.4" marker-end="url(#scArrowCyan)"/>',
+
+      /* Right 3D Supply Outlet Duct + Flange */
+      '    <polygon points="1068,176 1082,166 1162,166 1162,176" fill="url(#ahuTopFace)" stroke="#64748B" stroke-width="1"/>',
+      '    <rect x="1068" y="176" width="94" height="76" rx="2" fill="url(#ahuDuctMetal)" stroke="#64748B" stroke-width="1.5"/>',
+      '    <rect x="1066" y="170" width="7" height="88" rx="1.5" fill="url(#ahuMetalFrame)" stroke="#1E293B" stroke-width="1"/>',
+      '    <text x="1116" y="160" text-anchor="middle" fill="var(--sc-cyan)" font-size="11.5" font-weight="700">洁净送风</text>',
+      '    <line data-bind="flow-supply-1" class="scada-flow-line" x1="1078" y1="200" x2="1152" y2="200" stroke="#38BDF8" stroke-width="2.6" marker-end="url(#scArrowCyan)"/>',
+      '    <line data-bind="flow-supply-2" class="scada-flow-line" x1="1078" y1="226" x2="1152" y2="226" stroke="#38BDF8" stroke-width="2.6" marker-end="url(#scArrowCyan)"/>',
       '  </g>',
 
-      /* ---- Section 1: Return Fan + Local/Remote + VFD Card ---- */
+      /* ---- Section 1: 2.5D Volute Return Fan + Motor + VFD ---- */
       '  <g id="sec-return-fan">',
       '    <g class="scada-ctrl-hit" data-role="rf_cmd" role="button" tabindex="0" pointer-events="all">',
-      '      <circle class="scada-ctrl-box" data-bind="rf-ring" cx="222" cy="212" r="46" fill="var(--sc-card-svg)" stroke="var(--sc-green)" stroke-width="2.6"/>',
-      '      <circle cx="222" cy="212" r="36" fill="none" stroke="var(--sc-border-strong)" stroke-width="1.1" stroke-dasharray="3 3"/>',
-      '      <g class="scada-impeller" data-bind="rf-impeller" data-running="1">',
-      '        <path d="M222 212 C222 184, 240 184, 232 204 Z" fill="var(--sc-cyan)"/>',
-      '        <path d="M222 212 C250 212, 250 230, 230 222 Z" fill="var(--sc-cyan)"/>',
-      '        <path d="M222 212 C222 240, 204 240, 212 220 Z" fill="var(--sc-cyan)"/>',
-      '        <path d="M222 212 C194 212, 194 194, 214 202 Z" fill="var(--sc-cyan)"/>',
-      '        <circle cx="222" cy="212" r="7" fill="var(--sc-panel)" stroke="var(--sc-cyan)" stroke-width="2"/>',
-      '      </g>',
-      '      <text data-bind="rf-status-txt" x="222" y="274" text-anchor="middle" fill="var(--sc-green)" font-size="12" font-weight="700">回风机 · 运行</text>',
+      /* Fan Base Pedestal & Side Motor */
+      '      <rect x="174" y="252" width="96" height="8" rx="2" fill="url(#ahuBaseRail)" stroke="#475569" stroke-width="1"/>',
+      '      <rect x="256" y="218" width="28" height="28" rx="4" fill="url(#ahuMotorCyl)" stroke="#475569" stroke-width="1.1"/>',
+      '      <line x1="262" y1="220" x2="262" y2="244" stroke="#1E293B" stroke-width="1.2"/>',
+      '      <line x1="268" y1="220" x2="268" y2="244" stroke="#1E293B" stroke-width="1.2"/>',
+      '      <line x1="274" y1="220" x2="274" y2="244" stroke="#1E293B" stroke-width="1.2"/>',
+      /* Volute Discharge Neck */
+      '      <path d="M222 166 L268 166 L268 192 L248 198 Z" fill="url(#ahuMotorCyl)" stroke="#64748B" stroke-width="1.3"/>',
+      /* Volute Housing Ring */
+      '      <circle class="scada-ctrl-box" data-bind="rf-ring" cx="222" cy="212" r="46" fill="url(#ahuVoluteGrad)" stroke="var(--sc-green)" stroke-width="2.8"/>',
+      '      <circle cx="222" cy="212" r="37" fill="#090F1C" stroke="#475569" stroke-width="1.4"/>',
+      buildFanImpeller(222, 212, 33, "rf-impeller", "ahuBladeCyan", "#7DD3FC"),
+      '      <text data-bind="rf-status-txt" x="222" y="275" text-anchor="middle" fill="var(--sc-green)" font-size="12" font-weight="700">回风机 · 运行</text>',
       '    </g>',
 
       /* RF Local/Remote Capsule */
@@ -163,38 +319,57 @@
       '    </g>',
       '  </g>',
 
-      /* ---- Section 2: Cooling Coil + Chilled Water + Modulating Valve + PID Loop ---- */
+      /* ---- Section 2: 2.5D Finned Copper Cooling Coil + 3D Chilled Water Pipes + Motorized Valve ---- */
       '  <g id="sec-cooling-coil">',
-      /* Cooling Coil Frame & Fins */
-      '    <rect x="414" y="146" width="88" height="148" rx="4" fill="var(--sc-card-svg)" stroke="var(--sc-cyan)" stroke-width="1.6"/>',
-      '    <g stroke="var(--sc-cyan)" stroke-opacity="0.55" stroke-width="1.4">',
-      '      <line x1="426" y1="154" x2="426" y2="286"/><line x1="438" y1="154" x2="438" y2="286"/>',
-      '      <line x1="450" y1="154" x2="450" y2="286"/><line x1="462" y1="154" x2="462" y2="286"/>',
-      '      <line x1="474" y1="154" x2="474" y2="286"/><line x1="486" y1="154" x2="486" y2="286"/>',
+      /* 3D Coil Casing Frame & Condensate Drain Pan */
+      '    <polygon points="410,146 422,138 512,138 502,146" fill="url(#ahuTopFace)" stroke="#64748B" stroke-width="1"/>',
+      '    <rect x="410" y="146" width="92" height="148" rx="3" fill="#0B1324" stroke="url(#ahuMetalFrame)" stroke-width="2.2"/>',
+      /* Dense Aluminum Cooling Fins */
+      '    <g stroke="#64748B" stroke-opacity="0.65" stroke-width="1.3">',
+      '      <line x1="420" y1="150" x2="420" y2="290"/><line x1="428" y1="150" x2="428" y2="290"/>',
+      '      <line x1="436" y1="150" x2="436" y2="290"/><line x1="444" y1="150" x2="444" y2="290"/>',
+      '      <line x1="452" y1="150" x2="452" y2="290"/><line x1="460" y1="150" x2="460" y2="290"/>',
+      '      <line x1="468" y1="150" x2="468" y2="290"/><line x1="476" y1="150" x2="476" y2="290"/>',
+      '      <line x1="484" y1="150" x2="484" y2="290"/><line x1="492" y1="150" x2="492" y2="290"/>',
       '    </g>',
-      '    <path d="M418 168 L498 168 L498 192 L418 192 L418 216 L498 216 L498 240 L418 240 L418 264 L498 264" fill="none" stroke="var(--sc-cyan)" stroke-width="2.4" stroke-opacity="0.95"/>',
-      '    <text x="458" y="138" text-anchor="middle" fill="var(--sc-cyan)" font-size="11.5" font-weight="700">表冷盘管</text>',
+      /* 3D Serpentine Copper Tubes with U-Bends */
+      '    <g fill="none" stroke="url(#ahuCopperCoil)" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round">',
+      '      <path d="M416 164 H496 C504 164 504 184 496 184 H416 C408 184 408 204 416 204 H496 C504 204 504 224 496 224 H416 C408 224 408 244 416 244 H496 C504 244 504 264 496 264 H416 C408 264 408 282 416 282 H496"/>',
+      '    </g>',
+      '    <g fill="none" stroke="#FEF3C7" stroke-opacity="0.45" stroke-width="1.2">',
+      '      <path d="M418 162.5 H494 M418 182.5 H494 M418 202.5 H494 M418 222.5 H494 M418 242.5 H494 M418 262.5 H494 M418 280.5 H494"/>',
+      '    </g>',
+      /* Condensate Pan under Coil */
+      '    <polygon points="404,294 508,294 500,305 412,305" fill="url(#ahuBaseRail)" stroke="#38BDF8" stroke-opacity="0.6" stroke-width="1"/>',
+      '    <text x="456" y="134" text-anchor="middle" fill="#38BDF8" font-size="11" font-weight="700">铜管翅片表冷盘管</text>',
 
-      /* Chilled Water Pipes (Supply & Return below coil) */
-      '    <path d="M438 294 L438 386 L496 386" fill="none" stroke="#0284C7" stroke-width="6" stroke-linecap="round"/>',
-      '    <path data-bind="flow-cw-supply" class="scada-flow-line" d="M438 294 L438 386 L496 386" fill="none" stroke="#7DD3FC" stroke-width="2.6" stroke-linecap="round"/>',
-      '    <path d="M478 294 L478 354 L548 354" fill="none" stroke="#2563EB" stroke-width="5" stroke-linecap="round"/>',
-      '    <text x="424" y="374" text-anchor="end" fill="var(--sc-text-sub)" font-size="11" font-weight="600">冷冻供水</text>',
-      '    <text x="554" y="358" fill="var(--sc-text-sub)" font-size="11" font-weight="600">冷冻回水</text>',
+      /* 3D Chilled Water Supply & Return Heavy Pipes + Flanges */
+      '    <path d="M438 304 L438 390 L492 390" fill="none" stroke="#082F49" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>',
+      '    <path d="M438 304 L438 390 L492 390" fill="none" stroke="url(#ahuPipeChwH)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>',
+      '    <path data-bind="flow-cw-supply" class="scada-flow-line" d="M438 304 L438 390 L492 390" fill="none" stroke="#BAE6FD" stroke-width="2.8" stroke-linecap="round"/>',
+      /* Pipe Flanges */
+      '    <rect x="430" y="330" width="16" height="5" rx="1.5" fill="url(#ahuMetalFrame)" stroke="#0F172A" stroke-width="0.8"/>',
+      '    <rect x="470" y="328" width="16" height="5" rx="1.5" fill="url(#ahuMetalFrame)" stroke="#0F172A" stroke-width="0.8"/>',
 
-      /* Motorized Modulating Water Valve (Clickable) */
+      '    <path d="M478 304 L478 354 L554 354" fill="none" stroke="#172554" stroke-width="9.5" stroke-linecap="round" stroke-linejoin="round"/>',
+      '    <path d="M478 304 L478 354 L554 354" fill="none" stroke="url(#ahuPipeRetH)" stroke-width="6.8" stroke-linecap="round" stroke-linejoin="round"/>',
+      '    <text x="424" y="378" text-anchor="end" fill="var(--sc-text-sub)" font-size="11" font-weight="600">冷冻供水</text>',
+      '    <text x="560" y="358" fill="var(--sc-text-sub)" font-size="11" font-weight="600">冷冻回水</text>',
+
+      /* 3D Motorized Modulating Water Valve (Clickable) */
       '    <g class="scada-ctrl-hit" data-role="cw_valve_sp" role="button" tabindex="0" pointer-events="all">',
       '      <rect class="scada-ctrl-box" x="488" y="362" width="136" height="58" rx="7" fill="var(--sc-panel)" stroke="var(--sc-duct-stroke)" stroke-width="1.4"/>',
-      /* Bowtie Valve Icon */
-      '      <polygon points="500,380 518,390 500,400" fill="var(--sc-cyan)" fill-opacity="0.92"/>',
-      '      <polygon points="536,380 518,390 536,400" fill="var(--sc-cyan)" fill-opacity="0.92"/>',
-      '      <line x1="518" y1="390" x2="518" y2="372" stroke="var(--sc-text)" stroke-width="1.8"/>',
-      '      <rect x="509" y="366" width="18" height="8" rx="2" fill="var(--sc-cyan)"/>',
-      '      <text x="545" y="379" fill="var(--sc-text-sub)" font-size="10.5" font-weight="600">电动冷水阀</text>',
+      /* 3D Valve Body + Actuator Head */
+      '      <rect x="506" y="366" width="24" height="12" rx="3" fill="url(#ahuActuator)" stroke="#7DD3FC" stroke-width="0.9"/>',
+      '      <rect x="515.5" y="378" width="5" height="10" fill="url(#ahuMetalFrame)"/>',
+      '      <polygon points="498,382 518,392 498,402" fill="url(#ahuPipeChwH)" stroke="#7DD3FC" stroke-width="0.9"/>',
+      '      <polygon points="538,382 518,392 538,402" fill="url(#ahuPipeChwH)" stroke="#7DD3FC" stroke-width="0.9"/>',
+      '      <circle cx="518" cy="392" r="4.5" fill="url(#ahuSteelHub)" stroke="#38BDF8" stroke-width="1"/>',
+      '      <text x="546" y="379" fill="var(--sc-text-sub)" font-size="10.5" font-weight="600">电动冷水阀</text>',
       '      <text data-bind="cw-valve-fb" class="scada-num" x="616" y="396" text-anchor="end" fill="var(--sc-cyan)" font-size="14.5" font-weight="700">46.0%</text>',
       /* Valve Progress Bar */
-      '      <rect x="498" y="405" width="116" height="7" rx="3.5" fill="var(--sc-bg)"/>',
-      '      <rect data-bind="cw-valve-bar" x="498" y="405" width="53" height="7" rx="3.5" fill="var(--sc-cyan)"/>',
+      '      <rect x="498" y="406" width="116" height="7" rx="3.5" fill="var(--sc-bg)"/>',
+      '      <rect data-bind="cw-valve-bar" x="498" y="406" width="53" height="7" rx="3.5" fill="var(--sc-cyan)"/>',
       '    </g>',
 
       /* Valve Manual Override Badge */
@@ -203,25 +378,28 @@
       '      <text x="680" y="393" text-anchor="middle" fill="var(--sc-amber)" font-size="11.5" font-weight="700">✋ 手动覆写</text>',
       '    </g>',
 
-      /* PID Control Dashed Loop: Supply Temp / Temp SP -> Chilled Water Valve */
+      /* PID Control Dashed Loop */
       '    <path data-bind="pid-loop-line" d="M 946 446 L 946 426 L 556 426 L 556 420" fill="none" stroke="var(--sc-cyan)" stroke-width="1.8" stroke-dasharray="6 4" marker-end="url(#scArrowCyan)"/>',
       '    <rect data-bind="pid-pill-bg" x="740" y="414" width="106" height="22" rx="11" fill="var(--sc-panel)" stroke="var(--sc-cyan)" stroke-width="1.2"/>',
       '    <text data-bind="pid-pill-txt" x="793" y="429" text-anchor="middle" fill="var(--sc-cyan)" font-size="10.5" font-weight="700">PID 温控回路</text>',
       '  </g>',
 
-      /* ---- Section 3: Supply Fan + Local/Remote + VFD Card ---- */
+      /* ---- Section 3: 2.5D Volute Supply Fan + Motor + VFD ---- */
       '  <g id="sec-supply-fan">',
       '    <g class="scada-ctrl-hit" data-role="sf_cmd" role="button" tabindex="0" pointer-events="all">',
-      '      <circle class="scada-ctrl-box" data-bind="sf-ring" cx="698" cy="212" r="46" fill="var(--sc-card-svg)" stroke="var(--sc-green)" stroke-width="2.6"/>',
-      '      <circle cx="698" cy="212" r="36" fill="none" stroke="var(--sc-border-strong)" stroke-width="1.1" stroke-dasharray="3 3"/>',
-      '      <g class="scada-impeller" data-bind="sf-impeller" data-running="1">',
-      '        <path d="M698 212 C698 184, 716 184, 708 204 Z" fill="var(--sc-green)"/>',
-      '        <path d="M698 212 C726 212, 726 230, 706 222 Z" fill="var(--sc-green)"/>',
-      '        <path d="M698 212 C698 240, 680 240, 688 220 Z" fill="var(--sc-green)"/>',
-      '        <path d="M698 212 C670 212, 670 194, 690 202 Z" fill="var(--sc-green)"/>',
-      '        <circle cx="698" cy="212" r="7" fill="var(--sc-panel)" stroke="var(--sc-green)" stroke-width="2"/>',
-      '      </g>',
-      '      <text data-bind="sf-status-txt" x="698" y="274" text-anchor="middle" fill="var(--sc-green)" font-size="12" font-weight="700">送风机 · 运行</text>',
+      /* Fan Base Pedestal & Side Motor */
+      '      <rect x="650" y="252" width="96" height="8" rx="2" fill="url(#ahuBaseRail)" stroke="#475569" stroke-width="1"/>',
+      '      <rect x="732" y="218" width="28" height="28" rx="4" fill="url(#ahuMotorCyl)" stroke="#475569" stroke-width="1.1"/>',
+      '      <line x1="738" y1="220" x2="738" y2="244" stroke="#1E293B" stroke-width="1.2"/>',
+      '      <line x1="744" y1="220" x2="744" y2="244" stroke="#1E293B" stroke-width="1.2"/>',
+      '      <line x1="750" y1="220" x2="750" y2="244" stroke="#1E293B" stroke-width="1.2"/>',
+      /* Volute Discharge Neck */
+      '      <path d="M698 166 L744 166 L744 192 L724 198 Z" fill="url(#ahuMotorCyl)" stroke="#64748B" stroke-width="1.3"/>',
+      /* Volute Housing Ring */
+      '      <circle class="scada-ctrl-box" data-bind="sf-ring" cx="698" cy="212" r="46" fill="url(#ahuVoluteGrad)" stroke="var(--sc-green)" stroke-width="2.8"/>',
+      '      <circle cx="698" cy="212" r="37" fill="#090F1C" stroke="#475569" stroke-width="1.4"/>',
+      buildFanImpeller(698, 212, 33, "sf-impeller", "ahuBladeGreen", "#86EFAC"),
+      '      <text data-bind="sf-status-txt" x="698" y="275" text-anchor="middle" fill="var(--sc-green)" font-size="12" font-weight="700">送风机 · 运行</text>',
       '    </g>',
 
       /* SF Local/Remote Capsule */
@@ -238,11 +416,18 @@
       '    </g>',
       '  </g>',
 
-      /* ---- Section 4: HEPA Filter + Differential Pressure Bar ---- */
+      /* ---- Section 4: 2.5D V-Bank Pleated HEPA Filter + Differential Pressure ---- */
       '  <g id="sec-hepa">',
-      '    <rect x="896" y="144" width="66" height="148" rx="4" fill="var(--sc-card-svg)" stroke="var(--sc-duct-stroke)" stroke-width="1.5"/>',
-      '    <path d="M904 152 L954 166 L904 180 L954 194 L904 208 L954 222 L904 236 L954 250 L904 264 L954 278" fill="none" stroke="var(--sc-text-sub)" stroke-width="2.2"/>',
-      '    <text x="929" y="138" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">HEPA H13</text>',
+      '    <polygon points="894,144 904,137 972,137 962,144" fill="url(#ahuTopFace)" stroke="#64748B" stroke-width="1"/>',
+      '    <rect x="894" y="144" width="68" height="148" rx="3" fill="#0B1324" stroke="url(#ahuMetalFrame)" stroke-width="2.2"/>',
+      /* 3D V-Bank Shaded Pleats */
+      '    <polygon points="900,150 956,166 900,182" fill="#334155" fill-opacity="0.72"/>',
+      '    <polygon points="900,182 956,198 900,214" fill="#334155" fill-opacity="0.72"/>',
+      '    <polygon points="900,214 956,230 900,246" fill="#334155" fill-opacity="0.72"/>',
+      '    <polygon points="900,246 956,262 900,278" fill="#334155" fill-opacity="0.72"/>',
+      '    <path d="M900 150 L956 166 L900 182 L956 198 L900 214 L956 230 L900 246 L956 262 L900 278" fill="none" stroke="#CBD5E1" stroke-width="2.2" stroke-linejoin="round"/>',
+      '    <path d="M904 156 L950 166 L904 176 M904 188 L950 198 L904 208 M904 220 L950 230 L904 240 M904 252 L950 262 L904 272" fill="none" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="1"/>',
+      '    <text x="928" y="134" text-anchor="middle" fill="#CBD5E1" font-size="11" font-weight="700">HEPA H13 高效滤网</text>',
 
       /* HEPA DP Bar & Value */
       '    <rect x="854" y="298" width="150" height="26" rx="5" fill="var(--sc-card-svg)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
@@ -252,7 +437,7 @@
       '    <rect data-bind="hepa-dp-bar" x="862" y="315" width="94" height="5" rx="2.5" fill="var(--sc-amber)"/>',
       '  </g>',
 
-      /* ---- Bottom Telemetry & Setpoint Cards (Row at y=444..554) ---- */
+      /* ---- Bottom Telemetry & Setpoint Cards (Row at y=446..554) ---- */
       '  <g id="ahu-telemetry-strip">',
 
       /* Card 1: Supply Temp + 1h Sparkline */
@@ -285,7 +470,7 @@
       '    <text x="644" y="532" fill="var(--sc-text-sub)" font-size="11.5">回风湿度</text>',
       '    <text data-bind="return-rh" class="scada-num" x="740" y="532" text-anchor="end" fill="var(--sc-text)" font-size="12.5" font-weight="700">53.0 %</text>',
 
-      /* Card 4: Interactive Control Setpoints & Mode (3 clickable blocks) */
+      /* Card 4: Interactive Control Setpoints & Mode */
       '    <g class="scada-ctrl-hit" data-role="temp_sp" role="button" tabindex="0" pointer-events="all">',
       '      <rect class="scada-ctrl-box" x="766" y="446" width="128" height="108" rx="8" fill="var(--sc-panel)" stroke="var(--sc-cyan)" stroke-width="1.5"/>',
       '      <text x="780" y="468" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">温度设定 SP</text>',
@@ -340,7 +525,7 @@
     var sparks = deviceData.sparklines || {};
 
     setText(svg, "dev-name", dev.name || "A-AHU-203");
-    var loc = ((dev.building_name || dev.building_code || "A栋") + " · " + (dev.floor_no || "2F") + " 洁净空调机组 · ISA-101 高性能组态");
+    var loc = ((dev.building_name || dev.building_code || "A栋") + " · " + (dev.floor_no || "2F") + " 洁净空调机组 · 2.5D 工业数字孪生");
     setText(svg, "dev-loc", loc);
     setAttr(svg, "online-dot", "fill", dev.online === false ? "var(--sc-red)" : "var(--sc-green)");
 

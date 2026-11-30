@@ -155,6 +155,111 @@ def decode(registers: list[int], point: dict[str, Any]) -> tuple[float, int]:
     return value, QUALITY_OK
 
 
+_ENCODE_TYPE_ALIASES: dict[str, str] = {
+    "bool": "bool",
+    "u16": "u16",
+    "uint16": "u16",
+    "i16": "s16",
+    "int16": "s16",
+    "s16": "s16",
+    "u32": "u32",
+    "uint32": "u32",
+    "i32": "s32",
+    "int32": "s32",
+    "s32": "s32",
+    "f32": "f32",
+    "float32": "f32",
+}
+
+_ENCODE_INT_BOUNDS: dict[str, tuple[int, int]] = {
+    "u16": (0, 0xFFFF),
+    "s16": (-0x8000, 0x7FFF),
+    "u32": (0, 0xFFFFFFFF),
+    "s32": (-0x80000000, 0x7FFFFFFF),
+}
+
+_BYTE_ORDER_ALIASES: dict[str, str] = {
+    "BIG": "ABCD",
+    "ABCD": "ABCD",
+    "LITTLE": "DCBA",
+    "DCBA": "DCBA",
+    "CDAB": "CDAB",
+    "BADC": "BADC",
+}
+
+
+def _normalize_byte_order(byte_order: str) -> str:
+    key = str(byte_order or "ABCD").strip().upper()
+    canonical = _BYTE_ORDER_ALIASES.get(key)
+    if canonical is None:
+        raise ModbusError(f"不支持的 byte_order: {byte_order}")
+    return canonical
+
+
+def encode_register_value(
+    value: float | int | bool,
+    data_type: str,
+    byte_order: str = "big",
+    scale: float = 1.0,
+    offset: float = 0.0,
+) -> list[int]:
+    """工程值 -> Modbus 16 位寄存器整数列表（decode 的严格逆变换）。
+
+    1) 反向换算 raw = (value - offset) / scale；
+    2) 校验数据类型与上下界并按大端打包；
+    3) 按 byte_order 因子表逆重排并拆分为 16 位无符号寄存器列表；
+    4) 越界、非有限数或非法类型均抛 ModbusError。
+    """
+    dtype_raw = str(data_type or "").strip().lower()
+    canonical_type = _ENCODE_TYPE_ALIASES.get(dtype_raw)
+    if canonical_type is None:
+        raise ModbusError(f"不支持的写入 data_type: {data_type}")
+
+    canonical_order = _normalize_byte_order(byte_order)
+
+    try:
+        num = float(value)
+        sc = float(scale)
+        off = float(offset)
+    except (TypeError, ValueError) as exc:
+        raise ModbusError(f"非法的写入数值或换算参数: {exc}") from exc
+
+    if not (math.isfinite(num) and math.isfinite(sc) and math.isfinite(off)):
+        raise ModbusError("写入值及 scale/offset 必须为有限数值")
+    if sc == 0.0:
+        raise ModbusError("scale 不能为 0")
+
+    raw = (num - off) / sc
+    if not math.isfinite(raw):
+        raise ModbusError("反向换算结果非有限数值")
+
+    if canonical_type == "bool":
+        if raw not in (0.0, 1.0):
+            raise ModbusError(f"bool 类型仅支持 0 或 1，收到 {value}")
+        return [1 if int(raw) else 0]
+
+    if canonical_type == "f32":
+        try:
+            ordered = struct.pack(">f", raw)
+        except OverflowError as exc:
+            raise ModbusError(f"f32 写入值溢出: {raw}") from exc
+    else:
+        lo, hi = _ENCODE_INT_BOUNDS[canonical_type]
+        int_val = int(round(raw))
+        if int_val < lo or int_val > hi:
+            raise ModbusError(
+                f"{canonical_type} 写入值越界: {int_val} 不在 [{lo}, {hi}] 范围内"
+            )
+        ordered = struct.pack(STRUCT_FORMAT[canonical_type], int_val)
+
+    width = len(ordered)
+    factor = BYTE_ORDER_FACTORS[canonical_order][width]
+    wire = bytearray(width)
+    for pos, src_idx in enumerate(factor):
+        wire[src_idx] = ordered[pos]
+    return [int(reg) for reg in struct.unpack(f">{width // 2}H", bytes(wire))]
+
+
 def _crc16(data: bytes) -> int:
     """CRC-16/Modbus：多项式 0xA001，初值 0xFFFF，低字节在前。"""
     crc: int = 0xFFFF
@@ -209,9 +314,12 @@ class BaseModbusClient(ABC):
         port: int,
         timeout_ms: int = DEFAULT_TIMEOUT_MS,
         retry: int = DEFAULT_RETRY,
+        timeout: float | None = None,
     ) -> None:
         self.host: str = str(host)
         self.port: int = int(port)
+        if timeout is not None:
+            timeout_ms = max(1, int(round(float(timeout) * 1000)))
         self.timeout_ms: int = int(timeout_ms)
         self.retry: int = int(retry)
         self._reader: asyncio.StreamReader | None = None
@@ -361,6 +469,264 @@ class ModbusTCPClient(BaseModbusClient):
             if attempt < self.retry:
                 await asyncio.sleep(min(0.05 * (2 ** attempt), 1.0))
         raise last_error
+
+    def _next_tx_id(self, tx_id: int | None) -> int:
+        if tx_id is None:
+            tx = self._tx_id & 0xFFFF
+            self._tx_id = (self._tx_id + 1) & 0xFFFF
+            return tx
+        return int(tx_id) & 0xFFFF
+
+    def build_write_single_coil(
+        self,
+        unit_id: int,
+        address: int,
+        on: bool | int,
+        tx_id: int | None = None,
+    ) -> bytes:
+        """组 FC05 写单线圈帧（0xFF00=ON / 0x0000=OFF）。"""
+        tx = self._next_tx_id(tx_id)
+        coil_val = 0xFF00 if bool(on) else 0x0000
+        pdu = struct.pack(">BHH", 0x05, int(address) & 0xFFFF, coil_val)
+        mbap = struct.pack(">HHHB", tx, 0, len(pdu) + 1, int(unit_id) & 0xFF)
+        self._pending_tx, self._pending_unit = tx, int(unit_id) & 0xFF
+        return mbap + pdu
+
+    def build_write_single_register(
+        self,
+        unit_id: int,
+        address: int,
+        reg_val: int,
+        tx_id: int | None = None,
+    ) -> bytes:
+        """组 FC06 写单个保持寄存器帧。"""
+        val = int(reg_val)
+        if not 0 <= val <= 0xFFFF:
+            raise ModbusError(f"FC06 寄存器值越界: {val}（需在 0~65535）")
+        tx = self._next_tx_id(tx_id)
+        pdu = struct.pack(">BHH", 0x06, int(address) & 0xFFFF, val)
+        mbap = struct.pack(">HHHB", tx, 0, len(pdu) + 1, int(unit_id) & 0xFF)
+        self._pending_tx, self._pending_unit = tx, int(unit_id) & 0xFF
+        return mbap + pdu
+
+    def build_write_multiple_registers(
+        self,
+        unit_id: int,
+        address: int,
+        regs: list[int] | tuple[int, ...],
+        tx_id: int | None = None,
+    ) -> bytes:
+        """组 FC16 (0x10) 写多个连续保持寄存器帧。"""
+        reg_list = [int(r) for r in regs]
+        if not 1 <= len(reg_list) <= 123:
+            raise ModbusError(f"FC16 寄存器数量须在 1~123 之间，收到 {len(reg_list)}")
+        for r in reg_list:
+            if not 0 <= r <= 0xFFFF:
+                raise ModbusError(f"FC16 寄存器值越界: {r}（需在 0~65535）")
+        tx = self._next_tx_id(tx_id)
+        byte_count = len(reg_list) * 2
+        pdu = struct.pack(">BHHB", 0x10, int(address) & 0xFFFF, len(reg_list), byte_count) + b"".join(
+            struct.pack(">H", r) for r in reg_list
+        )
+        mbap = struct.pack(">HHHB", tx, 0, len(pdu) + 1, int(unit_id) & 0xFF)
+        self._pending_tx, self._pending_unit = tx, int(unit_id) & 0xFF
+        return mbap + pdu
+
+    def parse_write_response(
+        self,
+        frame: bytes,
+        expected_func: int,
+        expected_tx_id: int | None = None,
+        expected_unit: int | None = None,
+        expected_address: int | None = None,
+        expected_value: int | None = None,
+    ) -> dict[str, int]:
+        """校验 FC05/FC06/FC16 写响应：异常码、事务 ID、单元号及回显地址与值/数量。"""
+        if len(frame) < 9:
+            raise ModbusError("Modbus 写响应长度过短")
+        tx, protocol, length, unit = struct.unpack(">HHHB", frame[:7])
+        if protocol != 0:
+            raise ModbusError("Modbus 协议标识非 0")
+        if expected_tx_id is not None and int(tx) != int(expected_tx_id):
+            raise ModbusError(f"MBAP 事务号不匹配：请求 {int(expected_tx_id)}，响应 {int(tx)}")
+        _check_unit(unit, expected_unit, "MBAP 写响应")
+        if length < 3 or len(frame) < 6 + length:
+            raise ModbusError("Modbus 写响应字节数不合法")
+        pdu = frame[7:6 + length]
+        func = pdu[0]
+        if func & 0x80:
+            code = pdu[1] if len(pdu) > 1 else 0
+            raise ModbusExceptionResponse(f"Modbus 写异常响应 func=0x{func:02X} code={code}")
+        if func != int(expected_func):
+            raise ModbusError(f"非预期写功能码: 期望 {int(expected_func)}，响应 {func}")
+        if len(pdu) < 5:
+            raise ModbusError("Modbus 写响应 PDU 长度不足")
+        resp_addr, resp_val = struct.unpack(">HH", pdu[1:5])
+        if expected_address is not None and resp_addr != (int(expected_address) & 0xFFFF):
+            raise ModbusError(
+                f"写响应地址不匹配：期望 {int(expected_address) & 0xFFFF}，响应 {resp_addr}"
+            )
+        if expected_value is not None and resp_val != (int(expected_value) & 0xFFFF):
+            raise ModbusError(
+                f"写响应回显值/数量不匹配：期望 {int(expected_value) & 0xFFFF}，响应 {resp_val}"
+            )
+        return {
+            "tx_id": int(tx),
+            "unit_id": int(unit),
+            "func": int(func),
+            "address": int(resp_addr),
+            "value": int(resp_val),
+        }
+
+    async def _send_write_adu(
+        self,
+        adu: bytes,
+        expected_func: int,
+        expected_address: int,
+        expected_value: int,
+    ) -> dict[str, int]:
+        """短连接发送单次写帧并校验响应（写操作不做盲目重试以避免重复动作）。"""
+        timeout = self.timeout_ms / 1000.0
+        expected_tx, expected_unit = self._pending_tx, self._pending_unit
+        try:
+            await self.connect()
+            assert self._reader is not None and self._writer is not None
+            self._writer.write(adu)
+            await self._writer.drain()
+            header = await asyncio.wait_for(self._reader.readexactly(7), timeout=timeout)
+            length = struct.unpack(">H", header[4:6])[0]
+            if not 3 <= length <= 6:
+                raise ModbusError(f"MBAP 写响应长度字段非法: {length}")
+            body = await asyncio.wait_for(self._reader.readexactly(length - 1), timeout=timeout)
+            return self.parse_write_response(
+                header + body,
+                expected_func=expected_func,
+                expected_tx_id=expected_tx,
+                expected_unit=expected_unit,
+                expected_address=expected_address,
+                expected_value=expected_value,
+            )
+        except asyncio.TimeoutError as exc:
+            raise ModbusTimeoutError(f"写入 {self.host}:{self.port} 超时") from exc
+        except asyncio.IncompleteReadError as exc:
+            raise ModbusError(f"写响应不完整: {exc}") from exc
+        except (OSError, ValueError, struct.error) as exc:
+            raise ModbusError(str(exc)) from exc
+        finally:
+            await self.close()
+
+    async def write_coil(self, unit_id: int, address: int, on: bool | int) -> dict[str, int]:
+        """异步 FC05 写单个线圈。"""
+        adu = self.build_write_single_coil(unit_id, address, on)
+        return await self._send_write_adu(adu, 0x05, address, 0xFF00 if bool(on) else 0x0000)
+
+    async def write_single_register(self, unit_id: int, address: int, reg_val: int) -> dict[str, int]:
+        """异步 FC06 写单个保持寄存器。"""
+        adu = self.build_write_single_register(unit_id, address, reg_val)
+        return await self._send_write_adu(adu, 0x06, address, int(reg_val) & 0xFFFF)
+
+    async def write_registers(
+        self, unit_id: int, address: int, regs: list[int] | tuple[int, ...]
+    ) -> dict[str, int]:
+        """异步 FC16 写多个保持寄存器。"""
+        adu = self.build_write_multiple_registers(unit_id, address, regs)
+        return await self._send_write_adu(adu, 0x10, address, len(regs))
+
+    async def read_coils(self, unit_id: int, address: int, count: int = 1) -> list[int]:
+        """异步 FC01 读线圈状态（用于 FC05 写后回读闭环）。"""
+        if not 1 <= count <= 2000:
+            raise ValueError("count 必须在 1~2000 之间")
+        timeout = self.timeout_ms / 1000.0
+        tx = self._next_tx_id(None)
+        pdu = struct.pack(">BHH", 0x01, int(address) & 0xFFFF, int(count) & 0xFFFF)
+        mbap = struct.pack(">HHHB", tx, 0, len(pdu) + 1, int(unit_id) & 0xFF)
+        try:
+            await self.connect()
+            assert self._reader is not None and self._writer is not None
+            self._writer.write(mbap + pdu)
+            await self._writer.drain()
+            header = await asyncio.wait_for(self._reader.readexactly(7), timeout=timeout)
+            r_tx, protocol, length, r_unit = struct.unpack(">HHHB", header)
+            if protocol != 0:
+                raise ModbusError("Modbus 协议标识非 0")
+            if int(r_tx) != tx:
+                raise ModbusError(f"MBAP 事务号不匹配：请求 {tx}，响应 {r_tx}")
+            _check_unit(r_unit, int(unit_id) & 0xFF, "MBAP 线圈响应")
+            if not 3 <= length <= MODBUS_MAX_BYTE_COUNT + 3:
+                raise ModbusError(f"MBAP 线圈响应长度非法: {length}")
+            body = await asyncio.wait_for(self._reader.readexactly(length - 1), timeout=timeout)
+            func = body[0]
+            if func & 0x80:
+                code = body[1] if len(body) > 1 else 0
+                raise ModbusExceptionResponse(f"Modbus 异常响应 func=0x{func:02X} code={code}")
+            if func != 0x01:
+                raise ModbusError(f"非预期线圈功能码: {func}")
+            byte_count = body[1]
+            payload = body[2:2 + byte_count]
+            if len(payload) != byte_count or byte_count < (count + 7) // 8:
+                raise ModbusError("线圈响应字节数不足")
+            return [1 if (payload[i // 8] & (1 << (i % 8))) else 0 for i in range(count)]
+        except asyncio.TimeoutError as exc:
+            raise ModbusTimeoutError(f"读取线圈 {self.host}:{self.port} 超时") from exc
+        except asyncio.IncompleteReadError as exc:
+            raise ModbusError(f"线圈响应不完整: {exc}") from exc
+        except (OSError, ValueError, struct.error) as exc:
+            raise ModbusError(str(exc)) from exc
+        finally:
+            await self.close()
+
+    async def write_and_readback(
+        self,
+        point: dict[str, Any],
+        value: float,
+        unit_id: int = 1,
+        delay_sec: float = 0.3,
+    ) -> float:
+        """按点位配置自动选择 FC05/FC06/FC16 写入，延迟后回读并换算为工程值。"""
+        uid = int(unit_id if unit_id is not None else (point.get("slave_id") or 1))
+        func_code = int(point.get("func_code") or 3)
+        addr = int(point["reg_offset"] if point.get("reg_offset") is not None else point.get("address", 0))
+        dtype = str(point.get("data_type") or "u16").strip().lower()
+        byte_order = str(point.get("byte_order") or "ABCD")
+        scale = float(point["scale"]) if point.get("scale") is not None else 1.0
+        offset = (
+            float(point["offset_const"])
+            if point.get("offset_const") is not None
+            else float(point.get("offset") or 0.0)
+        )
+
+        # FC01 线圈写走 FC05，寄存器写（如 FC03）则走 FC06/FC16
+        if func_code == 1:
+            encoded = encode_register_value(value, "bool")
+            await self.write_coil(uid, addr, bool(encoded[0]))
+            if delay_sec > 0:
+                await asyncio.sleep(delay_sec)
+            coils = await self.read_coils(uid, addr, 1)
+            return 1.0 if coils[0] else 0.0
+
+        regs = encode_register_value(value, dtype, byte_order=byte_order, scale=scale, offset=offset)
+        if len(regs) == 1:
+            await self.write_single_register(uid, addr, regs[0])
+        else:
+            await self.write_registers(uid, addr, regs)
+
+        if delay_sec > 0:
+            await asyncio.sleep(delay_sec)
+
+        read_func = func_code if func_code in (3, 4) else 3
+        rb_regs = await self.read_registers(uid, read_func, addr, len(regs))
+        canonical_type = _ENCODE_TYPE_ALIASES.get(dtype, dtype)
+        if canonical_type == "bool":
+            return 1.0 if rb_regs[0] != 0 else 0.0
+
+        decode_pt = {
+            "data_type": canonical_type,
+            "byte_order": _normalize_byte_order(byte_order),
+            "scale": scale,
+            "offset_const": offset,
+        }
+        rb_val, _ = decode(rb_regs, decode_pt)
+        return float(rb_val)
 
 
 class ModbusRTUTCPClient(BaseModbusClient):
@@ -638,5 +1004,6 @@ __all__ = [
     "ModbusTCPClient",
     "ModbusTimeoutError",
     "decode",
+    "encode_register_value",
     "read_registers",
 ]

@@ -145,3 +145,9 @@
 - [x] Phase 2.2：L0 园区五栋虚拟矢量地图 + 五层内置虚拟底图 + 上传热替换与拖拽微调交互引擎（maps_svg.js + templates_hvac_plant.js 语法与冒烟通过）。
 - [x] Phase 2.3：暖通与冷热源其余 7 类设备轻 2.5D SVG 模板 + L2 冷站总图 + 快捷设定栏与面包屑钻取集成（794 passed, ruff 0 error）。
 - [x] Phase 2.4：全仓 ruff（0 error）+ 全量 pytest（794 passed）+ 真实浏览器端到端点击验收（L0 园区五栋、L1 楼层平面图、L2 冷站群控总图、L3 冰机/冷却塔/热泵/MAU/排风洗涤塔零报错）。
+
+## 2026-11-30 QECS Phase 3 实施记录（分支 feat/scada-phase3）
+- [x] Phase 3.1：Modbus TCP 远程写入（FC05/06/16 + 回读闭环）+ 剩余 8 类动力/水务/配电设备跨五栋仿真（凑齐 16 大类）+ L2 空压站聚合接口（800 passed, ruff 0 error）。
+- [x] Phase 3.2：新建剩余 8 类写实立体 2.5D SVG 模板（`templates_power_water.js`，含空压站总图与架构拓扑，语法与冒烟通过）。
+- [x] Phase 3.3：升级前 8 类暖通冷热源模板（`ahu_svg.js` + `templates_hvac_plant.js`）为写实立体 2.5D 工业仿真造型，集成全 16 类快捷控制与系统架构拓扑图（800 passed, ruff 0 error）。
+- [x] Phase 3.4：全仓 ruff（0 error）+ 全量 pytest（800 passed）+ 真实浏览器多设备写实 2.5D 画面验收（0 报错）。

@@ -71,6 +71,43 @@ SPARKLINE_ROLES: tuple[str, ...] = (
     "duct_press",
     "ph_val",
     "voc_val",
+    # Phase 3.1 新增 8 大类动力/水务/配电关键趋势点
+    "discharge_press",
+    "discharge_temp",
+    "header_press",
+    "current_a",
+    "dryer_dew_t",
+    "header_vac",
+    "pump_temp",
+    "oil_or_water_lvl",
+    "n2_purity",
+    "o2_ppm",
+    "flow_nm3h",
+    "tank_lvl",
+    "cond_us",
+    "res_mohm",
+    "prod_flow",
+    "ro_dp",
+    "pure_tank_lvl",
+    "cod_mgl",
+    "nh3n_mgl",
+    "orp_mv",
+    "eff_flow",
+    "eq_tank_lvl",
+    "fire_tank_lvl",
+    "sprinkler_press",
+    "hydrant_press",
+    "gas_lel_pct",
+    "p_kw",
+    "u_ab",
+    "i_a",
+    "tx_temp_a",
+    "tx_temp_b",
+    "pf",
+    "batt_soc",
+    "batt_volt",
+    "fuel_lvl",
+    "coolant_temp",
 )
 ONLINE_STALE_SEC: int = 900
 WS_PUSH_INTERVAL_SEC: float = 1.5
@@ -104,6 +141,14 @@ _SUMMARY_METRIC_SPECS: dict[str, tuple[tuple[str, str], ...]] = {
     "cooling_tower": (("outlet_temp", "出塔水温"), ("fan_freq_fb", "风机频率"), ("basin_lvl", "水盘液位")),
     "heat_pump": (("tank_temp", "水箱温度"), ("hw_supply_t", "热水出水"), ("power_kw", "功率")),
     "exhaust_scrubber": (("duct_press", "风管负压"), ("ph_val", "循环pH"), ("voc_val", "VOC浓度")),
+    "air_compressor": (("header_press", "母管压力"), ("discharge_temp", "排气温度"), ("power_kw", "功率")),
+    "vacuum_pump": (("header_vac", "母管真空度"), ("pump_temp", "泵体温度"), ("power_kw", "功率")),
+    "gas_station": (("n2_purity", "氮气纯度"), ("header_press", "供气压力"), ("flow_nm3h", "产气流量")),
+    "pure_water": (("res_mohm", "电阻率"), ("prod_flow", "产水流量"), ("pure_tank_lvl", "纯水箱液位")),
+    "wastewater": (("ph_val", "出水pH"), ("cod_mgl", "COD浓度"), ("eff_flow", "排放流量")),
+    "safety_monitor": (("fire_tank_lvl", "消防水箱"), ("sprinkler_press", "喷淋压力"), ("gas_lel_pct", "可燃气")),
+    "power_dist": (("p_kw", "有功功率"), ("tx_temp_b", "绕组温度"), ("pf", "功率因数")),
+    "ups_generator": (("load_pct", "负载率"), ("batt_soc", "电池SOC"), ("fuel_lvl", "油箱液位")),
 }
 
 
@@ -143,10 +188,24 @@ def _classify_discipline(device: dict[str, Any]) -> str:
         or "冷机" in name
     ):
         return "chiller_plant"
-    if eq in ("compressor", "boiler", "gas", "power_gas", "cda") or "空压" in name or "注塑" in name:
+    if (
+        eq in ("air_compressor", "vacuum_pump", "gas_station", "compressor", "boiler", "gas", "power_gas", "cda")
+        or "空压" in name
+        or "制氮" in name
+        or "真空" in name
+        or "注塑" in name
+    ):
         return "power_gas"
-    if eq in ("water", "ro", "edi", "drain") or "纯水" in name or "排水" in name:
+    if (
+        eq in ("pure_water", "wastewater", "safety_monitor", "water", "ro", "edi", "drain")
+        or "纯水" in name
+        or "污水" in name
+        or "排水" in name
+        or "消防" in name
+    ):
         return "water"
+    if eq in ("power_dist", "ups_generator", "electrical", "transformer", "ups"):
+        return "electrical"
     return "electrical"
 
 
@@ -554,14 +613,19 @@ def get_scada_alarms(limit: int = 100) -> Any:
 
 @router.get("/api/scada/architecture", dependencies=[Depends(require_auth)])
 def get_scada_architecture() -> Any:
-    """返回系统通信架构状态：协议分布、在线/离线统计、运行模式、库大小与最近采集时间。"""
+    """返回系统通信架构状态：协议分布、五大专业统计、协议节点列表、在线/离线统计与采集状态。"""
     now = int(time.time())
     latest_ts_map = _device_latest_ts_map()
 
     dev_rows = db.query(
-        "SELECT id, protocol, is_enabled, last_ok_at FROM device WHERE is_enabled=1"
+        "SELECT id, name, equipment_type, protocol, host, port, is_enabled, last_ok_at "
+        "FROM device WHERE is_enabled=1 ORDER BY id ASC"
     )
     proto_stats: dict[str, dict[str, Any]] = {}
+    protocol_nodes: dict[str, list[dict[str, Any]]] = {}
+    disciplines_summary: dict[str, dict[str, int]] = {
+        k: {"total": 0, "online": 0, "offline": 0} for k in _DISCIPLINE_KEYS
+    }
     total_devices = 0
     online_devices = 0
 
@@ -578,6 +642,23 @@ def get_scada_architecture() -> Any:
             bucket["online"] += 1
         else:
             bucket["offline"] += 1
+
+        disc = _classify_discipline(d)
+        disc_bucket = disciplines_summary.setdefault(disc, {"total": 0, "online": 0, "offline": 0})
+        disc_bucket["total"] += 1
+        if online:
+            disc_bucket["online"] += 1
+        else:
+            disc_bucket["offline"] += 1
+
+        protocol_nodes.setdefault(proto, []).append({
+            "id": int(d["id"]),
+            "name": str(d.get("name") or ""),
+            "equipment_type": str(d.get("equipment_type") or ""),
+            "host": str(d.get("host") or ""),
+            "port": int(d.get("port") or 0),
+            "online": online,
+        })
 
     try:
         cfg = auth.load_config()
@@ -609,6 +690,8 @@ def get_scada_architecture() -> Any:
         "total_points": total_points,
         "active_alarms": active_alarms,
         "protocols": sorted(proto_stats.values(), key=lambda x: x["protocol"]),
+        "disciplines_summary": disciplines_summary,
+        "protocol_nodes": protocol_nodes,
     })
 
 
@@ -677,8 +760,29 @@ def _infer_running_and_fault(
     role_map: dict[str, dict[str, Any]],
     online: bool,
 ) -> tuple[bool, bool]:
-    run_roles = ("run", "sf_run", "fan_run", "pump_1_run", "pump_2_run")
-    fault_roles = ("fault", "sf_fault", "rf_fault", "fan_fault", "freeze_alarm")
+    run_roles = (
+        "run",
+        "sf_run",
+        "fan_run",
+        "pump_1_run",
+        "pump_2_run",
+        "raw_pump_run",
+        "hp_pump_run",
+        "lift_pump_run",
+        "breaker_state",
+    )
+    fault_roles = (
+        "fault",
+        "sf_fault",
+        "rf_fault",
+        "fan_fault",
+        "freeze_alarm",
+        "trip_fault",
+        "fire_pump_fault",
+        "leak_zone_alarm",
+        "bypass_alarm",
+        "gen_fault",
+    )
 
     run_vals = [
         role_map[r]["value"]
@@ -1222,6 +1326,103 @@ def get_scada_chiller_plant(building_code: str = "A") -> Any:
         "chw_return_t": _avg(chw_return_vals, 1),
         "cw_supply_t": _avg(cw_supply_vals, 1),
         "cw_return_t": _avg(cw_return_vals, 1),
+    })
+
+
+@router.get("/api/scada/system/air-station", dependencies=[Depends(require_auth)])
+def get_scada_air_station(building_code: str = "A") -> Any:
+    """L2 空压与气体站总图聚合接口：按楼栋聚合空压机与制氮机实时数据（功率/母管压力/露点/纯度）。"""
+    b_code = str(building_code or "A").strip().upper() or "A"
+    now = int(time.time())
+    latest_ts_map = _device_latest_ts_map()
+    alarm_counts = _device_alarm_counts()
+
+    rows = db.query(
+        "SELECT d.id, d.name, d.equipment_type, d.template_id, d.protocol, "
+        "       d.is_enabled, d.last_ok_at, d.pos_x, d.pos_y, "
+        "       COALESCE(fn.floor_no, dn.floor_no, '') AS floor_no "
+        "FROM device d "
+        "LEFT JOIN node bn ON bn.id = d.building_node_id "
+        "LEFT JOIN node fn ON fn.id = d.floor_node_id "
+        "LEFT JOIN node dn ON dn.id = d.node_id "
+        "WHERE d.is_enabled = 1 "
+        "  AND d.equipment_type IN ('air_compressor', 'gas_station') "
+        "  AND COALESCE(bn.building_code, dn.building_code, '') = ? "
+        "ORDER BY d.id ASC",
+        (b_code,),
+    )
+
+    air_compressors: list[dict[str, Any]] = []
+    gas_stations: list[dict[str, Any]] = []
+    devices: list[dict[str, Any]] = []
+
+    total_power_kw = 0.0
+    header_press_vals: list[float] = []
+    dew_vals: list[float] = []
+    n2_purity_vals: list[float] = []
+    n2_flow_vals: list[float] = []
+    n2_dew_vals: list[float] = []
+
+    for r in rows:
+        d = dict(r)
+        did = int(d["id"])
+        eq_type = str(d["equipment_type"])
+        pts = _build_device_points_dict(did)
+        entry = {
+            "id": did,
+            "name": str(d["name"]),
+            "equipment_type": eq_type,
+            "floor_no": str(d["floor_no"] or ""),
+            "online": _is_device_online(d, latest_ts_map, now),
+            "alarm_count": alarm_counts.get(did, 0),
+            "points": pts,
+        }
+        devices.append(entry)
+
+        pwr = pts.get("power_kw", {}).get("value")
+        if pwr is not None:
+            total_power_kw += float(pwr)
+
+        if eq_type == "air_compressor":
+            air_compressors.append(entry)
+            hp = pts.get("header_press", {}).get("value")
+            if hp is not None:
+                header_press_vals.append(float(hp))
+            dew = pts.get("dryer_dew_t", {}).get("value")
+            if dew is not None:
+                dew_vals.append(float(dew))
+        elif eq_type == "gas_station":
+            gas_stations.append(entry)
+            pur = pts.get("n2_purity", {}).get("value")
+            if pur is not None:
+                n2_purity_vals.append(float(pur))
+            flw = pts.get("flow_nm3h", {}).get("value")
+            if flw is not None:
+                n2_flow_vals.append(float(flw))
+            n2_dew = pts.get("dew_temp", {}).get("value")
+            if n2_dew is not None:
+                n2_dew_vals.append(float(n2_dew))
+
+    if not header_press_vals:
+        for g in gas_stations:
+            hp = g["points"].get("header_press", {}).get("value")
+            if hp is not None:
+                header_press_vals.append(float(hp))
+
+    def _avg(vals: list[float], decimals: int = 2) -> float | None:
+        return round(sum(vals) / len(vals), decimals) if vals else None
+
+    return ok({
+        "building_code": b_code,
+        "air_compressors": air_compressors,
+        "gas_stations": gas_stations,
+        "devices": devices,
+        "total_power_kw": round(total_power_kw, 1),
+        "header_press": _avg(header_press_vals, 2),
+        "dryer_dew_t": _avg(dew_vals, 1),
+        "n2_purity": _avg(n2_purity_vals, 2),
+        "n2_flow_nm3h": round(sum(n2_flow_vals), 1) if n2_flow_vals else None,
+        "n2_dew_temp": _avg(n2_dew_vals, 1),
     })
 
 
