@@ -594,3 +594,41 @@ def test_third_party_notices_declares_snap7_lgpl() -> None:
     assert "sourceforge.net/projects/snap7" in text, (
         "必须给出 Snap7 源码获取地址——这是 LGPL-3.0 的强制要求"
     )
+
+
+def test_dashboard_branding_is_fully_renamed_to_qecs() -> None:
+    """看板的品牌必须全站一致是 QECS，不能残留 energy-ems 时期的字样。
+
+    这是真机反馈暴露的问题：产品已经叫 QECS，但主看板顶栏的副标题
+    还写着 `Energy Management System`，用户装上新版第一眼就以为
+    「还是那个 EMS 系统」。品牌是散在多个字符串里的，改一处漏一处，
+    光靠 review 守不住——必须让测试来守。
+
+    同时守「控制工作台入口必须在侧栏」：rc4 把独立的 qecs.html 并入了
+    主看板的 `#tab-workbench` 页签，如果这个 data-tab 丢了，
+    用户就再也找不到设备控制/批次质量/告警三块功能（真机反馈原话
+    是「以前的控制板块也没有了」）。
+    """
+    from pathlib import Path
+
+    import settings
+
+    dash = Path(settings.DASHBOARD_DIR)
+    stale = ("Energy Management System", "Energy EMS", "ENERGY EMS", "energy-ems")
+    offenders: list[str] = []
+    for path in sorted(dash.glob("*.html")) + sorted(dash.glob("*.js")):
+        text = path.read_text(encoding="utf-8")
+        for needle in stale:
+            if needle in text:
+                offenders.append(f"{path.name}: {needle}")
+    assert not offenders, (
+        "看板里残留旧品牌字样（用户会以为装错了版本）：\n  " + "\n  ".join(offenders)
+    )
+
+    index = (dash / "index.html").read_text(encoding="utf-8")
+    assert "QECS" in index, "主看板必须出现 QECS 品牌"
+    assert '<title>QECS' in index, "页面标题必须以 QECS 开头"
+    assert 'data-tab="workbench"' in index, (
+        "侧栏必须保留「控制工作台」入口：rc4 起设备控制/批次/告警并入了"
+        "主看板的 #tab-workbench，入口丢了等于功能消失"
+    )
