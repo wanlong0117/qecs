@@ -1,4 +1,4 @@
-"""db.py / schema.sql 验证：幂等建库、21 张业务表 + 版本表、默认值与迁移。"""
+"""db.py / schema.sql 验证：幂等建库、22 张业务表 + 版本表、默认值与迁移。"""
 from __future__ import annotations
 
 import db
@@ -16,6 +16,8 @@ EXPECTED_TABLES = {
     "control_command_log", "qms_batch",
     # v15（SCADA HMI）：多级权限用户表、组态视图表
     "user_account", "scada_view",
+    # v16（SCADA Phase 4）：按栋/按楼层错峰定时排程表
+    "floor_schedule",
 }
 VERSION_TABLE = "schema_version"
 
@@ -28,10 +30,10 @@ def test_init_db_is_idempotent_and_creates_tables(isolated_db):
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
     )
 
-    # Assert：21 张业务表 + 迁移版本表
+    # Assert：22 张业务表 + 迁移版本表
     names = {row["name"] for row in rows}
     assert names == EXPECTED_TABLES | {VERSION_TABLE}
-    assert len(names) == 22
+    assert len(names) == 23
 
 
 def test_migrations_record_latest_version_once(isolated_db):

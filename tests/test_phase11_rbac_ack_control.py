@@ -43,15 +43,15 @@ def _prepare_admin(isolated_db: Any) -> str:
 
 
 def test_v15_migration_columns_and_tables(isolated_db: Any) -> None:
-    """v15 迁移幂等，node/device/point/alert_state 新列与 user_account/scada_view 表齐全。"""
+    """v15/v16 迁移幂等，node/device/point/alert_state 新列与 user_account/scada_view/floor_schedule 表齐全。"""
     conn = db.get_conn()
-    assert migrations.SCHEMA_VERSION == 15
-    assert migrations.current_version(conn) == 15
+    assert migrations.SCHEMA_VERSION == 16
+    assert migrations.current_version(conn) == 16
 
-    # 幂等重跑 v15
-    db.execute("DELETE FROM schema_version WHERE version=15")
-    assert migrations.apply_migrations(conn) == 1
-    assert migrations.current_version(conn) == 15
+    # 幂等重跑 v15/v16
+    db.execute("DELETE FROM schema_version WHERE version>=15")
+    assert migrations.apply_migrations(conn) == 2
+    assert migrations.current_version(conn) == 16
 
     node_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(node)").fetchall()}
     assert {"building_code", "floor_no", "sort_order", "map_image_path", "map_width", "map_height"} <= node_cols
@@ -68,7 +68,7 @@ def test_v15_migration_columns_and_tables(isolated_db: Any) -> None:
     tables = {
         str(r[0]) for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
     }
-    assert {"user_account", "scada_view"} <= tables
+    assert {"user_account", "scada_view", "floor_schedule"} <= tables
 
 
 def test_rbac_user_crud_and_session_info(isolated_db: Any) -> None:

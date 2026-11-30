@@ -132,6 +132,7 @@
       var msg = (payload && (payload.error || payload.detail)) || ("HTTP " + resp.status);
       var err = new Error(msg);
       err.status = resp.status;
+      err.data = payload && payload.data !== undefined ? payload.data : null;
       throw err;
     }
     return payload && payload.data !== undefined ? payload.data : payload;
@@ -163,6 +164,8 @@
       '      <div class="scada-seg" id="sc-floor-tabs" role="tablist" aria-label="楼层切换"></div>',
       '    </div>',
       '    <div class="scada-topbar-right">',
+      '      <button type="button" class="scada-tool-btn" id="sc-import-btn">点表导入</button>',
+      '      <button type="button" class="scada-tool-btn" id="sc-sched-btn">错峰排程</button>',
       '      <button type="button" class="scada-tool-btn" id="sc-theme-btn">深空石板</button>',
       '      <button type="button" class="scada-tool-btn" id="sc-fs-btn">全屏中控</button>',
       '      <span class="scada-ws-pill down" id="sc-ws-pill"><span class="scada-ws-dot"></span><span id="sc-ws-txt">连接中</span></span>',
@@ -1033,12 +1036,15 @@
     }
   }
 
-  function showModal(title, bodyHtml, compact) {
+  function showModal(title, bodyHtml, size) {
     if (!S.rootEl) return null;
     var wrap = S.rootEl.querySelector("#sc-modal-wrap");
     if (!wrap) return null;
+    var sizeCls = "";
+    if (size === true || size === "compact") sizeCls = " compact";
+    else if (size === "wide") sizeCls = " wide";
     wrap.innerHTML = [
-      '<div class="scada-modal' + (compact ? " compact" : "") + '" role="dialog" aria-modal="true">',
+      '<div class="scada-modal' + sizeCls + '" role="dialog" aria-modal="true">',
       '  <div class="scada-modal-hd">',
       '    <h3>' + esc(title) + '</h3>',
       '    <button type="button" class="scada-collapse-btn" id="sc-modal-close" aria-label="关闭弹窗">✕</button>',
@@ -1463,6 +1469,463 @@
         msgEl.innerHTML = '<div class="scada-fp-alert danger">切换失败：' + esc(err.message) + "</div>";
       }
     });
+  }
+
+  function triggerDownload(url) {
+    var a = document.createElement("a");
+    a.href = url;
+    a.setAttribute("download", "");
+    a.style.display = "none";
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  function openPointsImportModal() {
+    S.modalKind = "points-import";
+    var curLvl = Number(S.user.level || 0);
+    var canImport = curLvl >= 3;
+    var disAttr = canImport ? "" : " disabled";
+    var tipHtml = canImport
+      ? ""
+      : '<div class="scada-fp-alert warn" style="margin-bottom:10px">批量导入需要 Level 3（工艺工程师）及以上权限，当前账号为 Level ' +
+        esc(curLvl) + "，仅可下载模板或导出当前点表。</div>";
+
+    var html = [
+      '<div class="scada-p4-section">',
+      '  <div class="scada-p4-toolbar">',
+      '    <div class="scada-p4-toolbar-group">',
+      '      <button type="button" class="scada-tool-btn" id="sc-imp-tpl-btn">下载 CSV 模板</button>',
+      '      <button type="button" class="scada-tool-btn" id="sc-imp-exp-btn">导出当前点表</button>',
+      '      <button type="button" class="scada-tool-btn" id="sc-imp-pick-btn">选择本地 CSV</button>',
+      '      <button type="button" class="scada-tool-btn" id="sc-imp-clear-btn">清空</button>',
+      '      <input type="file" id="sc-imp-file" accept=".csv,text/csv" hidden>',
+      '    </div>',
+      '    <span class="scada-p4-hint" id="sc-imp-filename">支持直接粘贴 CSV 文本或读取本地 .csv 文件</span>',
+      '  </div>',
+      tipHtml,
+      '  <textarea class="scada-p4-textarea" id="sc-imp-csv" rows="9" placeholder="粘贴或导入点表 CSV（必填列：building_code, floor_no, device_name, equipment_type, protocol, host, port, point_name, semantic_role, data_type, reg_addr...）"></textarea>',
+      '  <div class="scada-p4-actions">',
+      '    <span class="scada-p4-hint">建议先执行预演校验（Dry Run）确认无逐行错误后再正式写入数据库。</span>',
+      '    <div class="scada-p4-toolbar-group">',
+      '      <button type="button" class="scada-tool-btn" id="sc-imp-dryrun"' + disAttr + '>预演校验 (Dry Run)</button>',
+      '      <button type="button" class="scada-tool-btn primary" id="sc-imp-commit"' + disAttr + '>确认正式导入</button>',
+      '    </div>',
+      '  </div>',
+      '  <div id="sc-imp-result" class="scada-p4-result" hidden></div>',
+      '</div>'
+    ].join("\n");
+
+    var modal = showModal("批量点表 CSV 导入导出", html, "wide");
+    if (!modal) return;
+
+    var csvEl = modal.querySelector("#sc-imp-csv");
+    var fileEl = modal.querySelector("#sc-imp-file");
+    var fnameEl = modal.querySelector("#sc-imp-filename");
+    var dryBtn = modal.querySelector("#sc-imp-dryrun");
+    var commitBtn = modal.querySelector("#sc-imp-commit");
+    var resEl = modal.querySelector("#sc-imp-result");
+
+    modal.querySelector("#sc-imp-tpl-btn").addEventListener("click", function () {
+      triggerDownload("/api/scada/points/template");
+    });
+
+    modal.querySelector("#sc-imp-exp-btn").addEventListener("click", function () {
+      triggerDownload("/api/scada/points/export");
+    });
+
+    modal.querySelector("#sc-imp-pick-btn").addEventListener("click", function () {
+      if (fileEl) fileEl.click();
+    });
+
+    modal.querySelector("#sc-imp-clear-btn").addEventListener("click", function () {
+      if (csvEl) csvEl.value = "";
+      if (fnameEl) fnameEl.textContent = "已清空文本";
+      if (resEl) {
+        resEl.hidden = true;
+        resEl.innerHTML = "";
+      }
+    });
+
+    if (fileEl) {
+      fileEl.addEventListener("change", function () {
+        var f = fileEl.files && fileEl.files[0];
+        fileEl.value = "";
+        if (!f) return;
+        var reader = new FileReader();
+        reader.onload = function () {
+          if (csvEl) csvEl.value = String(reader.result || "");
+          if (fnameEl) fnameEl.textContent = "已加载文件：" + f.name + " (" + fmtBytes(f.size) + ")";
+        };
+        reader.onerror = function () {
+          showToast("读取本地 CSV 文件失败", true);
+        };
+        reader.readAsText(f, "utf-8");
+      });
+    }
+
+    function renderImportResult(data, isDryRun, errMsg) {
+      if (!resEl) return;
+      resEl.hidden = false;
+      if (!data) {
+        resEl.innerHTML = '<div class="scada-fp-alert danger">' + esc(errMsg || "导入请求失败") + "</div>";
+        return;
+      }
+      var errs = Array.isArray(data.errors) ? data.errors : [];
+      var errCount = data.error_count != null ? Number(data.error_count) : errs.length;
+      var bannerCls = errCount > 0 || errMsg ? "danger" : "ok";
+      var bannerTxt = errMsg
+        ? errMsg
+        : (isDryRun
+            ? (errCount > 0
+                ? "预演校验未通过：发现 " + errCount + " 处错误，请修正后重试。"
+                : "预演校验通过：共 " + esc(data.valid_rows || 0) + " 行有效数据，0 处错误，可执行正式导入。")
+            : "正式导入成功：新增设备 " + esc(data.devices_created || 0) + " 台、更新设备 " + esc(data.devices_updated || 0) +
+              " 台；新增点位 " + esc(data.points_created || 0) + " 个、更新点位 " + esc(data.points_updated || 0) + " 个。左侧空间树已自动刷新。");
+
+      var cardsHtml = [
+        '<div class="scada-p4-summary-grid">',
+        '  <div class="scada-arch-card"><div class="k">有效 / 总行数</div><div class="v scada-num">' + esc(data.valid_rows || 0) + ' / ' + esc(data.total_rows || 0) + '</div></div>',
+        '  <div class="scada-arch-card"><div class="k">校验错误数</div><div class="v scada-num" style="color:' + (errCount > 0 ? "var(--sc-red)" : "var(--sc-green)") + '">' + esc(errCount) + '</div></div>',
+        '  <div class="scada-arch-card"><div class="k">新增设备数</div><div class="v scada-num" style="color:var(--sc-cyan)">' + esc(data.devices_created || 0) + '</div></div>',
+        '  <div class="scada-arch-card"><div class="k">更新设备数</div><div class="v scada-num">' + esc(data.devices_updated || 0) + '</div></div>',
+        '  <div class="scada-arch-card"><div class="k">新增点位数</div><div class="v scada-num" style="color:var(--sc-green)">' + esc(data.points_created || 0) + '</div></div>',
+        '  <div class="scada-arch-card"><div class="k">更新点位数</div><div class="v scada-num">' + esc(data.points_updated || 0) + '</div></div>',
+        '</div>'
+      ].join("");
+
+      var errTableHtml = "";
+      if (errs.length > 0) {
+        var rowsHtml = errs.map(function (e) {
+          return (
+            "<tr>" +
+            '<td class="scada-num">第 ' + esc(e.row) + " 行</td>" +
+            '<td><code class="scada-p4-code">' + esc(e.field || "-") + "</code></td>" +
+            '<td style="color:var(--sc-red)">' + esc(e.message || "-") + "</td>" +
+            "</tr>"
+          );
+        }).join("");
+        errTableHtml = [
+          '<div class="scada-p4-subhd">逐行校验错误列表（共 ' + esc(errs.length) + ' 项）</div>',
+          '<div class="scada-p4-table-wrap" style="max-height:220px">',
+          '  <table class="scada-alarm-table scada-p4-table">',
+          '    <thead><tr><th style="width:90px">行号</th><th style="width:160px">字段</th><th>错误说明</th></tr></thead>',
+          '    <tbody>' + rowsHtml + '</tbody>',
+          '  </table>',
+          '</div>'
+        ].join("");
+      }
+
+      resEl.innerHTML =
+        '<div class="scada-fp-alert ' + bannerCls + '" style="margin-bottom:10px">' + esc(bannerTxt) + "</div>" +
+        cardsHtml +
+        errTableHtml;
+    }
+
+    async function runImport(dryRun) {
+      if (!canImport) {
+        showToast("批量导入需要 Level 3 及以上权限", true);
+        return;
+      }
+      var text = csvEl ? csvEl.value : "";
+      if (!text.trim()) {
+        renderImportResult(null, dryRun, "请先粘贴 CSV 内容或选择本地 .csv 文件");
+        return;
+      }
+      if (dryBtn) dryBtn.disabled = true;
+      if (commitBtn) commitBtn.disabled = true;
+      try {
+        var data = await req("/api/scada/points/import", {
+          method: "POST",
+          body: { csv_text: text, dry_run: !!dryRun }
+        });
+        renderImportResult(data, dryRun, null);
+        if (!dryRun) {
+          showToast("点表导入成功，正在刷新空间树...", false);
+          await loadTree();
+        } else if (data && Number(data.error_count || 0) === 0) {
+          showToast("预演校验通过", false);
+        } else {
+          showToast("预演校验发现错误，请查看逐行提示", true);
+        }
+      } catch (err) {
+        renderImportResult(err.data || null, dryRun, err.message);
+        showToast("点表导入失败：" + err.message, true);
+      } finally {
+        if (dryBtn) dryBtn.disabled = !canImport;
+        if (commitBtn) commitBtn.disabled = !canImport;
+      }
+    }
+
+    if (dryBtn) dryBtn.addEventListener("click", function () { runImport(true); });
+    if (commitBtn) commitBtn.addEventListener("click", function () { runImport(false); });
+  }
+
+  function openSchedulesModal() {
+    S.modalKind = "schedules";
+    var curLvl = Number(S.user.level || 0);
+    var canEdit = curLvl >= 2;
+    var disAttr = canEdit ? "" : " disabled";
+    var permWarnHtml = canEdit
+      ? ""
+      : '<div class="scada-fp-alert warn" style="margin-bottom:10px">新建、启停、试跑或删除排程需要 Level 2（操作员）及以上权限，当前账号为 Level ' +
+        esc(curLvl) + "（仅可查看）。</div>";
+
+    var html = [
+      '<div class="scada-p4-section">',
+      '  <div class="scada-p4-toolbar">',
+      '    <span class="scada-p4-subhd" style="margin:0">现有错峰定时排程</span>',
+      '    <button type="button" class="scada-tool-btn" id="sc-sched-refresh">刷新列表</button>',
+      '  </div>',
+      '  <div class="scada-p4-table-wrap" style="max-height:240px">',
+      '    <table class="scada-alarm-table scada-p4-table">',
+      '      <thead>',
+      '        <tr>',
+      '          <th>名称</th>',
+      '          <th>目标（栋 / 层 / 设备类型）</th>',
+      '          <th style="width:68px">动作</th>',
+      '          <th style="width:118px">时间与星期</th>',
+      '          <th style="width:72px">错峰间隔</th>',
+      '          <th style="width:66px">状态</th>',
+      '          <th>最近执行结果</th>',
+      '          <th style="width:186px">操作</th>',
+      '        </tr>',
+      '      </thead>',
+      '      <tbody id="sc-sched-tbody"><tr><td colspan="8" style="text-align:center;color:var(--sc-text-dim);padding:18px">加载错峰排程中...</td></tr></tbody>',
+      '    </table>',
+      '  </div>',
+      '  <div id="sc-sched-run-result" class="scada-p4-run-box" hidden></div>',
+      '  <div class="scada-p4-form-card">',
+      '    <div class="scada-p4-subhd" style="margin-top:0">新建按栋 / 按楼层错峰排程</div>',
+      permWarnHtml,
+      '    <div class="scada-p4-form-grid">',
+      '      <label class="scada-p4-field"><span>排程名称</span><input type="text" class="scada-p4-input" id="sc-sf-name" placeholder="如：A栋1F工作日早班启机"' + disAttr + '></label>',
+      '      <label class="scada-p4-field"><span>栋别</span><select class="scada-p4-select" id="sc-sf-bldg"' + disAttr + '><option value="A">A 栋</option><option value="B">B 栋</option><option value="C">C 栋</option><option value="D">D 栋</option><option value="F">F 栋</option></select></label>',
+      '      <label class="scada-p4-field"><span>楼层</span><select class="scada-p4-select" id="sc-sf-floor"' + disAttr + '><option value="">全部（整栋）</option><option value="B1">B1</option><option value="1F">1F</option><option value="2F">2F</option><option value="3F">3F</option><option value="RF">RF</option></select></label>',
+      '      <label class="scada-p4-field"><span>设备类型（逗号分隔）</span><input type="text" class="scada-p4-input" id="sc-sf-types" value="ah,ahu,mau"' + disAttr + '></label>',
+      '      <label class="scada-p4-field"><span>动作</span><select class="scada-p4-select" id="sc-sf-action"' + disAttr + '><option value="start">启动 (start)</option><option value="stop">停止 (stop)</option></select></label>',
+      '      <label class="scada-p4-field"><span>执行时间 (HH:MM)</span><input type="text" class="scada-p4-input scada-num" id="sc-sf-time" value="08:00" placeholder="08:00"' + disAttr + '></label>',
+      '      <label class="scada-p4-field"><span>错峰间隔 (秒)</span><input type="number" class="scada-p4-input scada-num" id="sc-sf-stagger" min="0" max="300" value="8"' + disAttr + '></label>',
+      '      <label class="scada-p4-field"><span>星期（1=周一…7=周日）</span><input type="text" class="scada-p4-input scada-num" id="sc-sf-weekdays" value="1,2,3,4,5" placeholder="1,2,3,4,5"' + disAttr + '></label>',
+      '    </div>',
+      '    <div class="scada-p4-actions" style="margin-top:10px">',
+      '      <div id="sc-sf-msg" class="scada-p4-hint"></div>',
+      '      <button type="button" class="scada-tool-btn primary" id="sc-sf-submit"' + disAttr + '>创建错峰排程</button>',
+      '    </div>',
+      '  </div>',
+      '</div>'
+    ].join("\n");
+
+    var modal = showModal("按栋 / 按楼层错峰定时排程", html, "wide");
+    if (!modal) return;
+
+    var tbody = modal.querySelector("#sc-sched-tbody");
+    var runBox = modal.querySelector("#sc-sched-run-result");
+    var msgEl = modal.querySelector("#sc-sf-msg");
+    var submitBtn = modal.querySelector("#sc-sf-submit");
+    var itemsMap = {};
+
+    function renderRunResult(res) {
+      if (!runBox || !res) return;
+      runBox.hidden = false;
+      var details = Array.isArray(res.details) ? res.details : [];
+      var failed = Number(res.failed || 0);
+      var alertCls = failed > 0 ? "warn" : "ok";
+      var rowsHtml = details.map(function (d) {
+        var st = String(d.status || "FAILED");
+        var stColor = st === "SUCCESS" ? "var(--sc-green)" : "var(--sc-red)";
+        return (
+          "<tr>" +
+          "<td>" + esc(d.device_name || ("#" + d.device_id)) + "</td>" +
+          '<td><code class="scada-p4-code">' + esc(d.semantic_role || "-") + "</code></td>" +
+          '<td style="color:' + stColor + ';font-weight:700">' + esc(st) + "</td>" +
+          '<td class="scada-num">' + esc(d.cmd_uuid || "-") + "</td>" +
+          "<td>" + esc(d.error || "回读确认正常") + "</td>" +
+          "</tr>"
+        );
+      }).join("");
+
+      runBox.innerHTML = [
+        '<div class="scada-fp-alert ' + alertCls + '" style="margin-bottom:8px">',
+        '  <strong>试跑回读：' + esc(res.name || "") + '</strong> · ' + esc(res.summary || "") +
+        '（执行时间 ' + esc(res.run_at || "-") + '，成功 ' + esc(res.succeeded || 0) + ' / ' + esc(res.total || 0) + ' 台）',
+        '</div>',
+        details.length > 0
+          ? '<div class="scada-p4-table-wrap" style="max-height:170px"><table class="scada-alarm-table scada-p4-table">' +
+            '<thead><tr><th>设备名称</th><th>控制角色</th><th style="width:86px">状态</th><th style="width:150px">指令 UUID</th><th>回读说明</th></tr></thead>' +
+            '<tbody>' + rowsHtml + '</tbody></table></div>'
+          : '<div class="scada-p4-hint">本次排程未匹配到可控设备，无下发记录。</div>'
+      ].join("");
+    }
+
+    async function loadSchedules() {
+      if (!tbody) return;
+      tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--sc-text-dim);padding:16px">加载错峰排程中...</td></tr>';
+      try {
+        var data = await req("/api/scada/schedules");
+        var list = (data && Array.isArray(data.items)) ? data.items : [];
+        itemsMap = {};
+        if (!list.length) {
+          tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--sc-text-dim);padding:18px">暂无错峰排程，请在下方表单新建。</td></tr>';
+          return;
+        }
+        tbody.innerHTML = list.map(function (it) {
+          itemsMap[String(it.id)] = it;
+          var enabled = Number(it.is_enabled) === 1;
+          var isStart = String(it.action || "start").toLowerCase() === "start";
+          var targetTxt = esc(it.building_code) + "栋 / " + esc(it.floor_no || "整栋") + " · " + esc(it.equipment_types || "-");
+          var actionBadge = isStart
+            ? '<span class="scada-p4-badge ok">启动</span>'
+            : '<span class="scada-p4-badge warn">停止</span>';
+          var statusBadge = enabled
+            ? '<span class="scada-p4-badge ok">启用</span>'
+            : '<span class="scada-p4-badge dim">停用</span>';
+          var lastTxt = it.last_result
+            ? '<div style="font-size:11.5px">' + esc(it.last_result) + '</div><div class="scada-num" style="font-size:10.5px;color:var(--sc-text-dim)">' + esc(it.last_run_at || "") + "</div>"
+            : '<span style="color:var(--sc-text-dim)">尚未执行</span>';
+          var opTitle = canEdit ? "" : ' title="需要 Level 2 及以上权限"';
+          return (
+            "<tr>" +
+            "<td><strong>" + esc(it.name) + "</strong></td>" +
+            "<td>" + targetTxt + "</td>" +
+            "<td>" + actionBadge + "</td>" +
+            '<td class="scada-num">' + esc(it.time_hhmm) + '<div style="font-size:10.5px;color:var(--sc-text-dim)">周 ' + esc(it.weekdays) + "</div></td>" +
+            '<td class="scada-num">' + esc(it.stagger_sec) + " 秒</td>" +
+            "<td>" + statusBadge + "</td>" +
+            "<td>" + lastTxt + "</td>" +
+            '<td><div class="scada-p4-op-row">' +
+            '  <button type="button" class="scada-tool-btn scada-p4-btn-xs" data-sched-run="' + esc(it.id) + '"' + disAttr + opTitle + ">立即试跑</button>" +
+            '  <button type="button" class="scada-tool-btn scada-p4-btn-xs" data-sched-toggle="' + esc(it.id) + '"' + disAttr + opTitle + ">" + (enabled ? "停用" : "启用") + "</button>" +
+            '  <button type="button" class="scada-tool-btn danger scada-p4-btn-xs" data-sched-del="' + esc(it.id) + '"' + disAttr + opTitle + ">删除</button>" +
+            "</div></td>" +
+            "</tr>"
+          );
+        }).join("");
+      } catch (err) {
+        tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--sc-red);padding:16px">加载失败：' + esc(err.message) + "</td></tr>";
+      }
+    }
+
+    modal.querySelector("#sc-sched-refresh").addEventListener("click", loadSchedules);
+
+    if (tbody) {
+      tbody.addEventListener("click", async function (ev) {
+        var runBtn = ev.target.closest("[data-sched-run]");
+        if (runBtn) {
+          if (!canEdit) return;
+          var rid = runBtn.getAttribute("data-sched-run");
+          runBtn.disabled = true;
+          runBtn.textContent = "试跑中...";
+          try {
+            var res = await req("/api/scada/schedules/" + encodeURIComponent(rid) + "/run-now", {
+              method: "POST",
+              body: {}
+            });
+            renderRunResult(res);
+            showToast("排程试跑完成：" + (res && res.summary ? res.summary : "OK"), false);
+            await loadSchedules();
+          } catch (err) {
+            showToast("排程试跑失败：" + err.message, true);
+            runBtn.disabled = false;
+            runBtn.textContent = "立即试跑";
+          }
+          return;
+        }
+
+        var toggleBtn = ev.target.closest("[data-sched-toggle]");
+        if (toggleBtn) {
+          if (!canEdit) return;
+          var tid = toggleBtn.getAttribute("data-sched-toggle");
+          var item = itemsMap[tid];
+          if (!item) return;
+          toggleBtn.disabled = true;
+          try {
+            var nextEn = Number(item.is_enabled) === 1 ? 0 : 1;
+            await req("/api/scada/schedules/" + encodeURIComponent(tid), {
+              method: "PUT",
+              body: { is_enabled: nextEn }
+            });
+            showToast("排程已" + (nextEn ? "启用" : "停用"), false);
+            await loadSchedules();
+          } catch (err) {
+            showToast("更新排程状态失败：" + err.message, true);
+            toggleBtn.disabled = false;
+          }
+          return;
+        }
+
+        var delBtn = ev.target.closest("[data-sched-del]");
+        if (delBtn) {
+          if (!canEdit) return;
+          var did = delBtn.getAttribute("data-sched-del");
+          delBtn.disabled = true;
+          try {
+            await req("/api/scada/schedules/" + encodeURIComponent(did), { method: "DELETE" });
+            showToast("排程已删除", false);
+            await loadSchedules();
+          } catch (err) {
+            showToast("删除排程失败：" + err.message, true);
+            delBtn.disabled = false;
+          }
+        }
+      });
+    }
+
+    if (submitBtn) {
+      submitBtn.addEventListener("click", async function () {
+        if (!canEdit) return;
+        if (msgEl) {
+          msgEl.textContent = "";
+          msgEl.style.color = "";
+        }
+        var nameVal = modal.querySelector("#sc-sf-name").value.trim();
+        var bldgVal = modal.querySelector("#sc-sf-bldg").value;
+        var floorVal = modal.querySelector("#sc-sf-floor").value;
+        var typesVal = modal.querySelector("#sc-sf-types").value.trim();
+        var actionVal = modal.querySelector("#sc-sf-action").value;
+        var timeVal = modal.querySelector("#sc-sf-time").value.trim();
+        var staggerVal = parseInt(modal.querySelector("#sc-sf-stagger").value, 10);
+        var weekdaysVal = modal.querySelector("#sc-sf-weekdays").value.trim();
+
+        if (!nameVal) {
+          if (msgEl) {
+            msgEl.textContent = "请输入排程名称";
+            msgEl.style.color = "var(--sc-red)";
+          }
+          return;
+        }
+        submitBtn.disabled = true;
+        try {
+          await req("/api/scada/schedules", {
+            method: "POST",
+            body: {
+              name: nameVal,
+              building_code: bldgVal,
+              floor_no: floorVal,
+              equipment_types: typesVal || "ah,ahu,mau",
+              action: actionVal,
+              time_hhmm: timeVal || "08:00",
+              weekdays: weekdaysVal || "1,2,3,4,5",
+              stagger_sec: isNaN(staggerVal) ? 8 : staggerVal,
+              is_enabled: 1
+            }
+          });
+          modal.querySelector("#sc-sf-name").value = "";
+          showToast("错峰排程创建成功：" + nameVal, false);
+          await loadSchedules();
+        } catch (err) {
+          if (msgEl) {
+            msgEl.textContent = "创建失败：" + err.message;
+            msgEl.style.color = "var(--sc-red)";
+          }
+          showToast("创建排程失败：" + err.message, true);
+        } finally {
+          submitBtn.disabled = !canEdit;
+        }
+      });
+    }
+
+    loadSchedules();
   }
 
   /* ---------------- Data Loaders & Real-time WebSocket / Polling ---------------- */
@@ -2304,6 +2767,9 @@
         if (file) handleMapFileSelected(file);
       });
     }
+
+    root.querySelector("#sc-import-btn").addEventListener("click", openPointsImportModal);
+    root.querySelector("#sc-sched-btn").addEventListener("click", openSchedulesModal);
 
     root.querySelector("#sc-theme-btn").addEventListener("click", function () {
       S.theme = S.theme === "dark" ? "light" : "dark";

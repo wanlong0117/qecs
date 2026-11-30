@@ -151,3 +151,9 @@
 - [x] Phase 3.2：新建剩余 8 类写实立体 2.5D SVG 模板（`templates_power_water.js`，含空压站总图与架构拓扑，语法与冒烟通过）。
 - [x] Phase 3.3：升级前 8 类暖通冷热源模板（`ahu_svg.js` + `templates_hvac_plant.js`）为写实立体 2.5D 工业仿真造型，集成全 16 类快捷控制与系统架构拓扑图（800 passed, ruff 0 error）。
 - [x] Phase 3.4：全仓 ruff（0 error）+ 全量 pytest（800 passed）+ 真实浏览器多设备写实 2.5D 画面验收（0 报错）。
+
+## 2026-12-01 QECS Phase 4 与全 16 类 3D 实物数字孪生完成记录（分支 feat/scada-phase4）
+- [x] 重绘正平放 AHU / AH / MAU 及通过本地 ComfyUI（Flux.1-Schnell）离线批量生成剩余 12 类照片级 3D 实物渲染图，全部 16 大类资产（总计 ~1.8MB）纳入 `energy-ems.spec`。
+- [x] 全部 16 大类设备模板（`ahu_svg.js`、`templates_hvac_plant.js`、`templates_power_water.js`）统一升级为「3D 实物渲染舞台 + 四向羽化暗角无缝融合 + 动态流光箭 + 玻璃态 HUD 引线浮标」。
+- [x] Phase 4 后端与前端落地：Schema v16（`floor_schedule`）、批量 CSV 点表模板/导出/预演校验与正式导入（`api_phase4.py`）、按栋/楼层错峰定时排程 CRUD + 立即试跑 + 后台调度协程。
+- [x] 全仓验证：node 语法检查 6 脚本通过、全仓 `ruff check .` 零报错、全量 pytest 805 passed、真实浏览器零报错验收。

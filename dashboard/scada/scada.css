@@ -180,7 +180,9 @@
 .scada-topbar-right {
   display: flex;
   align-items: center;
-  gap: 8px;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  gap: 6px;
   margin-left: auto;
 }
 
@@ -226,6 +228,11 @@
   background: var(--sc-cyan);
   border-color: var(--sc-cyan);
   color: #0B1220;
+}
+
+.scada-shell[data-scada-theme="light"] .scada-tool-btn.primary,
+.scada-shell[data-scada-theme="light"] .scada-tool-btn.primary:hover:not(:disabled) {
+  color: #FFFFFF;
 }
 
 .scada-shell .scada-tool-btn.danger {
@@ -1392,6 +1399,207 @@
 .scada-tree-group-title[data-tree-b-head]:hover {
   background: var(--sc-cyan-soft);
   color: var(--sc-cyan);
+}
+
+/* ---------------- Phase 4: Bulk CSV Import & Staggered Schedules ---------------- */
+.scada-p4-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.scada-p4-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scada-p4-toolbar-group {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.scada-p4-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scada-p4-hint {
+  font-size: 12px;
+  color: var(--sc-text-dim);
+}
+
+.scada-p4-subhd {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--scada-text);
+  margin: 8px 0 6px;
+}
+
+.scada-shell .scada-p4-textarea,
+.scada-shell .scada-p4-input,
+.scada-shell .scada-p4-select {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--sc-border-strong);
+  background: var(--sc-bg);
+  color: var(--scada-text);
+  font-size: 12.5px;
+  line-height: 1.4;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.scada-shell .scada-p4-textarea {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  resize: vertical;
+  min-height: 150px;
+}
+
+.scada-shell .scada-p4-textarea:focus,
+.scada-shell .scada-p4-input:focus,
+.scada-shell .scada-p4-select:focus {
+  outline: none;
+  border-color: var(--sc-cyan);
+  box-shadow: 0 0 0 2px var(--sc-cyan-soft);
+}
+
+.scada-shell .scada-p4-textarea:disabled,
+.scada-shell .scada-p4-input:disabled,
+.scada-shell .scada-p4-select:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.scada-shell[data-scada-theme="light"] .scada-p4-textarea,
+.scada-shell[data-scada-theme="light"] .scada-p4-input,
+.scada-shell[data-scada-theme="light"] .scada-p4-select {
+  background: #FFFFFF;
+  color: #0F172A;
+  border-color: #94A3B8;
+}
+
+.scada-p4-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.scada-p4-table-wrap {
+  overflow: auto;
+  border: 1px solid var(--sc-border-strong);
+  border-radius: 6px;
+  background: var(--sc-bg);
+}
+
+.scada-shell[data-scada-theme="light"] .scada-p4-table-wrap {
+  background: #FFFFFF;
+}
+
+.scada-p4-table td,
+.scada-p4-table th {
+  white-space: normal;
+  vertical-align: middle;
+}
+
+.scada-p4-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--sc-panel-2);
+  border: 1px solid var(--sc-border);
+  color: var(--sc-cyan);
+}
+
+.scada-p4-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+
+.scada-p4-badge.ok {
+  background: var(--sc-green-soft);
+  border-color: rgba(74, 222, 128, 0.5);
+  color: var(--sc-green);
+}
+
+.scada-p4-badge.warn {
+  background: var(--sc-amber-soft);
+  border-color: rgba(251, 191, 36, 0.5);
+  color: var(--sc-amber);
+}
+
+.scada-p4-badge.dim {
+  background: var(--sc-panel-2);
+  border-color: var(--sc-border-strong);
+  color: var(--sc-text-dim);
+}
+
+.scada-p4-op-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: nowrap;
+}
+
+.scada-shell .scada-p4-btn-xs {
+  padding: 3px 7px;
+  font-size: 11.5px;
+  border-radius: 5px;
+}
+
+.scada-p4-run-box {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--sc-panel-2);
+  border: 1px solid var(--sc-border-strong);
+}
+
+.scada-p4-form-card {
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: var(--sc-panel-2);
+  border: 1px solid var(--sc-border-strong);
+}
+
+.scada-p4-form-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.scada-p4-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.scada-p4-field > span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sc-text-sub);
+}
+
+@media (max-width: 820px) {
+  .scada-p4-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

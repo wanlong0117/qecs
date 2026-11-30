@@ -110,7 +110,7 @@ def test_monthly_aggregation_matches_daily_sum_and_month_boundary(isolated_db):
 
 
 def test_weekly_monthly_do_not_create_materialized_tables(isolated_db):
-    """Arrange/Act: 调用周/月聚合。Assert: 不新增 weekly/monthly 等物化表（仍 21 张）。"""
+    """Arrange/Act: 调用周/月聚合。Assert: 不新增 weekly/monthly 等物化表（仍 22 张）。"""
     tables_before = {r["name"] for r in db.query(
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
     Aggregator().weekly()
@@ -118,9 +118,10 @@ def test_weekly_monthly_do_not_create_materialized_tables(isolated_db):
     tables_after = {r["name"] for r in db.query(
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
     assert tables_after == tables_before
-    # 21 张业务表 + schema_version（迁移版本记录，不属于业务物化表）
+    # 22 张业务表 + schema_version（迁移版本记录，不属于业务物化表）
     # 13 张是 v0.1.x，v11 新增 alert_rule/alert_state/api_token/retention_policy 四张，
     # v13/v14（QECS 2.0）新增 control_command_log/qms_batch 两张，
-    # v15（SCADA HMI）新增 user_account/scada_view 两张
-    assert len(tables_after - {"schema_version"}) == 21
+    # v15（SCADA HMI）新增 user_account/scada_view 两张，
+    # v16（SCADA Phase 4）新增 floor_schedule 一张
+    assert len(tables_after - {"schema_version"}) == 22
     assert not {"weekly", "monthly", "weekly_summary"} & tables_after

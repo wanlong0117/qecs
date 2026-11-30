@@ -355,12 +355,57 @@
       "    </linearGradient>",
       /* Filters & Markers */
       '    <filter id="pwShadow" x="-12%" y="-12%" width="128%" height="132%">',
-      '      <feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#020617" flood-opacity="0.42"/>',
+      '      <feDropShadow dx="0" dy="5" stdDeviation="4" flood-color="#020617" flood-opacity="0.46"/>',
       "    </filter>",
       '    <filter id="pwGlowPurple" x="-30%" y="-30%" width="160%" height="160%">',
       '      <feGaussianBlur stdDeviation="4" result="blur"/>',
       '      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>',
       "    </filter>",
+      '    <filter id="pwHudGlowCyan" x="-40%" y="-40%" width="180%" height="180%">',
+      '      <feGaussianBlur stdDeviation="3.2" result="blur"/>',
+      '      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>',
+      "    </filter>",
+      '    <filter id="pwHudGlowAmber" x="-40%" y="-40%" width="180%" height="180%">',
+      '      <feGaussianBlur stdDeviation="3.2" result="blur"/>',
+      '      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>',
+      "    </filter>",
+      '    <filter id="pwHudGlowGreen" x="-40%" y="-40%" width="180%" height="180%">',
+      '      <feGaussianBlur stdDeviation="3.2" result="blur"/>',
+      '      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>',
+      "    </filter>",
+      '    <filter id="pwHudGlowRed" x="-40%" y="-40%" width="180%" height="180%">',
+      '      <feGaussianBlur stdDeviation="3.2" result="blur"/>',
+      '      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>',
+      "    </filter>",
+      /* 3D Stage Seamless Edge Feathering & Glass HUD Gradients */
+      '    <linearGradient id="pwHudGlass" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop offset="0%" stop-color="#111F38" stop-opacity="0.88"/>',
+      '      <stop offset="100%" stop-color="#081020" stop-opacity="0.94"/>',
+      "    </linearGradient>",
+      '    <radialGradient id="pwStageVignette" cx="50%" cy="50%" r="54%">',
+      '      <stop offset="58%" stop-color="#0B1220" stop-opacity="0"/>',
+      '      <stop offset="86%" stop-color="#0B1220" stop-opacity="0.62"/>',
+      '      <stop offset="100%" stop-color="#0B1220" stop-opacity="0.98"/>',
+      "    </radialGradient>",
+      '    <linearGradient id="pwFadeL" x1="0" y1="0" x2="1" y2="0">',
+      '      <stop offset="0%" stop-color="#0B1220" stop-opacity="1"/>',
+      '      <stop offset="100%" stop-color="#0B1220" stop-opacity="0"/>',
+      "    </linearGradient>",
+      '    <linearGradient id="pwFadeR" x1="0" y1="0" x2="1" y2="0">',
+      '      <stop offset="0%" stop-color="#0B1220" stop-opacity="0"/>',
+      '      <stop offset="100%" stop-color="#0B1220" stop-opacity="1"/>',
+      "    </linearGradient>",
+      '    <linearGradient id="pwFadeT" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop offset="0%" stop-color="#0B1220" stop-opacity="1"/>',
+      '      <stop offset="100%" stop-color="#0B1220" stop-opacity="0"/>',
+      "    </linearGradient>",
+      '    <linearGradient id="pwFadeB" x1="0" y1="0" x2="0" y2="1">',
+      '      <stop offset="0%" stop-color="#0B1220" stop-opacity="0"/>',
+      '      <stop offset="100%" stop-color="#0B1220" stop-opacity="1"/>',
+      "    </linearGradient>",
+      '    <clipPath id="pwStageClip">',
+      '      <rect x="14" y="62" width="1172" height="356" rx="10"/>',
+      "    </clipPath>",
       '    <marker id="pwArrCyan" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">',
       '      <path d="M 0 1 L 8 5 L 0 9 z" fill="#38BDF8"/>',
       "    </marker>",
@@ -369,6 +414,12 @@
       "    </marker>",
       '    <marker id="pwArrAmber" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">',
       '      <path d="M 0 1 L 8 5 L 0 9 z" fill="#FBBF24"/>',
+      "    </marker>",
+      '    <marker id="pwArrRed" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">',
+      '      <path d="M 0 1 L 8 5 L 0 9 z" fill="#F87171"/>',
+      "    </marker>",
+      '    <marker id="pwArrPurple" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto">',
+      '      <path d="M 0 1 L 8 5 L 0 9 z" fill="#C084FC"/>',
       "    </marker>",
       "  </defs>"
     ].join("\n");
@@ -562,133 +613,167 @@
     return out.join("\n");
   }
 
+  /* ---- 3D Digital Twin Stage + Callout + Glowing Flow Helpers ---- */
+
+  function stage3D(imgFile) {
+    return [
+      '  <g id="pw-stage-3d">',
+      '    <rect x="14" y="62" width="1172" height="356" rx="10" fill="#0B1220" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '    <g clip-path="url(#pwStageClip)">',
+      '      <g stroke="#38BDF8" stroke-opacity="0.06" stroke-width="1">',
+      '        <line x1="14" y1="382" x2="1186" y2="382"/><line x1="14" y1="402" x2="1186" y2="402"/>',
+      '        <line x1="274" y1="62" x2="274" y2="418"/><line x1="926" y1="62" x2="926" y2="418"/>',
+      "      </g>",
+      '      <image href="/scada/assets/' + imgFile + '" x="225" y="62" width="750" height="356" preserveAspectRatio="xMidYMid meet"/>',
+      '      <rect x="225" y="62" width="96" height="356" fill="url(#pwFadeL)"/>',
+      '      <rect x="879" y="62" width="96" height="356" fill="url(#pwFadeR)"/>',
+      '      <rect x="225" y="62" width="750" height="44" fill="url(#pwFadeT)"/>',
+      '      <rect x="225" y="370" width="750" height="48" fill="url(#pwFadeB)"/>',
+      '      <rect x="225" y="62" width="750" height="356" fill="url(#pwStageVignette)"/>',
+      "    </g>",
+      "  </g>"
+    ].join("\n");
+  }
+
+  function hudCallout(ax, ay, ex, ey, tx, ty, color, glowId) {
+    var col = color || "#38BDF8";
+    var gId = glowId || "pwHudGlowCyan";
+    return [
+      "  <g>",
+      '    <polyline points="' + ax + "," + ay + " " + ex + "," + ey + " " + tx + "," + ty + '" fill="none" stroke="' + col + '" stroke-opacity="0.78" stroke-width="1.6" stroke-linejoin="round"/>',
+      '    <circle cx="' + ax + '" cy="' + ay + '" r="8.5" fill="' + col + '" fill-opacity="0.22" filter="url(#' + gId + ')"/>',
+      '    <circle cx="' + ax + '" cy="' + ay + '" r="4" fill="' + col + '" stroke="#F8FAFC" stroke-width="1.2"/>',
+      "  </g>"
+    ].join("\n");
+  }
+
+  function glowFlow(points, opts) {
+    var o = opts || {};
+    var color = o.color || "#38BDF8";
+    var halo = o.halo || color;
+    var glow = o.glow || "pwHudGlowCyan";
+    var marker = o.marker || "pwArrCyan";
+    var bind = o.bind ? ' data-bind="' + o.bind + '"' : "";
+    var active = o.active === false ? "0" : "1";
+    var sw = o.width || 3.0;
+    return [
+      '  <g filter="url(#' + glow + ')">',
+      '    <polyline points="' + points + '" fill="none" stroke="' + halo + '" stroke-opacity="0.38" stroke-width="' + (sw + 4.5) + '" stroke-linecap="round" stroke-linejoin="round"/>',
+      '    <polyline class="scada-flow-line"' + bind + ' data-active="' + active + '" points="' + points + '" fill="none" stroke="' + color + '" stroke-width="' + sw + '" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#' + marker + ')"/>',
+      "  </g>"
+    ].join("\n");
+  }
+
   /* ==================== 1. AIR COMPRESSOR (air_compressor) ==================== */
 
   function tplAirCompressor() {
     return [
       '<svg class="scada-hvac-svg scada-pw-svg" data-eq-type="air_compressor" viewBox="0 0 1200 560" xmlns="http://www.w3.org/2000/svg">',
       svgDefs(),
-      svgHeaderBar("螺杆式空气压缩机系统", "AIR COMPRESSOR · 螺杆主机 → 油气分离 → 后冷却 → 冷干机 → 储气罐"),
+      svgHeaderBar("螺杆式空气压缩机系统", "AIR COMPRESSOR · 3D 数字孪生 · 螺杆主机 / 油气分离 / 冷干机 / 储气罐联控"),
 
-      /* Main Process Stage */
-      '  <rect x="14" y="62" width="1172" height="316" rx="10" fill="var(--sc-duct-front)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      stage3D("air_compressor_3d.jpg"),
 
-      /* 3D Piping Network */
-      pipe3D("308,195 398,195", { width: 11, core: "#64748B", flow: "#FBBF24", bind: "ac-flow-hot", marker: "pwArrAmber" }),
-      flange(342, 195, false),
-      pipe3D("460,136 460,104 606,104 606,142", { width: 10, core: "#64748B", flow: "#FBBF24", bind: "ac-flow-hot2", marker: "pwArrAmber" }),
-      pipe3D("668,210 762,210", { width: 10, core: "#475569", flow: "#38BDF8", bind: "ac-flow-cool", marker: "pwArrCyan" }),
-      flange(712, 210, false),
-      pipe3D("886,210 976,210", { width: 10, core: "#475569", flow: "#38BDF8", bind: "ac-flow-dry", marker: "pwArrCyan" }),
-      flange(928, 210, false),
-      pipe3D("1084,190 1168,190", { width: 11, core: "#334155", flow: "#4ADE80", bind: "ac-flow-out", marker: "pwArrGreen" }),
-      '  <text x="1128" y="176" text-anchor="middle" fill="var(--sc-green)" font-size="10.5" font-weight="700">至供气母管</text>',
+      /* Glowing Animated Compressed Air Flow Arrows (Left Inlet -> Center -> Right Header) */
+      glowFlow("262,256 322,256", { color: "#FBBF24", halo: "#D97706", glow: "pwHudGlowAmber", marker: "pwArrAmber", bind: "ac-flow-hot" }),
+      '  <text x="292" y="244" text-anchor="middle" fill="#FDE68A" font-size="10.5" font-weight="700">高温压缩气</text>',
+      glowFlow("520,118 680,118", { color: "#38BDF8", halo: "#0284C7", glow: "pwHudGlowCyan", marker: "pwArrCyan", bind: "ac-flow-cool", width: 2.6 }),
+      '  <text x="600" y="108" text-anchor="middle" fill="#7DD3FC" font-size="10" font-weight="700">油分 · 后冷 · 冷干净化</text>',
+      glowFlow("876,256 936,256", { color: "#4ADE80", halo: "#16A34A", glow: "pwHudGlowGreen", marker: "pwArrGreen", bind: "ac-flow-out" }),
+      '  <text x="906" y="244" text-anchor="middle" fill="#86EFAC" font-size="10.5" font-weight="700">至供气母管</text>',
 
-      /* 1. 2.5D Screw Air Compressor Cabinet */
-      '  <g id="ac-cabinet" filter="url(#pwShadow)">',
-      '    <polygon points="48,118 70,102 308,102 286,118" fill="#1E3A8A" stroke="#60A5FA" stroke-width="1"/>',
-      '    <polygon points="286,118 308,102 308,306 286,322" fill="#0F172A" stroke="#334155" stroke-width="1"/>',
-      '    <rect x="48" y="118" width="238" height="204" rx="5" fill="url(#pwBlueBody)" stroke="#60A5FA" stroke-width="1.3"/>',
-      '    <rect x="40" y="322" width="256" height="12" rx="3" fill="url(#pwDarkMetalV)" stroke="#475569" stroke-width="1"/>',
-      /* Control Display on Cabinet */
-      '    <rect x="64" y="132" width="96" height="58" rx="4" fill="#0B1220" stroke="#38BDF8" stroke-width="1.1"/>',
-      '    <text x="72" y="148" fill="#94A3B8" font-size="9.5" font-weight="700">PLC 主机控制器</text>',
-      '    <text data-bind="ac-load-state" x="112" y="176" text-anchor="middle" fill="#4ADE80" font-size="14" font-weight="700">加载运行</text>',
-      /* Cooling Louvers */
-      '    <rect x="176" y="132" width="94" height="170" rx="4" fill="#0F172A" stroke="#334155" stroke-width="1"/>',
-      '    <line x1="184" y1="146" x2="262" y2="146" stroke="#475569" stroke-width="3" stroke-linecap="round"/>',
-      '    <line x1="184" y1="158" x2="262" y2="158" stroke="#475569" stroke-width="3" stroke-linecap="round"/>',
-      '    <line x1="184" y1="170" x2="262" y2="170" stroke="#475569" stroke-width="3" stroke-linecap="round"/>',
-      '    <line x1="184" y1="182" x2="262" y2="182" stroke="#475569" stroke-width="3" stroke-linecap="round"/>',
-      '    <line x1="184" y1="194" x2="262" y2="194" stroke="#475569" stroke-width="3" stroke-linecap="round"/>',
-      '    <line x1="184" y1="206" x2="262" y2="206" stroke="#475569" stroke-width="3" stroke-linecap="round"/>',
-      '    <line x1="184" y1="218" x2="262" y2="218" stroke="#475569" stroke-width="3" stroke-linecap="round"/>',
-      '    <line x1="184" y1="230" x2="262" y2="230" stroke="#475569" stroke-width="3" stroke-linecap="round"/>',
-      '    <line x1="184" y1="242" x2="262" y2="242" stroke="#475569" stroke-width="3" stroke-linecap="round"/>',
-      '    <line x1="184" y1="254" x2="262" y2="254" stroke="#475569" stroke-width="3" stroke-linecap="round"/>',
-      '    <line x1="184" y1="266" x2="262" y2="266" stroke="#475569" stroke-width="3" stroke-linecap="round"/>',
-      '    <line x1="184" y1="278" x2="262" y2="278" stroke="#475569" stroke-width="3" stroke-linecap="round"/>',
-      /* Screw Impeller Window */
-      '    <circle cx="112" cy="248" r="42" fill="#0B1220" stroke="#64748B" stroke-width="2.2"/>',
-      '    <g class="scada-impeller" data-bind="ac-imp" data-running="1">',
-      '      <path d="M 112,214 C 132,214 142,234 112,248 C 142,262 132,282 112,282 C 92,282 82,262 112,248 C 82,234 92,214 112,214 Z" fill="#38BDF8" fill-opacity="0.72"/>',
-      '      <circle cx="112" cy="248" r="9" fill="#E2E8F0"/>',
+      /* 45° Glowing Callout Anchors */
+      hudCallout(454, 162, 412, 120, 254, 120, "#38BDF8", "pwHudGlowCyan"),
+      hudCallout(414, 324, 372, 366, 254, 366, "#FBBF24", "pwHudGlowAmber"),
+      hudCallout(748, 162, 790, 120, 946, 120, "#4ADE80", "pwHudGlowGreen"),
+      hudCallout(784, 324, 826, 366, 946, 366, "#38BDF8", "pwHudGlowCyan"),
+
+      /* HUD 1 (Top-Left): Screw Compressor Running & Discharge (Clickable: start_stop_cmd) */
+      '  <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="start_stop_cmd" filter="url(#pwShadow)">',
+      '    <rect class="scada-ctrl-box" data-bind="ac-run-box" x="24" y="74" width="230" height="162" rx="9" fill="url(#pwHudGlass)" stroke="var(--sc-green)" stroke-width="1.5"/>',
+      '    <rect x="24" y="74" width="230" height="28" rx="9" fill="rgba(56, 189, 248, 0.09)"/>',
+      '    <circle data-bind="ac-run-dot" cx="40" cy="88" r="4.8" fill="var(--sc-green)"/>',
+      '    <text x="52" y="92" fill="#E2E8F0" font-size="11.5" font-weight="700">螺杆主机 · 运行态</text>',
+      '    <text x="244" y="92" text-anchor="end" fill="#38BDF8" font-size="10" font-weight="600">⚙ 启停</text>',
+      '    <line x1="34" y1="102" x2="244" y2="102" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="36" y="126" fill="#94A3B8" font-size="11">加载状态</text>',
+      '    <text data-bind="ac-load-state" x="242" y="127" text-anchor="end" fill="#4ADE80" font-size="14" font-weight="800">加载产气</text>',
+      '    <text x="36" y="158" fill="#94A3B8" font-size="11">排气压力</text>',
+      '    <text data-bind="ac-dis-p-val" class="scada-num" x="242" y="159" text-anchor="end" fill="#38BDF8" font-size="15" font-weight="700">-- MPa</text>',
+      '    <text x="36" y="190" fill="#94A3B8" font-size="11">排气温度</text>',
+      '    <text data-bind="ac-dis-t" class="scada-num" x="242" y="191" text-anchor="end" fill="#FBBF24" font-size="15" font-weight="700">-- ℃</text>',
+      '    <line x1="34" y1="204" x2="244" y2="204" stroke="#334155" stroke-width="1"/>',
+      '    <text x="36" y="224" fill="#94A3B8" font-size="10.5">主机电流 / 功率</text>',
+      '    <text data-bind="ac-cur-pwr" class="scada-num" x="242" y="224" text-anchor="end" fill="#F8FAFC" font-size="11.5" font-weight="700">-- A · -- kW</text>',
+      "  </g>",
+
+      /* HUD 2 (Bottom-Left): Electrical Load Telemetry */
+      '  <g filter="url(#pwShadow)">',
+      '    <rect x="24" y="248" width="230" height="156" rx="9" fill="url(#pwHudGlass)" stroke="#F59E0B" stroke-opacity="0.58" stroke-width="1.4"/>',
+      '    <rect x="24" y="248" width="230" height="28" rx="9" fill="rgba(245, 158, 11, 0.10)"/>',
+      '    <circle cx="40" cy="262" r="4.5" fill="#FBBF24"/>',
+      '    <text x="52" y="266" fill="#FEF3C7" font-size="11.5" font-weight="700">主机电气负荷</text>',
+      '    <line x1="34" y1="276" x2="244" y2="276" stroke="#F59E0B" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="36" y="302" fill="#94A3B8" font-size="11">实时功率</text>',
+      '    <text data-bind="ac-pwr" class="scada-num" x="242" y="304" text-anchor="end" fill="#FBBF24" font-size="18" font-weight="800">-- kW</text>',
+      '    <text x="36" y="338" fill="#94A3B8" font-size="11">运行电流</text>',
+      '    <text data-bind="ac-cur" class="scada-num" x="242" y="340" text-anchor="end" fill="#38BDF8" font-size="18" font-weight="800">-- A</text>',
+      '    <line x1="34" y1="358" x2="244" y2="358" stroke="#334155" stroke-width="1"/>',
+      '    <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="load_unload_cmd">',
+      '      <rect class="scada-ctrl-box" x="34" y="366" width="210" height="28" rx="6" fill="rgba(15, 23, 42, 0.72)" stroke="#334155" stroke-width="1"/>',
+      '      <text x="44" y="384" fill="#94A3B8" font-size="10.5">加卸载切换</text>',
+      '      <text data-bind="ac-hud-lu" x="234" y="384" text-anchor="end" fill="#38BDF8" font-size="11" font-weight="700">加载 ⚙</text>',
       "    </g>",
-      '    <text x="167" y="354" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">螺杆空压主机 SCREW AIR-END</text>',
       "  </g>",
 
-      /* 2. Oil-Gas Separator Vessel */
-      verticalVessel(406, 138, 108, 184, { grad: "pwSteelH", label: "立式油气分离桶" }),
-      gaugeDial(460, 214, 30, "ac-dis-p", "排气压力", "MPa", "0", "1.2"),
-      '  <rect x="414" y="276" width="92" height="24" rx="4" fill="#0B1220" stroke="#FBBF24" stroke-width="1"/>',
-      '  <text data-bind="ac-dis-t" class="scada-num" x="460" y="292" text-anchor="middle" fill="#FBBF24" font-size="11.5" font-weight="700">-- ℃</text>',
-
-      /* 3. Finned Aftercooler */
+      /* HUD 3 (Top-Right): Header Pressure & Refrigerated Dryer Dewpoint */
       '  <g filter="url(#pwShadow)">',
-      '    <rect x="556" y="144" width="112" height="148" rx="6" fill="url(#pwDarkMetalV)" stroke="#64748B" stroke-width="1.3"/>',
-      '    <rect x="568" y="156" width="88" height="102" rx="3" fill="#0F172A" stroke="#38BDF8" stroke-width="1"/>',
-      '    <line x1="578" y1="158" x2="578" y2="256" stroke="#94A3B8" stroke-width="2"/>',
-      '    <line x1="590" y1="158" x2="590" y2="256" stroke="#94A3B8" stroke-width="2"/>',
-      '    <line x1="602" y1="158" x2="602" y2="256" stroke="#94A3B8" stroke-width="2"/>',
-      '    <line x1="614" y1="158" x2="614" y2="256" stroke="#94A3B8" stroke-width="2"/>',
-      '    <line x1="626" y1="158" x2="626" y2="256" stroke="#94A3B8" stroke-width="2"/>',
-      '    <line x1="638" y1="158" x2="638" y2="256" stroke="#94A3B8" stroke-width="2"/>',
-      '    <line x1="650" y1="158" x2="650" y2="256" stroke="#94A3B8" stroke-width="2"/>',
-      '    <text x="612" y="278" text-anchor="middle" fill="#38BDF8" font-size="10.5" font-weight="700">翅片后冷却器</text>',
-      '    <text x="612" y="314" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11" font-weight="700">AFTERCOOLER</text>',
+      '    <rect x="946" y="74" width="230" height="142" rx="9" fill="url(#pwHudGlass)" stroke="#4ADE80" stroke-opacity="0.55" stroke-width="1.4"/>',
+      '    <rect x="946" y="74" width="230" height="28" rx="9" fill="rgba(74, 222, 128, 0.10)"/>',
+      '    <circle cx="962" cy="88" r="4.5" fill="#4ADE80"/>',
+      '    <text x="974" y="92" fill="#DCFCE7" font-size="11.5" font-weight="700">供气母管与冷干机</text>',
+      '    <line x1="956" y1="102" x2="1166" y2="102" stroke="#4ADE80" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="958" y="132" fill="#94A3B8" font-size="11">母管压力</text>',
+      '    <text data-bind="ac-hdr-p-val" class="scada-num" x="1164" y="135" text-anchor="end" fill="#4ADE80" font-size="18" font-weight="800">-- MPa</text>',
+      '    <text x="958" y="176" fill="#94A3B8" font-size="11">冷干机露点</text>',
+      '    <text data-bind="ac-dew-t" class="scada-num" x="1164" y="179" text-anchor="end" fill="#38BDF8" font-size="18" font-weight="800">-- ℃</text>',
+      '    <text x="958" y="204" fill="#64748B" font-size="9.5">标准压力露点范围：2 ~ 10 ℃</text>',
       "  </g>",
 
-      /* 4. Refrigerated Air Dryer */
+      /* HUD 4 (Bottom-Right): 3-Filter DP Health Bars */
       '  <g filter="url(#pwShadow)">',
-      '    <rect x="762" y="138" width="124" height="168" rx="6" fill="url(#pwSteelV)" stroke="#64748B" stroke-width="1.3"/>',
-      '    <rect x="774" y="152" width="100" height="62" rx="5" fill="#0B1220" stroke="#38BDF8" stroke-width="1.1"/>',
-      '    <text x="824" y="170" text-anchor="middle" fill="#94A3B8" font-size="10" font-weight="700">冷干机露点</text>',
-      '    <text data-bind="ac-dew-t" class="scada-num" x="824" y="201" text-anchor="middle" fill="#38BDF8" font-size="20" font-weight="700">-- ℃</text>',
-      '    <rect x="774" y="226" width="100" height="66" rx="4" fill="#1E293B" stroke="#475569" stroke-width="1"/>',
-      '    <text x="824" y="254" text-anchor="middle" fill="#CBD5E1" font-size="10.5" font-weight="700">冷冻式干燥机</text>',
-      '    <text x="824" y="274" text-anchor="middle" fill="#38BDF8" font-size="9.5">AIR DRYER</text>',
+      '    <rect x="946" y="228" width="230" height="176" rx="9" fill="url(#pwHudGlass)" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1.4"/>',
+      '    <rect x="946" y="228" width="230" height="28" rx="9" fill="rgba(56, 189, 248, 0.10)"/>',
+      '    <circle cx="962" cy="242" r="4.5" fill="#38BDF8"/>',
+      '    <text x="974" y="246" fill="#BAE6FD" font-size="11.5" font-weight="700">三滤压差健康监测</text>',
+      '    <line x1="956" y1="256" x2="1166" y2="256" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="958" y="278" fill="#94A3B8" font-size="10.5">油滤压差</text>',
+      '    <text data-bind="ac-oil-dp" class="scada-num" x="1164" y="278" text-anchor="end" fill="#F8FAFC" font-size="11" font-weight="700">-- MPa</text>',
+      '    <rect x="958" y="286" width="206" height="8" rx="4" fill="#1E293B"/>',
+      '    <rect data-bind="ac-oil-dp-bar" data-base-fill="#38BDF8" x="958" y="286" width="40" height="8" rx="4" fill="#38BDF8"/>',
+      '    <text x="958" y="322" fill="#94A3B8" font-size="10.5">空滤压差</text>',
+      '    <text data-bind="ac-air-dp" class="scada-num" x="1164" y="322" text-anchor="end" fill="#F8FAFC" font-size="11" font-weight="700">-- MPa</text>',
+      '    <rect x="958" y="330" width="206" height="8" rx="4" fill="#1E293B"/>',
+      '    <rect data-bind="ac-air-dp-bar" data-base-fill="#4ADE80" x="958" y="330" width="30" height="8" rx="4" fill="#4ADE80"/>',
+      '    <text x="958" y="366" fill="#94A3B8" font-size="10.5">油分压差</text>',
+      '    <text data-bind="ac-sep-dp" class="scada-num" x="1164" y="366" text-anchor="end" fill="#F8FAFC" font-size="11" font-weight="700">-- MPa</text>',
+      '    <rect x="958" y="374" width="206" height="8" rx="4" fill="#1E293B"/>',
+      '    <rect data-bind="ac-sep-dp-bar" data-base-fill="#FBBF24" x="958" y="374" width="52" height="8" rx="4" fill="#FBBF24"/>',
       "  </g>",
 
-      /* 5. Compressed Air Receiver Tank */
-      verticalVessel(976, 118, 108, 206, { grad: "pwTankCyanH", label: "主储气罐 RECEIVER" }),
-      gaugeDial(1030, 212, 32, "ac-hdr-p", "母管压力", "MPa", "0", "1.2"),
+      /* Bottom Row: Power Sparkline + Remote Controls */
+      '  <rect x="14" y="428" width="416" height="122" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '  <text x="28" y="450" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">主机电力负荷趋势 (近1h)</text>',
+      '  <text data-bind="ac-pwr-big" class="scada-num" x="414" y="452" text-anchor="end" fill="var(--sc-amber)" font-size="16" font-weight="800">-- kW</text>',
+      sparkBox(28, 462, 388, 74, "ac-sp", "#FBBF24", "pwSparkAmber"),
 
-      /* Bottom Row: 3-Filter DP Bars + Power/Current Sparkline + Controls */
-      '  <rect x="14" y="388" width="372" height="158" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="28" y="410" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">三滤压差健康监测 (MPa)</text>',
-      /* Oil Filter DP */
-      '  <text x="28" y="438" fill="var(--sc-text-dim)" font-size="11">油滤压差</text>',
-      '  <rect x="96" y="427" width="204" height="13" rx="6.5" fill="var(--sc-duct-front)" stroke="var(--sc-border)" stroke-width="0.9"/>',
-      '  <rect data-bind="ac-oil-dp-bar" data-base-fill="var(--sc-cyan)" x="96" y="427" width="40" height="13" rx="6.5" fill="var(--sc-cyan)"/>',
-      '  <text data-bind="ac-oil-dp" class="scada-num" x="372" y="438" text-anchor="end" fill="var(--sc-text)" font-size="11.5" font-weight="700">--</text>',
-      /* Air Filter DP */
-      '  <text x="28" y="476" fill="var(--sc-text-dim)" font-size="11">空滤压差</text>',
-      '  <rect x="96" y="465" width="204" height="13" rx="6.5" fill="var(--sc-duct-front)" stroke="var(--sc-border)" stroke-width="0.9"/>',
-      '  <rect data-bind="ac-air-dp-bar" data-base-fill="var(--sc-green)" x="96" y="465" width="30" height="13" rx="6.5" fill="var(--sc-green)"/>',
-      '  <text data-bind="ac-air-dp" class="scada-num" x="372" y="476" text-anchor="end" fill="var(--sc-text)" font-size="11.5" font-weight="700">--</text>',
-      /* Separator DP */
-      '  <text x="28" y="514" fill="var(--sc-text-dim)" font-size="11">油分压差</text>',
-      '  <rect x="96" y="503" width="204" height="13" rx="6.5" fill="var(--sc-duct-front)" stroke="var(--sc-border)" stroke-width="0.9"/>',
-      '  <rect data-bind="ac-sep-dp-bar" data-base-fill="var(--sc-amber)" x="96" y="503" width="52" height="13" rx="6.5" fill="var(--sc-amber)"/>',
-      '  <text data-bind="ac-sep-dp" class="scada-num" x="372" y="514" text-anchor="end" fill="var(--sc-text)" font-size="11.5" font-weight="700">--</text>',
-
-      /* Power & Current Card + Sparkline */
-      '  <rect x="398" y="388" width="304" height="158" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="412" y="410" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">主机电力负荷与近1h趋势</text>',
-      '  <text x="412" y="434" fill="var(--sc-text-dim)" font-size="10.5">实时功率</text>',
-      '  <text data-bind="ac-pwr" class="scada-num" x="412" y="462" fill="var(--sc-amber)" font-size="22" font-weight="700">-- <tspan font-size="12" fill="var(--sc-text-dim)">kW</tspan></text>',
-      '  <text x="568" y="434" fill="var(--sc-text-dim)" font-size="10.5">主机电流</text>',
-      '  <text data-bind="ac-cur" class="scada-num" x="568" y="462" fill="var(--sc-cyan)" font-size="22" font-weight="700">-- <tspan font-size="12" fill="var(--sc-text-dim)">A</tspan></text>',
-      sparkBox(412, 476, 276, 56, "ac-sp", "#FBBF24", "pwSparkAmber"),
-
-      /* Controls Panel */
-      '  <rect x="714" y="388" width="472" height="158" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="728" y="410" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">远程设定与联控操作</text>',
-      ctrlPill(728, 422, 214, 34, "start_stop_cmd", "启停指令", "ac-cmd-ss", "cyan"),
-      ctrlPill(956, 422, 214, 34, "load_unload_cmd", "加卸载指令", "ac-cmd-lu", "cyan"),
-      ctrlPill(728, 464, 214, 34, "load_press_sp", "加载压力设定", "ac-sp-load", "cyan"),
-      ctrlPill(956, 464, 214, 34, "unload_press_sp", "卸载压力设定", "ac-sp-unload", "cyan"),
-      ctrlPill(728, 504, 442, 32, "lead_lag_mode", "主备联控模式", "ac-cmd-ll", "amber"),
+      '  <rect x="442" y="428" width="744" height="122" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '  <text x="456" y="450" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">远程设定与联控操作</text>',
+      ctrlPill(456, 462, 232, 34, "start_stop_cmd", "启停指令", "ac-cmd-ss", "cyan"),
+      ctrlPill(700, 462, 232, 34, "load_unload_cmd", "加卸载指令", "ac-cmd-lu", "cyan"),
+      ctrlPill(944, 462, 228, 34, "lead_lag_mode", "主备联控", "ac-cmd-ll", "amber"),
+      ctrlPill(456, 504, 352, 34, "load_press_sp", "加载压力设定", "ac-sp-load", "cyan"),
+      ctrlPill(820, 504, 352, 34, "unload_press_sp", "卸载压力设定", "ac-sp-unload", "cyan"),
       "</svg>"
     ].join("\n");
   }
@@ -703,44 +788,42 @@
     var loadCol = !isRun ? "#94A3B8" : (loadSt === 2 ? "#FBBF24" : "#4ADE80");
     setText(svg, "ac-load-state", loadTxt);
     setAttr(svg, "ac-load-state", "fill", loadCol);
-    setAttr(svg, "ac-imp", "data-running", isRun ? "1" : "0");
+    setAttr(svg, "ac-run-dot", "fill", isRun ? "var(--sc-green)" : "var(--sc-slate)");
+    setAttr(svg, "ac-run-box", "stroke", isRun ? "var(--sc-green)" : "#475569");
 
     var flowAct = isRun ? "1" : "0";
     setAttr(svg, "ac-flow-hot", "data-active", flowAct);
-    setAttr(svg, "ac-flow-hot2", "data-active", flowAct);
     setAttr(svg, "ac-flow-cool", "data-active", flowAct);
-    setAttr(svg, "ac-flow-dry", "data-active", flowAct);
     setAttr(svg, "ac-flow-out", "data-active", flowAct);
 
-    var disP = numVal(pts, "discharge_press", 0);
-    var hdrP = numVal(pts, "header_press", 0);
-    setGaugeNeedle(svg, "ac-dis-p", disP, 0, 1.2, 460, 214);
-    setText(svg, "ac-dis-p-val", fmtVal(pts.discharge_press));
-    setGaugeNeedle(svg, "ac-hdr-p", hdrP, 0, 1.2, 1030, 212);
-    setText(svg, "ac-hdr-p-val", fmtVal(pts.header_press));
-
+    setText(svg, "ac-dis-p-val", fmtVal(pts.discharge_press) + " MPa");
+    setText(svg, "ac-hdr-p-val", fmtVal(pts.header_press) + " MPa");
     setText(svg, "ac-dis-t", fmtVal(pts.discharge_temp) + " ℃");
     setText(svg, "ac-dew-t", fmtVal(pts.dryer_dew_t) + " ℃");
 
     var oilDp = numVal(pts, "oil_filter_dp", 0);
     var airDp = numVal(pts, "air_filter_dp", 0);
     var sepDp = numVal(pts, "sep_dp", 0);
-    setBarWidth(svg, "ac-oil-dp-bar", oilDp, 0.35, 204, 0.55, 0.8);
-    setBarWidth(svg, "ac-air-dp-bar", airDp, 0.35, 204, 0.55, 0.8);
-    setBarWidth(svg, "ac-sep-dp-bar", sepDp, 0.35, 204, 0.55, 0.8);
+    setBarWidth(svg, "ac-oil-dp-bar", oilDp, 0.35, 206, 0.55, 0.8);
+    setBarWidth(svg, "ac-air-dp-bar", airDp, 0.35, 206, 0.55, 0.8);
+    setBarWidth(svg, "ac-sep-dp-bar", sepDp, 0.35, 206, 0.55, 0.8);
     setText(svg, "ac-oil-dp", fmtVal(pts.oil_filter_dp) + " MPa");
     setText(svg, "ac-air-dp", fmtVal(pts.air_filter_dp) + " MPa");
     setText(svg, "ac-sep-dp", fmtVal(pts.sep_dp) + " MPa");
 
     setText(svg, "ac-pwr", fmtVal(pts.power_kw) + " kW");
+    setText(svg, "ac-pwr-big", fmtVal(pts.power_kw) + " kW");
     setText(svg, "ac-cur", fmtVal(pts.current_a) + " A");
-    setSpark(svg, "ac-sp", getSparkSamples(data, "power_kw"), 416, 480, 268, 48);
+    setText(svg, "ac-cur-pwr", fmtVal(pts.current_a) + " A · " + fmtVal(pts.power_kw) + " kW");
+    setSpark(svg, "ac-sp", getSparkSamples(data, "power_kw"), 32, 466, 380, 66);
 
+    var luTxt = boolVal(pts, "load_unload_cmd") ? "加载" : "卸载";
     setText(svg, "ac-cmd-ss", boolVal(pts, "start_stop_cmd") ? "启动" : "停止");
-    setText(svg, "ac-cmd-lu", boolVal(pts, "load_unload_cmd") ? "加载" : "卸载");
+    setText(svg, "ac-cmd-lu", luTxt);
+    setText(svg, "ac-hud-lu", luTxt + " ⚙");
     setText(svg, "ac-sp-load", fmtVal(pts.load_press_sp) + " MPa");
     setText(svg, "ac-sp-unload", fmtVal(pts.unload_press_sp) + " MPa");
-    setText(svg, "ac-cmd-ll", boolVal(pts, "lead_lag_mode") ? "自动主备轮换" : "单机独立运行");
+    setText(svg, "ac-cmd-ll", boolVal(pts, "lead_lag_mode") ? "自动轮换" : "单机独立");
   }
 
   /* ==================== 2. VACUUM PUMP (vacuum_pump) ==================== */
@@ -749,81 +832,113 @@
     return [
       '<svg class="scada-hvac-svg scada-pw-svg" data-eq-type="vacuum_pump" viewBox="0 0 1200 560" xmlns="http://www.w3.org/2000/svg">',
       svgDefs(),
-      svgHeaderBar("干式真空泵组与负压缓冲站", "VACUUM PUMP · 车间工艺抽气 → 气动蝶阀 → 卧式真空缓冲罐 → 双联真空泵组"),
+      svgHeaderBar("干式真空泵组与负压缓冲站", "VACUUM PUMP · 3D 数字孪生 · 进气蝶阀 / 真空缓冲罐 / 双联干式真空泵"),
 
-      '  <rect x="14" y="62" width="1172" height="316" rx="10" fill="var(--sc-duct-front)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      stage3D("vacuum_pump_3d.jpg"),
 
-      /* Vacuum Suction 3D Piping */
-      pipe3D("36,228 180,228", { width: 12, core: "#475569", flow: "#38BDF8", bind: "vp-flow-in", marker: "pwArrCyan" }),
-      '  <text x="98" y="210" text-anchor="middle" fill="var(--sc-cyan)" font-size="11" font-weight="700">工艺真空抽气母管</text>',
-      pipe3D("248,228 338,228", { width: 12, core: "#475569", flow: "#38BDF8", bind: "vp-flow-tank", marker: "pwArrCyan" }),
-      flange(294, 228, false),
-      pipe3D("672,228 764,228 764,174 842,174", { width: 10, core: "#475569", flow: "#38BDF8", bind: "vp-flow-p1", marker: "pwArrCyan" }),
-      pipe3D("764,228 764,296 842,296", { width: 10, core: "#475569", flow: "#38BDF8", bind: "vp-flow-p2", marker: "pwArrCyan" }),
-      pipe3D("964,174 1084,174 1084,236 1166,236", { width: 9, core: "#334155", flow: "#94A3B8", bind: "vp-flow-exh", marker: "pwArrAmber" }),
-      pipe3D("964,296 1084,296 1084,236", { width: 9, core: "#334155", flow: "#94A3B8", bind: "vp-flow-exh2" }),
-      '  <text x="1132" y="220" text-anchor="middle" fill="var(--sc-text-dim)" font-size="10.5" font-weight="700">尾气排放</text>',
+      /* Glowing Animated Suction & Exhaust Flow Arrows */
+      glowFlow("262,256 322,256", { color: "#38BDF8", halo: "#0284C7", glow: "pwHudGlowCyan", marker: "pwArrCyan", bind: "vp-flow-in" }),
+      '  <text x="292" y="244" text-anchor="middle" fill="#7DD3FC" font-size="10.5" font-weight="700">工艺抽气进气</text>',
+      glowFlow("520,118 680,118", { color: "#38BDF8", halo: "#0284C7", glow: "pwHudGlowCyan", marker: "pwArrCyan", bind: "vp-flow-p1", width: 2.6 }),
+      '  <text x="600" y="108" text-anchor="middle" fill="#7DD3FC" font-size="10" font-weight="700">负压缓冲 · 双泵抽吸</text>',
+      glowFlow("876,256 936,256", { color: "#FBBF24", halo: "#D97706", glow: "pwHudGlowAmber", marker: "pwArrAmber", bind: "vp-flow-exh" }),
+      '  <text x="906" y="244" text-anchor="middle" fill="#FDE68A" font-size="10.5" font-weight="700">尾气排放</text>',
 
-      /* Pneumatic Butterfly Valve (Clickable -> inlet_valve_cmd) */
-      '  <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="inlet_valve_cmd" filter="url(#pwShadow)">',
-      '    <rect x="198" y="148" width="32" height="36" rx="4" fill="url(#pwSteelH)" stroke="#38BDF8" stroke-width="1.1"/>',
-      '    <rect x="210" y="184" width="8" height="22" fill="#94A3B8"/>',
-      '    <circle class="scada-ctrl-box" cx="214" cy="228" r="24" fill="url(#pwDarkMetalV)" stroke="#64748B" stroke-width="2"/>',
-      '    <line data-bind="vp-valve-disc" x1="196" y1="228" x2="232" y2="228" stroke="#4ADE80" stroke-width="4.5" stroke-linecap="round"/>',
-      '    <circle cx="214" cy="228" r="4" fill="#E2E8F0"/>',
-      '    <text x="214" y="270" text-anchor="middle" fill="var(--sc-text-sub)" font-size="10.5" font-weight="700">进气气动蝶阀</text>',
-      '    <text data-bind="vp-valve-txt" x="214" y="286" text-anchor="middle" fill="var(--sc-green)" font-size="10.5" font-weight="700">已开启</text>',
+      /* 45° Glowing Callout Anchors */
+      hudCallout(456, 162, 414, 120, 254, 120, "#38BDF8", "pwHudGlowCyan"),
+      hudCallout(414, 326, 372, 368, 254, 368, "#FBBF24", "pwHudGlowAmber"),
+      hudCallout(746, 162, 788, 120, 946, 120, "#38BDF8", "pwHudGlowCyan"),
+      hudCallout(784, 326, 826, 368, 946, 368, "#4ADE80", "pwHudGlowGreen"),
+
+      /* HUD 1 (Top-Left): Dual Vacuum Pumps & Thermal/Electrical Status (Clickable: start_stop_cmd) */
+      '  <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="start_stop_cmd" filter="url(#pwShadow)">',
+      '    <rect class="scada-ctrl-box" data-bind="vp-p1-box" x="24" y="74" width="230" height="162" rx="9" fill="url(#pwHudGlass)" stroke="var(--sc-green)" stroke-width="1.5"/>',
+      '    <rect x="24" y="74" width="230" height="28" rx="9" fill="rgba(56, 189, 248, 0.09)"/>',
+      '    <circle data-bind="vp-p1-ring" cx="40" cy="88" r="4.8" fill="var(--sc-green)"/>',
+      '    <text x="52" y="92" fill="#E2E8F0" font-size="11.5" font-weight="700">双联真空泵组</text>',
+      '    <text x="244" y="92" text-anchor="end" fill="#38BDF8" font-size="10" font-weight="600">⚙ 启停</text>',
+      '    <line x1="34" y1="102" x2="244" y2="102" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="36" y="124" fill="#94A3B8" font-size="11">1# 主泵 / 2# 备泵</text>',
+      '    <text data-bind="vp-pumps-st" x="242" y="125" text-anchor="end" fill="#4ADE80" font-size="12" font-weight="700">主泵运行 · 备泵待命</text>',
+      '    <text x="36" y="156" fill="#94A3B8" font-size="11">泵体温度</text>',
+      '    <text data-bind="vp-temp" class="scada-num" x="242" y="157" text-anchor="end" fill="#FBBF24" font-size="15" font-weight="700">-- ℃</text>',
+      '    <text x="36" y="188" fill="#94A3B8" font-size="11">运行电流</text>',
+      '    <text data-bind="vp-cur" class="scada-num" x="242" y="189" text-anchor="end" fill="#38BDF8" font-size="15" font-weight="700">-- A</text>',
+      '    <text x="36" y="220" fill="#94A3B8" font-size="11">实时功率</text>',
+      '    <text data-bind="vp-pwr" class="scada-num" x="242" y="221" text-anchor="end" fill="#4ADE80" font-size="15" font-weight="700">-- kW</text>',
       "  </g>",
 
-      /* Horizontal Cylindrical Vacuum Buffer Tank */
+      /* HUD 2 (Bottom-Left): Oil/Water Level & Inlet Butterfly Valve */
       '  <g filter="url(#pwShadow)">',
-      '    <polygon points="402,300 424,300 432,334 394,334" fill="url(#pwDarkMetalV)" stroke="#475569" stroke-width="1"/>',
-      '    <polygon points="586,300 608,300 616,334 578,334" fill="url(#pwDarkMetalV)" stroke="#475569" stroke-width="1"/>',
-      '    <ellipse cx="366" cy="228" rx="30" ry="74" fill="url(#pwSteelV)" stroke="#334155" stroke-width="1.3"/>',
-      '    <ellipse cx="644" cy="228" rx="30" ry="74" fill="url(#pwSteelV)" stroke="#334155" stroke-width="1.3"/>',
-      '    <rect x="366" y="154" width="278" height="148" fill="url(#pwSteelV)" stroke="#334155" stroke-width="1.3"/>',
-      '    <rect x="366" y="166" width="278" height="16" fill="#FFFFFF" fill-opacity="0.16"/>',
-      '    <text x="505" y="346" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">卧式金属真空缓冲罐 VACUUM RECEIVER</text>',
+      '    <rect x="24" y="248" width="230" height="156" rx="9" fill="url(#pwHudGlass)" stroke="#F59E0B" stroke-opacity="0.55" stroke-width="1.4"/>',
+      '    <rect x="24" y="248" width="230" height="28" rx="9" fill="rgba(245, 158, 11, 0.10)"/>',
+      '    <circle cx="40" cy="262" r="4.5" fill="#FBBF24"/>',
+      '    <text x="52" y="266" fill="#FEF3C7" font-size="11.5" font-weight="700">油液位与进气蝶阀</text>',
+      '    <line x1="34" y1="276" x2="244" y2="276" stroke="#F59E0B" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="36" y="302" fill="#94A3B8" font-size="11">润滑油 / 工作液位</text>',
+      '    <text data-bind="vp-lvl-val" class="scada-num" x="242" y="303" text-anchor="end" fill="#FBBF24" font-size="15.5" font-weight="800">--%</text>',
+      '    <rect x="36" y="314" width="206" height="10" rx="5" fill="#1E293B"/>',
+      '    <rect data-bind="vp-lvl-bar" data-base-fill="#FBBF24" x="36" y="314" width="140" height="10" rx="5" fill="#FBBF24"/>',
+      '    <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="inlet_valve_cmd">',
+      '      <rect class="scada-ctrl-box" x="34" y="344" width="210" height="44" rx="7" fill="rgba(15, 23, 42, 0.75)" stroke="#334155" stroke-width="1.1"/>',
+      '      <circle data-bind="vp-valve-dot" cx="50" cy="366" r="5" fill="var(--sc-green)"/>',
+      '      <text x="64" y="370" fill="#CBD5E1" font-size="11.5" font-weight="700">进气气动蝶阀</text>',
+      '      <text data-bind="vp-valve-txt" x="234" y="370" text-anchor="end" fill="var(--sc-green)" font-size="12.5" font-weight="800">已开启 ⚙</text>',
+      "    </g>",
       "  </g>",
-      /* Large Vacuum Pressure Dial on Buffer Tank */
-      gaugeDial(505, 224, 52, "vp-vac-dial", "母管真空度", "kPa", "-101", "0"),
 
-      /* Dual Vacuum Pumps */
-      pump3D(902, 174, 34, "vp-p1", "1# 干式真空主泵", "start_stop_cmd"),
-      pump3D(902, 296, 34, "vp-p2", "2# 真空备用泵", "auto_rotate"),
-
-      /* Oil/Water Level Sight Glass beside pumps */
+      /* HUD 3 (Top-Right): Header Vacuum Pressure */
       '  <g filter="url(#pwShadow)">',
-      '    <rect x="984" y="124" width="66" height="196" rx="7" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.1"/>',
-      '    <text x="1017" y="144" text-anchor="middle" fill="var(--sc-text-sub)" font-size="10.5" font-weight="700">油/液位</text>',
-      '    <rect x="1002" y="156" width="30" height="122" rx="4" fill="#0B1220" stroke="#475569" stroke-width="1"/>',
-      '    <rect data-bind="vp-lvl-fill" x="1004" y="180" width="26" height="96" rx="2" fill="url(#pwOilAmber)"/>',
-      '    <rect x="1002" y="156" width="30" height="122" rx="4" fill="url(#pwGlass)"/>',
-      '    <text data-bind="vp-lvl-val" class="scada-num" x="1017" y="302" text-anchor="middle" fill="var(--sc-amber)" font-size="12.5" font-weight="700">--%</text>',
+      '    <rect x="946" y="74" width="230" height="148" rx="9" fill="url(#pwHudGlass)" stroke="#38BDF8" stroke-opacity="0.58" stroke-width="1.4"/>',
+      '    <rect x="946" y="74" width="230" height="28" rx="9" fill="rgba(56, 189, 248, 0.10)"/>',
+      '    <circle cx="962" cy="88" r="4.5" fill="#38BDF8"/>',
+      '    <text x="974" y="92" fill="#BAE6FD" font-size="11.5" font-weight="700">母管真空度监测</text>',
+      '    <line x1="956" y1="102" x2="1166" y2="102" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="958" y="128" fill="#94A3B8" font-size="10.5">当前负压 VACUUM</text>',
+      '    <text data-bind="vp-vac-dial-val" class="scada-num" x="1164" y="158" text-anchor="end" fill="#38BDF8" font-size="24" font-weight="800">-- kPa</text>',
+      '    <rect x="958" y="176" width="206" height="10" rx="5" fill="#1E293B"/>',
+      '    <rect data-bind="vp-vac-bar" x="958" y="176" width="150" height="10" rx="5" fill="#38BDF8"/>',
+      '    <text x="958" y="204" fill="#64748B" font-size="9.5">0 kPa</text>',
+      '    <text x="1164" y="204" text-anchor="end" fill="#64748B" font-size="9.5">-101 kPa</text>',
       "  </g>",
 
-      /* Bottom Row: Telemetry + Sparkline + Controls */
-      '  <rect x="14" y="388" width="406" height="158" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="28" y="410" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">母管真空度趋势 (近1h)</text>',
-      '  <text data-bind="vp-vac-big" class="scada-num" x="404" y="414" text-anchor="end" fill="var(--sc-cyan)" font-size="18" font-weight="700">-- kPa</text>',
-      sparkBox(28, 424, 378, 108, "vp-sp", "#38BDF8", "pwSparkCyan"),
+      /* HUD 4 (Bottom-Right): Start/Stop Vacuum Thresholds & Auto-Rotate */
+      '  <g filter="url(#pwShadow)">',
+      '    <rect x="946" y="234" width="230" height="170" rx="9" fill="url(#pwHudGlass)" stroke="#4ADE80" stroke-opacity="0.52" stroke-width="1.4"/>',
+      '    <rect x="946" y="234" width="230" height="28" rx="9" fill="rgba(74, 222, 128, 0.09)"/>',
+      '    <circle cx="962" cy="248" r="4.5" fill="#4ADE80"/>',
+      '    <text x="974" y="252" fill="#DCFCE7" font-size="11.5" font-weight="700">启停阈值与轮换</text>',
+      '    <line x1="956" y1="262" x2="1166" y2="262" stroke="#4ADE80" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="vac_start_sp">',
+      '      <rect class="scada-ctrl-box" x="956" y="272" width="210" height="36" rx="6" fill="rgba(15, 23, 42, 0.72)" stroke="#334155" stroke-width="1"/>',
+      '      <text x="966" y="294" fill="#94A3B8" font-size="11">启泵真空度</text>',
+      '      <text data-bind="vp-hud-start" class="scada-num" x="1156" y="294" text-anchor="end" fill="#38BDF8" font-size="12.5" font-weight="700">-- kPa</text>',
+      "    </g>",
+      '    <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="vac_stop_sp">',
+      '      <rect class="scada-ctrl-box" x="956" y="316" width="210" height="36" rx="6" fill="rgba(15, 23, 42, 0.72)" stroke="#334155" stroke-width="1"/>',
+      '      <text x="966" y="338" fill="#94A3B8" font-size="11">停泵真空度</text>',
+      '      <text data-bind="vp-hud-stop" class="scada-num" x="1156" y="338" text-anchor="end" fill="#4ADE80" font-size="12.5" font-weight="700">-- kPa</text>',
+      "    </g>",
+      '    <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="auto_rotate">',
+      '      <rect class="scada-ctrl-box" x="956" y="360" width="210" height="34" rx="6" fill="rgba(15, 23, 42, 0.72)" stroke="#334155" stroke-width="1"/>',
+      '      <text x="966" y="381" fill="#94A3B8" font-size="11">轮换模式</text>',
+      '      <text data-bind="vp-hud-rot" x="1156" y="381" text-anchor="end" fill="#FBBF24" font-size="12" font-weight="700">自动轮换 ⚙</text>',
+      "    </g>",
+      "  </g>",
 
-      '  <rect x="432" y="388" width="278" height="158" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="446" y="410" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">泵组电气与热状态</text>',
-      '  <text x="446" y="440" fill="var(--sc-text-dim)" font-size="11">泵体温度</text>',
-      '  <text data-bind="vp-temp" class="scada-num" x="694" y="442" text-anchor="end" fill="var(--sc-amber)" font-size="17" font-weight="700">-- ℃</text>',
-      '  <text x="446" y="482" fill="var(--sc-text-dim)" font-size="11">运行电流</text>',
-      '  <text data-bind="vp-cur" class="scada-num" x="694" y="484" text-anchor="end" fill="var(--sc-cyan)" font-size="17" font-weight="700">-- A</text>',
-      '  <text x="446" y="524" fill="var(--sc-text-dim)" font-size="11">实时功率</text>',
-      '  <text data-bind="vp-pwr" class="scada-num" x="694" y="526" text-anchor="end" fill="var(--sc-green)" font-size="17" font-weight="700">-- kW</text>',
+      /* Bottom Row: Vacuum Sparkline + Controls */
+      '  <rect x="14" y="428" width="416" height="122" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '  <text x="28" y="450" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">母管真空度趋势 (近1h)</text>',
+      '  <text data-bind="vp-vac-big" class="scada-num" x="414" y="452" text-anchor="end" fill="var(--sc-cyan)" font-size="16" font-weight="800">-- kPa</text>',
+      sparkBox(28, 462, 388, 74, "vp-sp", "#38BDF8", "pwSparkCyan"),
 
-      '  <rect x="722" y="388" width="464" height="158" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="736" y="410" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">真空泵远程控制设定</text>',
-      ctrlPill(736, 422, 210, 34, "start_stop_cmd", "启停指令", "vp-cmd-ss", "cyan"),
-      ctrlPill(960, 422, 210, 34, "inlet_valve_cmd", "进气阀控制", "vp-cmd-vlv", "cyan"),
-      ctrlPill(736, 464, 210, 34, "vac_start_sp", "启泵真空度", "vp-sp-start", "cyan"),
-      ctrlPill(960, 464, 210, 34, "vac_stop_sp", "停泵真空度", "vp-sp-stop", "cyan"),
-      ctrlPill(736, 504, 434, 32, "auto_rotate", "自动轮换模式", "vp-cmd-rot", "amber"),
+      '  <rect x="442" y="428" width="744" height="122" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '  <text x="456" y="450" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">真空泵远程控制设定</text>',
+      ctrlPill(456, 462, 232, 34, "start_stop_cmd", "启停指令", "vp-cmd-ss", "cyan"),
+      ctrlPill(700, 462, 232, 34, "inlet_valve_cmd", "进气阀控制", "vp-cmd-vlv", "cyan"),
+      ctrlPill(944, 462, 228, 34, "auto_rotate", "轮换模式", "vp-cmd-rot", "amber"),
+      ctrlPill(456, 504, 352, 34, "vac_start_sp", "启泵真空度", "vp-sp-start", "cyan"),
+      ctrlPill(820, 504, 352, 34, "vac_stop_sp", "停泵真空度", "vp-sp-stop", "cyan"),
       "</svg>"
     ].join("\n");
   }
@@ -833,34 +948,31 @@
     updateHeaderStatus(svg, data, "run");
 
     var isRun = boolVal(pts, "run");
+    var autoRot = boolVal(pts, "auto_rotate");
     var vlvOpen = boolVal(pts, "inlet_valve_fb");
     var flow = isRun && vlvOpen ? "1" : "0";
     setAttr(svg, "vp-flow-in", "data-active", flow);
-    setAttr(svg, "vp-flow-tank", "data-active", flow);
     setAttr(svg, "vp-flow-p1", "data-active", isRun ? "1" : "0");
-    setAttr(svg, "vp-flow-p2", "data-active", isRun && boolVal(pts, "auto_rotate") ? "1" : "0");
     setAttr(svg, "vp-flow-exh", "data-active", isRun ? "1" : "0");
-    setAttr(svg, "vp-flow-exh2", "data-active", isRun && boolVal(pts, "auto_rotate") ? "1" : "0");
 
-    setAttr(svg, "vp-p1-imp", "data-running", isRun ? "1" : "0");
-    setAttr(svg, "vp-p2-imp", "data-running", isRun && boolVal(pts, "auto_rotate") ? "1" : "0");
-    setAttr(svg, "vp-p1-ring", "stroke", isRun ? "#4ADE80" : "#64748B");
+    setAttr(svg, "vp-p1-ring", "fill", isRun ? "var(--sc-green)" : "var(--sc-slate)");
+    setAttr(svg, "vp-p1-box", "stroke", isRun ? "var(--sc-green)" : "#475569");
+    setText(svg, "vp-pumps-st", !isRun ? "双泵停机" : (autoRot ? "双泵联运/轮换" : "1#运行 · 2#待命"));
+    setAttr(svg, "vp-pumps-st", "fill", isRun ? "#4ADE80" : "#94A3B8");
 
-    setAttr(svg, "vp-valve-disc", "transform", vlvOpen ? "rotate(0 214 228)" : "rotate(90 214 228)");
-    setAttr(svg, "vp-valve-disc", "stroke", vlvOpen ? "#4ADE80" : "#F87171");
+    setAttr(svg, "vp-valve-dot", "fill", vlvOpen ? "var(--sc-green)" : "var(--sc-red)");
     setAttr(svg, "vp-valve-txt", "fill", vlvOpen ? "var(--sc-green)" : "var(--sc-red)");
-    setText(svg, "vp-valve-txt", vlvOpen ? "已开启" : "已关闭");
+    setText(svg, "vp-valve-txt", (vlvOpen ? "已开启" : "已关闭") + " ⚙");
 
     var vac = numVal(pts, "header_vac", -80);
-    setGaugeNeedle(svg, "vp-vac-dial", vac, -101, 0, 505, 224);
-    setText(svg, "vp-vac-dial-val", fmtVal(pts.header_vac));
+    setText(svg, "vp-vac-dial-val", fmtVal(pts.header_vac) + " kPa");
     setText(svg, "vp-vac-big", fmtVal(pts.header_vac) + " kPa");
-    setSpark(svg, "vp-sp", getSparkSamples(data, "header_vac"), 32, 428, 370, 100);
+    setBarWidth(svg, "vp-vac-bar", Math.abs(vac), 101, 206, 0, 0);
+    setSpark(svg, "vp-sp", getSparkSamples(data, "header_vac"), 32, 466, 380, 66);
 
     var lvl = clamp(numVal(pts, "oil_or_water_lvl", 0), 0, 100);
-    var lh = Math.max(2, (lvl / 100) * 118);
-    setAttr(svg, "vp-lvl-fill", "y", (276 - lh).toFixed(1));
-    setAttr(svg, "vp-lvl-fill", "height", lh.toFixed(1));
+    setBarWidth(svg, "vp-lvl-bar", lvl, 100, 206, 0, 0);
+    setAttr(svg, "vp-lvl-bar", "fill", lvl < 25 ? "#EF4444" : (lvl < 45 ? "#FBBF24" : "#F59E0B"));
     setText(svg, "vp-lvl-val", fmtVal(pts.oil_or_water_lvl) + "%");
 
     setText(svg, "vp-temp", fmtVal(pts.pump_temp) + " ℃");
@@ -871,7 +983,11 @@
     setText(svg, "vp-cmd-vlv", boolVal(pts, "inlet_valve_cmd") ? "开启" : "关闭");
     setText(svg, "vp-sp-start", fmtVal(pts.vac_start_sp) + " kPa");
     setText(svg, "vp-sp-stop", fmtVal(pts.vac_stop_sp) + " kPa");
-    setText(svg, "vp-cmd-rot", boolVal(pts, "auto_rotate") ? "自动轮换" : "手动固定");
+    setText(svg, "vp-hud-start", fmtVal(pts.vac_start_sp) + " kPa");
+    setText(svg, "vp-hud-stop", fmtVal(pts.vac_stop_sp) + " kPa");
+    var rotTxt = autoRot ? "自动轮换" : "手动固定";
+    setText(svg, "vp-cmd-rot", rotTxt);
+    setText(svg, "vp-hud-rot", rotTxt + " ⚙");
   }
 
   /* ==================== 3. GAS STATION (gas_station) ==================== */
@@ -880,90 +996,103 @@
     return [
       '<svg class="scada-hvac-svg scada-pw-svg" data-eq-type="gas_station" viewBox="0 0 1200 560" xmlns="http://www.w3.org/2000/svg">',
       svgDefs(),
-      svgHeaderBar("PSA 变压吸附制氮机与工业气体站", "GAS STATION · 进气程控阀阵 → A/B 双碳分子筛吸附塔 → 氮气缓冲 → 在线氧分析 → 液氮储罐"),
+      svgHeaderBar("PSA 变压吸附制氮机与工业气体站", "GAS STATION · 3D 数字孪生 · PSA 双吸附塔 / 在线氧分析 / 液氮储罐联控"),
 
-      '  <rect x="14" y="62" width="1172" height="316" rx="10" fill="var(--sc-duct-front)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      stage3D("gas_station_3d.jpg"),
 
-      /* Process 3D Pipes */
-      pipe3D("30,118 176,118 176,154", { width: 10, core: "#475569", flow: "#38BDF8", bind: "gs-flow-a", marker: "pwArrCyan" }),
-      pipe3D("176,118 338,118 338,154", { width: 10, core: "#475569", flow: "#FBBF24", bind: "gs-flow-b", marker: "pwArrAmber" }),
-      '  <text x="86" y="104" text-anchor="middle" fill="var(--sc-cyan)" font-size="10.5" font-weight="700">原料压缩空气</text>',
-      pipe3D("176,330 176,348 486,348 486,290", { width: 10, core: "#475569", flow: "#4ADE80", bind: "gs-flow-buf", marker: "pwArrGreen" }),
-      pipe3D("338,330 338,348", { width: 10, core: "#475569", flow: "#4ADE80", bind: "gs-flow-buf2" }),
-      pipe3D("534,218 626,218", { width: 10, core: "#475569", flow: "#4ADE80", bind: "gs-flow-ana", marker: "pwArrGreen" }),
-      pipe3D("844,218 936,218", { width: 10, core: "#475569", flow: "#38BDF8", bind: "gs-flow-ln2", marker: "pwArrCyan" }),
-      pipe3D("1070,218 1170,218", { width: 11, core: "#334155", flow: "#4ADE80", bind: "gs-flow-out", marker: "pwArrGreen" }),
-      '  <text x="1126" y="204" text-anchor="middle" fill="var(--sc-green)" font-size="10.5" font-weight="700">工艺供氮母管</text>',
+      /* Glowing Animated Nitrogen Process Flow Arrows */
+      glowFlow("262,256 322,256", { color: "#38BDF8", halo: "#0284C7", glow: "pwHudGlowCyan", marker: "pwArrCyan", bind: "gs-flow-a" }),
+      '  <text x="292" y="244" text-anchor="middle" fill="#7DD3FC" font-size="10.5" font-weight="700">原料压缩空气</text>',
+      glowFlow("520,118 680,118", { color: "#4ADE80", halo: "#16A34A", glow: "pwHudGlowGreen", marker: "pwArrGreen", bind: "gs-flow-buf", width: 2.6 }),
+      '  <text x="600" y="108" text-anchor="middle" fill="#86EFAC" font-size="10" font-weight="700">PSA 变压吸附 · 氮气缓冲提纯</text>',
+      glowFlow("876,256 936,256", { color: "#4ADE80", halo: "#16A34A", glow: "pwHudGlowGreen", marker: "pwArrGreen", bind: "gs-flow-out" }),
+      '  <text x="906" y="244" text-anchor="middle" fill="#86EFAC" font-size="10.5" font-weight="700">工艺供氮母管</text>',
 
-      /* Top Programmed Valve Array */
-      '  <g>',
-      '    <rect x="148" y="96" width="56" height="28" rx="5" fill="url(#pwDarkMetalV)" stroke="#38BDF8" stroke-width="1.2"/>',
-      '    <text data-bind="gs-vlv-a" x="176" y="114" text-anchor="middle" fill="#4ADE80" font-size="10" font-weight="700">A阀·通</text>',
-      '    <rect x="310" y="96" width="56" height="28" rx="5" fill="url(#pwDarkMetalV)" stroke="#FBBF24" stroke-width="1.2"/>',
-      '    <text data-bind="gs-vlv-b" x="338" y="114" text-anchor="middle" fill="#FBBF24" font-size="10" font-weight="700">B阀·排</text>',
+      /* 45° Glowing Callout Anchors */
+      hudCallout(454, 162, 412, 120, 254, 120, "#4ADE80", "pwHudGlowGreen"),
+      hudCallout(414, 326, 372, 368, 254, 368, "#FBBF24", "pwHudGlowAmber"),
+      hudCallout(748, 162, 790, 120, 946, 120, "#4ADE80", "pwHudGlowGreen"),
+      hudCallout(784, 326, 826, 368, 946, 368, "#38BDF8", "pwHudGlowCyan"),
+
+      /* HUD 1 (Top-Left): PSA Nitrogen Generator & Tower A/B Switch Status (Clickable: start_stop_cmd) */
+      '  <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="start_stop_cmd" filter="url(#pwShadow)">',
+      '    <rect class="scada-ctrl-box" data-bind="gs-run-box" x="24" y="74" width="230" height="162" rx="9" fill="url(#pwHudGlass)" stroke="var(--sc-green)" stroke-width="1.5"/>',
+      '    <rect x="24" y="74" width="230" height="28" rx="9" fill="rgba(74, 222, 128, 0.09)"/>',
+      '    <circle data-bind="gs-run-dot" cx="40" cy="88" r="4.8" fill="var(--sc-green)"/>',
+      '    <text x="52" y="92" fill="#E2E8F0" font-size="11.5" font-weight="700">PSA 制氮 · 双塔切换</text>',
+      '    <text x="244" y="92" text-anchor="end" fill="#38BDF8" font-size="10" font-weight="600">⚙ 启停</text>',
+      '    <line x1="34" y1="102" x2="244" y2="102" stroke="#4ADE80" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <rect data-bind="gs-tower-a-body" x="34" y="112" width="210" height="52" rx="7" fill="rgba(22, 163, 74, 0.14)" stroke="#4ADE80" stroke-width="1.2"/>',
+      '    <text x="46" y="132" fill="#E2E8F0" font-size="11.5" font-weight="700">A 吸附塔</text>',
+      '    <text data-bind="gs-vlv-a" x="234" y="132" text-anchor="end" fill="#4ADE80" font-size="10.5" font-weight="700">A阀·进气</text>',
+      '    <text data-bind="gs-tower-a-st" x="46" y="154" fill="#4ADE80" font-size="13" font-weight="800">吸附产氮</text>',
+      '    <rect data-bind="gs-tower-b-body" x="34" y="172" width="210" height="52" rx="7" fill="rgba(217, 119, 6, 0.14)" stroke="#FBBF24" stroke-width="1.2"/>',
+      '    <text x="46" y="192" fill="#E2E8F0" font-size="11.5" font-weight="700">B 吸附塔</text>',
+      '    <text data-bind="gs-vlv-b" x="234" y="192" text-anchor="end" fill="#FBBF24" font-size="10.5" font-weight="700">B阀·排空</text>',
+      '    <text data-bind="gs-tower-b-st" x="46" y="214" fill="#FBBF24" font-size="13" font-weight="800">解吸再生</text>',
       "  </g>",
 
-      /* PSA Tower A */
+      /* HUD 2 (Bottom-Left): Supply Pressure & Vent Interlock */
       '  <g filter="url(#pwShadow)">',
-      '    <ellipse cx="176" cy="316" rx="50" ry="15" fill="url(#pwSteelH)" stroke="#1E293B" stroke-width="1.2"/>',
-      '    <rect data-bind="gs-tower-a-body" x="126" y="168" width="100" height="148" fill="url(#pwTankGreenH)" stroke="#4ADE80" stroke-width="1.6"/>',
-      '    <ellipse cx="176" cy="168" rx="50" ry="15" fill="url(#pwSteelH)" stroke="#64748B" stroke-width="1.2"/>',
-      '    <rect x="142" y="196" width="68" height="92" rx="5" fill="#0B1220" fill-opacity="0.72" stroke="#4ADE80" stroke-width="1"/>',
-      '    <text x="176" y="220" text-anchor="middle" fill="#F8FAFC" font-size="13" font-weight="700">A 吸附塔</text>',
-      '    <text data-bind="gs-tower-a-st" x="176" y="248" text-anchor="middle" fill="#4ADE80" font-size="12" font-weight="700">吸附产氮</text>',
-      '    <text x="176" y="272" text-anchor="middle" fill="#94A3B8" font-size="9.5">CMS 分子筛</text>',
+      '    <rect x="24" y="248" width="230" height="156" rx="9" fill="url(#pwHudGlass)" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1.4"/>',
+      '    <rect x="24" y="248" width="230" height="28" rx="9" fill="rgba(56, 189, 248, 0.10)"/>',
+      '    <circle cx="40" cy="262" r="4.5" fill="#38BDF8"/>',
+      '    <text x="52" y="266" fill="#BAE6FD" font-size="11.5" font-weight="700">供气参数与排空联锁</text>',
+      '    <line x1="34" y1="276" x2="244" y2="276" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="36" y="302" fill="#94A3B8" font-size="10.5">供气压力 / 瞬时流量</text>',
+      '    <text data-bind="gs-pf" class="scada-num" x="242" y="328" text-anchor="end" fill="#F8FAFC" font-size="13.5" font-weight="700">-- MPa · -- Nm³/h</text>',
+      '    <line x1="34" y1="342" x2="244" y2="342" stroke="#334155" stroke-width="1"/>',
+      '    <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="vent_valve_cmd">',
+      '      <rect class="scada-ctrl-box" x="34" y="352" width="210" height="40" rx="6" fill="rgba(15, 23, 42, 0.72)" stroke="#334155" stroke-width="1"/>',
+      '      <text x="44" y="376" fill="#94A3B8" font-size="11">不合格排空阀</text>',
+      '      <text data-bind="gs-hud-vent" x="234" y="376" text-anchor="end" fill="#FBBF24" font-size="12" font-weight="700">正常关闭 ⚙</text>',
+      "    </g>",
       "  </g>",
 
-      /* PSA Tower B */
+      /* HUD 3 (Top-Right): Online N2 Purity, O2 ppm, Dewpoint, Flow */
       '  <g filter="url(#pwShadow)">',
-      '    <ellipse cx="338" cy="316" rx="50" ry="15" fill="url(#pwSteelH)" stroke="#1E293B" stroke-width="1.2"/>',
-      '    <rect data-bind="gs-tower-b-body" x="288" y="168" width="100" height="148" fill="url(#pwTankAmberH)" stroke="#FBBF24" stroke-width="1.6"/>',
-      '    <ellipse cx="338" cy="168" rx="50" ry="15" fill="url(#pwSteelH)" stroke="#64748B" stroke-width="1.2"/>',
-      '    <rect x="304" y="196" width="68" height="92" rx="5" fill="#0B1220" fill-opacity="0.72" stroke="#FBBF24" stroke-width="1"/>',
-      '    <text x="338" y="220" text-anchor="middle" fill="#F8FAFC" font-size="13" font-weight="700">B 吸附塔</text>',
-      '    <text data-bind="gs-tower-b-st" x="338" y="248" text-anchor="middle" fill="#FBBF24" font-size="12" font-weight="700">解吸再生</text>',
-      '    <text x="338" y="272" text-anchor="middle" fill="#94A3B8" font-size="9.5">CMS 分子筛</text>',
+      '    <rect x="946" y="74" width="230" height="196" rx="9" fill="url(#pwHudGlass)" stroke="#4ADE80" stroke-opacity="0.58" stroke-width="1.4"/>',
+      '    <rect x="946" y="74" width="230" height="28" rx="9" fill="rgba(74, 222, 128, 0.10)"/>',
+      '    <circle cx="962" cy="88" r="4.5" fill="#4ADE80"/>',
+      '    <text x="974" y="92" fill="#DCFCE7" font-size="11.5" font-weight="700">氮气纯度与氧分析</text>',
+      '    <line x1="956" y1="102" x2="1166" y2="102" stroke="#4ADE80" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="958" y="124" fill="#94A3B8" font-size="10.5">氮气纯度 N₂ PURITY</text>',
+      '    <text data-bind="gs-purity" class="scada-num" x="1164" y="154" text-anchor="end" fill="#4ADE80" font-size="24" font-weight="800">--%</text>',
+      '    <line x1="956" y1="166" x2="1166" y2="166" stroke="#334155" stroke-width="1"/>',
+      '    <text x="958" y="192" fill="#94A3B8" font-size="11">残氧含量</text>',
+      '    <text data-bind="gs-o2" class="scada-num" x="1164" y="193" text-anchor="end" fill="#FBBF24" font-size="14" font-weight="700">-- ppm</text>',
+      '    <text x="958" y="224" fill="#94A3B8" font-size="11">露点温度</text>',
+      '    <text data-bind="gs-dew" class="scada-num" x="1164" y="225" text-anchor="end" fill="#38BDF8" font-size="14" font-weight="700">-- ℃</text>',
+      '    <text x="958" y="256" fill="#94A3B8" font-size="11">瞬时产气流量</text>',
+      '    <text data-bind="gs-flow-hud" class="scada-num" x="1164" y="257" text-anchor="end" fill="#F8FAFC" font-size="14" font-weight="700">-- Nm³/h</text>',
       "  </g>",
 
-      /* N2 Buffer Tank */
-      verticalVessel(444, 146, 84, 178, { grad: "pwSteelH", label: "氮气缓冲罐" }),
-      '  <text x="486" y="228" text-anchor="middle" fill="#0F172A" font-size="14" font-weight="800">N₂</text>',
-      '  <text x="486" y="246" text-anchor="middle" fill="#1E293B" font-size="9.5" font-weight="700">BUFFER</text>',
-
-      /* Online Oxygen & Purity Analyzer Cabinet */
+      /* HUD 4 (Bottom-Right): Cryogenic LN2 Tank Level Bar */
       '  <g filter="url(#pwShadow)">',
-      '    <rect x="626" y="102" width="218" height="236" rx="8" fill="url(#pwDarkMetalV)" stroke="#38BDF8" stroke-width="1.4"/>',
-      '    <text x="735" y="126" text-anchor="middle" fill="#38BDF8" font-size="11.5" font-weight="700">在线氮气纯度 / 氧分析仪</text>',
-      '    <rect x="640" y="138" width="190" height="62" rx="6" fill="#0B1220" stroke="#4ADE80" stroke-width="1.1"/>',
-      '    <text x="652" y="156" fill="#94A3B8" font-size="10">氮气纯度 N₂ PURITY</text>',
-      '    <text data-bind="gs-purity" class="scada-num" x="735" y="188" text-anchor="middle" fill="#4ADE80" font-size="25" font-weight="700">--%</text>',
-      '    <rect x="640" y="210" width="90" height="52" rx="5" fill="#0B1220" stroke="#334155" stroke-width="1"/>',
-      '    <text x="685" y="227" text-anchor="middle" fill="#94A3B8" font-size="9.5">残氧含量</text>',
-      '    <text data-bind="gs-o2" class="scada-num" x="685" y="250" text-anchor="middle" fill="#FBBF24" font-size="13.5" font-weight="700">-- ppm</text>',
-      '    <rect x="740" y="210" width="90" height="52" rx="5" fill="#0B1220" stroke="#334155" stroke-width="1"/>',
-      '    <text x="785" y="227" text-anchor="middle" fill="#94A3B8" font-size="9.5">露点温度</text>',
-      '    <text data-bind="gs-dew" class="scada-num" x="785" y="250" text-anchor="middle" fill="#38BDF8" font-size="13.5" font-weight="700">-- ℃</text>',
-      '    <rect x="640" y="272" width="190" height="52" rx="5" fill="#0B1220" stroke="#334155" stroke-width="1"/>',
-      '    <text x="652" y="292" fill="#94A3B8" font-size="10">供气压力 / 瞬时流量</text>',
-      '    <text data-bind="gs-pf" class="scada-num" x="735" y="314" text-anchor="middle" fill="#F8FAFC" font-size="13" font-weight="700">-- MPa · -- Nm³/h</text>',
+      '    <rect x="946" y="282" width="230" height="122" rx="9" fill="url(#pwHudGlass)" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1.4"/>',
+      '    <rect x="946" y="282" width="230" height="28" rx="9" fill="rgba(56, 189, 248, 0.10)"/>',
+      '    <circle cx="962" cy="296" r="4.5" fill="#38BDF8"/>',
+      '    <text x="974" y="300" fill="#BAE6FD" font-size="11.5" font-weight="700">液氮储罐 LN₂ 液位</text>',
+      '    <line x1="956" y1="310" x2="1166" y2="310" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="958" y="340" fill="#94A3B8" font-size="11">储罐液位</text>',
+      '    <text data-bind="gs-tank-val" class="scada-num" x="1164" y="343" text-anchor="end" fill="#38BDF8" font-size="20" font-weight="800">--%</text>',
+      '    <rect x="958" y="360" width="206" height="12" rx="6" fill="#1E293B"/>',
+      '    <rect data-bind="gs-tank-bar" data-base-fill="#38BDF8" x="958" y="360" width="136" height="12" rx="6" fill="#38BDF8"/>',
+      '    <text x="958" y="392" fill="#64748B" font-size="9.5">低液位补液预警：25%</text>',
       "  </g>",
-
-      /* Cryogenic Liquid Nitrogen Storage Tank */
-      verticalVessel(936, 108, 134, 218, { grad: "pwSteelH", bind: "gs-tank", fluidGrad: "pwWaterBlue", label: "液氮储罐 LN₂ TANK" }),
-      '  <text data-bind="gs-tank-val" class="scada-num" x="1003" y="232" text-anchor="middle" fill="#F8FAFC" font-size="18" font-weight="700">--%</text>',
 
       /* Bottom Row: Purity Sparkline + Controls */
-      '  <rect x="14" y="388" width="520" height="158" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="28" y="410" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">产气纯度与瞬时流量趋势 (近1h)</text>',
-      '  <text data-bind="gs-flow-big" class="scada-num" x="518" y="414" text-anchor="end" fill="var(--sc-cyan)" font-size="16" font-weight="700">-- Nm³/h</text>',
-      sparkBox(28, 424, 492, 108, "gs-sp", "#4ADE80", "pwSparkGreen"),
+      '  <rect x="14" y="428" width="456" height="122" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '  <text x="28" y="450" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">产气纯度与瞬时流量趋势 (近1h)</text>',
+      '  <text data-bind="gs-flow-big" class="scada-num" x="454" y="452" text-anchor="end" fill="var(--sc-cyan)" font-size="15.5" font-weight="800">-- Nm³/h</text>',
+      sparkBox(28, 462, 428, 74, "gs-sp", "#4ADE80", "pwSparkGreen"),
 
-      '  <rect x="546" y="388" width="640" height="158" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="560" y="410" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">制氮系统远程控制与纯度联锁设定</text>',
-      ctrlPill(562, 428, 294, 42, "start_stop_cmd", "制氮机启停指令", "gs-cmd-ss", "cyan"),
-      ctrlPill(874, 428, 294, 42, "vent_valve_cmd", "不合格排空阀控制", "gs-cmd-vent", "amber"),
-      ctrlPill(562, 486, 294, 42, "purity_low_sp", "纯度下限联锁设定", "gs-sp-pur", "cyan"),
-      ctrlPill(874, 486, 294, 42, "press_sp", "供气压力目标设定", "gs-sp-press", "cyan"),
+      '  <rect x="482" y="428" width="704" height="122" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '  <text x="496" y="450" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">制氮系统远程控制与纯度联锁设定</text>',
+      ctrlPill(496, 462, 330, 34, "start_stop_cmd", "制氮机启停指令", "gs-cmd-ss", "cyan"),
+      ctrlPill(842, 462, 330, 34, "vent_valve_cmd", "不合格排空阀控制", "gs-cmd-vent", "amber"),
+      ctrlPill(496, 504, 330, 34, "purity_low_sp", "纯度下限联锁设定", "gs-sp-pur", "cyan"),
+      ctrlPill(842, 504, 330, 34, "press_sp", "供气压力目标设定", "gs-sp-press", "cyan"),
       "</svg>"
     ].join("\n");
   }
@@ -975,20 +1104,19 @@
     var isRun = boolVal(pts, "run");
     var towerA = boolVal(pts, "tower_state");
     var act = isRun ? "1" : "0";
-    setAttr(svg, "gs-flow-a", "data-active", isRun && towerA ? "1" : "0");
-    setAttr(svg, "gs-flow-b", "data-active", isRun && !towerA ? "1" : "0");
+    setAttr(svg, "gs-flow-a", "data-active", act);
     setAttr(svg, "gs-flow-buf", "data-active", act);
-    setAttr(svg, "gs-flow-buf2", "data-active", act);
-    setAttr(svg, "gs-flow-ana", "data-active", act);
-    setAttr(svg, "gs-flow-ln2", "data-active", act);
     setAttr(svg, "gs-flow-out", "data-active", act);
 
-    setAttr(svg, "gs-tower-a-body", "fill", towerA ? "url(#pwTankGreenH)" : "url(#pwTankAmberH)");
+    setAttr(svg, "gs-run-dot", "fill", isRun ? "var(--sc-green)" : "var(--sc-slate)");
+    setAttr(svg, "gs-run-box", "stroke", isRun ? "var(--sc-green)" : "#475569");
+
+    setAttr(svg, "gs-tower-a-body", "fill", towerA ? "rgba(22, 163, 74, 0.16)" : "rgba(217, 119, 6, 0.14)");
     setAttr(svg, "gs-tower-a-body", "stroke", towerA ? "#4ADE80" : "#FBBF24");
     setText(svg, "gs-tower-a-st", towerA ? "吸附产氮" : "解吸再生");
     setAttr(svg, "gs-tower-a-st", "fill", towerA ? "#4ADE80" : "#FBBF24");
 
-    setAttr(svg, "gs-tower-b-body", "fill", !towerA ? "url(#pwTankGreenH)" : "url(#pwTankAmberH)");
+    setAttr(svg, "gs-tower-b-body", "fill", !towerA ? "rgba(22, 163, 74, 0.16)" : "rgba(217, 119, 6, 0.14)");
     setAttr(svg, "gs-tower-b-body", "stroke", !towerA ? "#4ADE80" : "#FBBF24");
     setText(svg, "gs-tower-b-st", !towerA ? "吸附产氮" : "解吸再生");
     setAttr(svg, "gs-tower-b-st", "fill", !towerA ? "#4ADE80" : "#FBBF24");
@@ -1002,16 +1130,20 @@
     setText(svg, "gs-o2", fmtVal(pts.o2_ppm) + " ppm");
     setText(svg, "gs-dew", fmtVal(pts.dew_temp) + " ℃");
     setText(svg, "gs-pf", fmtVal(pts.header_press) + " MPa · " + fmtVal(pts.flow_nm3h) + " Nm³/h");
+    setText(svg, "gs-flow-hud", fmtVal(pts.flow_nm3h) + " Nm³/h");
     setText(svg, "gs-flow-big", fmtVal(pts.flow_nm3h) + " Nm³/h");
 
-    var lvl = numVal(pts, "tank_lvl", 0);
-    setTankLevel(svg, "gs-tank", lvl, 136, 162, 955, 96);
+    var lvl = clamp(numVal(pts, "tank_lvl", 0), 0, 100);
+    setBarWidth(svg, "gs-tank-bar", lvl, 100, 206, 0, 0);
+    setAttr(svg, "gs-tank-bar", "fill", lvl < 25 ? "#EF4444" : (lvl < 40 ? "#FBBF24" : "#38BDF8"));
     setText(svg, "gs-tank-val", fmtVal(pts.tank_lvl) + "%");
 
-    setSpark(svg, "gs-sp", getSparkSamples(data, "n2_purity"), 32, 428, 484, 100);
+    setSpark(svg, "gs-sp", getSparkSamples(data, "n2_purity"), 32, 466, 420, 66);
 
+    var ventTxt = boolVal(pts, "vent_valve_cmd") ? "排空开启" : "正常关闭";
     setText(svg, "gs-cmd-ss", boolVal(pts, "start_stop_cmd") ? "启动" : "停止");
-    setText(svg, "gs-cmd-vent", boolVal(pts, "vent_valve_cmd") ? "排空开启" : "正常关闭");
+    setText(svg, "gs-cmd-vent", ventTxt);
+    setText(svg, "gs-hud-vent", ventTxt + " ⚙");
     setText(svg, "gs-sp-pur", fmtVal(pts.purity_low_sp) + "%");
     setText(svg, "gs-sp-press", fmtVal(pts.press_sp) + " MPa");
   }
@@ -1022,142 +1154,165 @@
     return [
       '<svg class="scada-hvac-svg scada-pw-svg" data-eq-type="pure_water" viewBox="0 0 1200 560" xmlns="http://www.w3.org/2000/svg">',
       svgDefs(),
-      svgHeaderBar("RO / EDI 超纯水制备与供水系统", "PURE WATER · 原水箱 → 原水泵 → 多介质/炭滤 → 高压泵 → 玻璃钢 RO 膜壳 → EDI 堆栈 → 纯水箱 → UV 杀菌"),
+      svgHeaderBar("RO / EDI 超纯水制备与供水系统", "PURE WATER · 3D 数字孪生 · 原水预处理 / RO 反渗透 / EDI 堆栈 / UV 杀菌供水"),
 
-      '  <rect x="14" y="62" width="1172" height="314" rx="10" fill="var(--sc-duct-front)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      stage3D("pure_water_3d.jpg"),
 
-      /* 3D Process Piping */
-      pipe3D("122,262 178,262", { width: 9, core: "#1E3A5F", flow: "#38BDF8", bind: "pw-f-raw" }),
-      pipe3D("214,230 214,198 258,198", { width: 9, core: "#1E3A5F", flow: "#38BDF8", bind: "pw-f-flt" }),
-      pipe3D("372,262 426,262", { width: 9, core: "#1E3A5F", flow: "#38BDF8", bind: "pw-f-hp" }),
-      pipe3D("462,230 462,196 516,196", { width: 9, core: "#0369A1", flow: "#38BDF8", bind: "pw-f-ro", marker: "pwArrCyan" }),
-      pipe3D("682,196 734,196", { width: 9, core: "#0369A1", flow: "#38BDF8", bind: "pw-f-edi", marker: "pwArrCyan" }),
-      pipe3D("826,196 878,196", { width: 9, core: "#0369A1", flow: "#4ADE80", bind: "pw-f-pure", marker: "pwArrGreen" }),
-      pipe3D("968,262 1018,262", { width: 9, core: "#0369A1", flow: "#4ADE80", bind: "pw-f-sup" }),
-      pipe3D("1050,232 1050,156 1168,156", { width: 9, core: "#0369A1", flow: "#C084FC", bind: "pw-f-uv", marker: "pwArrCyan" }),
-      /* RO Concentrate / Flush Branch */
-      pipe3D("668,274 668,318 756,318", { width: 7, core: "#475569", flow: "#FBBF24", bind: "pw-f-conc", marker: "pwArrAmber" }),
-      '  <text data-bind="pw-conc-lbl" x="720" y="336" text-anchor="middle" fill="var(--sc-amber)" font-size="10" font-weight="700">浓水/冲洗 -- m³/h</text>',
+      /* Glowing Animated Water Flow Arrows (Inlet -> RO/EDI -> Pure Water Supply) */
+      glowFlow("262,256 322,256", { color: "#38BDF8", halo: "#0284C7", glow: "pwHudGlowCyan", marker: "pwArrCyan", bind: "pw-f-raw" }),
+      '  <text x="292" y="244" text-anchor="middle" fill="#7DD3FC" font-size="10.5" font-weight="700">原水进水</text>',
+      glowFlow("520,118 680,118", { color: "#38BDF8", halo: "#0284C7", glow: "pwHudGlowCyan", marker: "pwArrCyan", bind: "pw-f-ro", width: 2.6 }),
+      '  <text x="600" y="108" text-anchor="middle" fill="#7DD3FC" font-size="10" font-weight="700">RO 反渗透 · EDI 电去离子</text>',
+      glowFlow("876,256 936,256", { color: "#4ADE80", halo: "#16A34A", glow: "pwHudGlowGreen", marker: "pwArrGreen", bind: "pw-f-uv" }),
+      '  <text x="906" y="244" text-anchor="middle" fill="#86EFAC" font-size="10.5" font-weight="700">超纯水供水</text>',
 
-      /* 1. Raw Water Tank */
-      verticalVessel(32, 128, 90, 178, { grad: "pwSteelH", bind: "pw-raw-tank", fluidGrad: "pwRawWater", label: "原水箱" }),
-      '  <text data-bind="pw-raw-lvl" class="scada-num" x="77" y="230" text-anchor="middle" fill="#F8FAFC" font-size="14" font-weight="700">--%</text>',
+      /* 45° Glowing Callout Anchors */
+      hudCallout(454, 162, 412, 120, 254, 120, "#38BDF8", "pwHudGlowCyan"),
+      hudCallout(414, 326, 372, 368, 254, 368, "#FBBF24", "pwHudGlowAmber"),
+      hudCallout(748, 162, 790, 120, 946, 120, "#C084FC", "pwGlowPurple"),
+      hudCallout(784, 326, 826, 368, 946, 368, "#4ADE80", "pwHudGlowGreen"),
 
-      /* 2. Raw Water Pump */
-      pump3D(196, 262, 24, "pw-raw-p", "原水泵", "raw_pump_cmd"),
-
-      /* 3. Dual Media & Carbon Filter Vessels */
-      verticalVessel(258, 146, 52, 142, { grad: "pwTankCyanH", label: "多介质" }),
-      verticalVessel(320, 146, 52, 142, { grad: "pwSteelH", label: "活性炭" }),
-
-      /* 4. High Pressure Pump */
-      pump3D(444, 262, 24, "pw-hp-p", "高压泵", "hp_pump_cmd"),
-
-      /* 5. FRP RO Pressure Vessels (3 parallel glossy cylinders) */
+      /* HUD 1 (Top-Left): Raw Water Tank, Raw Pump & HP Pump */
       '  <g filter="url(#pwShadow)">',
-      '    <rect x="514" y="132" width="168" height="142" rx="7" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1"/>',
-      '    <rect x="526" y="148" width="144" height="24" rx="12" fill="url(#pwVesselFrp)" stroke="#64748B" stroke-width="1.1"/>',
-      '    <rect x="526" y="184" width="144" height="24" rx="12" fill="url(#pwVesselFrp)" stroke="#64748B" stroke-width="1.1"/>',
-      '    <rect x="526" y="220" width="144" height="24" rx="12" fill="url(#pwVesselFrp)" stroke="#64748B" stroke-width="1.1"/>',
-      '    <rect x="536" y="146" width="6" height="100" rx="2" fill="#334155"/>',
-      '    <rect x="654" y="146" width="6" height="100" rx="2" fill="#334155"/>',
-      '    <text x="598" y="264" text-anchor="middle" fill="var(--sc-cyan)" font-size="10.5" font-weight="700">玻璃钢 RO 反渗透膜壳</text>',
-      "  </g>",
-      '  <text data-bind="pw-ro-p" class="scada-num" x="598" y="122" text-anchor="middle" fill="var(--sc-text-sub)" font-size="10.5" font-weight="700">进 -- / 浓 -- / ΔP -- MPa</text>',
-
-      /* 6. EDI Stack Module */
-      '  <g filter="url(#pwShadow)">',
-      '    <rect x="734" y="142" width="92" height="126" rx="6" fill="url(#pwDarkMetalV)" stroke="#38BDF8" stroke-width="1.3"/>',
-      '    <rect x="744" y="156" width="72" height="14" rx="2" fill="#1E3A8A" stroke="#60A5FA" stroke-width="0.8"/>',
-      '    <rect x="744" y="176" width="72" height="14" rx="2" fill="#0F766E" stroke="#2DD4BF" stroke-width="0.8"/>',
-      '    <rect x="744" y="196" width="72" height="14" rx="2" fill="#1E3A8A" stroke="#60A5FA" stroke-width="0.8"/>',
-      '    <rect x="744" y="216" width="72" height="14" rx="2" fill="#0F766E" stroke="#2DD4BF" stroke-width="0.8"/>',
-      '    <text x="780" y="254" text-anchor="middle" fill="#4ADE80" font-size="11" font-weight="700">EDI 堆栈</text>',
-      '    <text x="780" y="286" text-anchor="middle" fill="var(--sc-text-sub)" font-size="10.5" font-weight="700">电去离子</text>',
+      '    <rect x="24" y="74" width="230" height="162" rx="9" fill="url(#pwHudGlass)" stroke="#38BDF8" stroke-opacity="0.58" stroke-width="1.4"/>',
+      '    <rect x="24" y="74" width="230" height="28" rx="9" fill="rgba(56, 189, 248, 0.10)"/>',
+      '    <circle cx="40" cy="88" r="4.5" fill="#38BDF8"/>',
+      '    <text x="52" y="92" fill="#BAE6FD" font-size="11.5" font-weight="700">原水箱与前端泵组</text>',
+      '    <line x1="34" y1="102" x2="244" y2="102" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="36" y="124" fill="#94A3B8" font-size="11">原水箱液位</text>',
+      '    <text data-bind="pw-raw-lvl" class="scada-num" x="242" y="125" text-anchor="end" fill="#38BDF8" font-size="15" font-weight="800">--%</text>',
+      '    <rect x="36" y="133" width="206" height="8" rx="4" fill="#1E293B"/>',
+      '    <rect data-bind="pw-raw-bar" data-base-fill="#38BDF8" x="36" y="133" width="130" height="8" rx="4" fill="#38BDF8"/>',
+      '    <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="raw_pump_cmd">',
+      '      <rect class="scada-ctrl-box" x="34" y="150" width="210" height="34" rx="6" fill="rgba(15, 23, 42, 0.72)" stroke="#334155" stroke-width="1"/>',
+      '      <circle data-bind="pw-raw-p-ring" cx="48" cy="167" r="4.5" fill="var(--sc-green)"/>',
+      '      <text x="60" y="171" fill="#CBD5E1" font-size="11">原水提升泵</text>',
+      '      <text data-bind="pw-raw-p-st" x="234" y="171" text-anchor="end" fill="#4ADE80" font-size="11.5" font-weight="700">运行中 ⚙</text>',
+      "    </g>",
+      '    <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="hp_pump_cmd">',
+      '      <rect class="scada-ctrl-box" x="34" y="192" width="210" height="34" rx="6" fill="rgba(15, 23, 42, 0.72)" stroke="#334155" stroke-width="1"/>',
+      '      <circle data-bind="pw-hp-p-ring" cx="48" cy="209" r="4.5" fill="var(--sc-green)"/>',
+      '      <text x="60" y="213" fill="#CBD5E1" font-size="11">RO 高压泵</text>',
+      '      <text data-bind="pw-hp-p-st" x="234" y="213" text-anchor="end" fill="#4ADE80" font-size="11.5" font-weight="700">运行中 ⚙</text>',
+      "    </g>",
       "  </g>",
 
-      /* 7. Pure Water Tank */
-      verticalVessel(878, 128, 90, 178, { grad: "pwSteelH", bind: "pw-pure-tank", fluidGrad: "pwWaterBlue", label: "纯水箱" }),
-      '  <text data-bind="pw-pure-lvl" class="scada-num" x="923" y="230" text-anchor="middle" fill="#F8FAFC" font-size="14" font-weight="700">--%</text>',
-
-      /* 8. Supply Pump + Purple Glowing UV Sterilizer */
-      pump3D(1036, 262, 24, "pw-sup-p", "供水泵", "supply_pump_cmd"),
+      /* HUD 2 (Bottom-Left): RO Membrane Differential Pressure & Concentrate */
       '  <g filter="url(#pwShadow)">',
-      '    <rect data-bind="pw-uv-tube" x="1074" y="138" width="84" height="36" rx="18" fill="url(#pwUvGlow)" stroke="#E9D5FF" stroke-width="1.4" filter="url(#pwGlowPurple)"/>',
-      '    <text x="1116" y="160" text-anchor="middle" fill="#FFFFFF" font-size="11" font-weight="800">UV 杀菌</text>',
-      '    <text data-bind="pw-uv-st" x="1116" y="192" text-anchor="middle" fill="#C084FC" font-size="10" font-weight="700">照射中</text>',
+      '    <rect x="24" y="248" width="230" height="156" rx="9" fill="url(#pwHudGlass)" stroke="#F59E0B" stroke-opacity="0.55" stroke-width="1.4"/>',
+      '    <rect x="24" y="248" width="230" height="28" rx="9" fill="rgba(245, 158, 11, 0.10)"/>',
+      '    <circle cx="40" cy="262" r="4.5" fill="#FBBF24"/>',
+      '    <text x="52" y="266" fill="#FEF3C7" font-size="11.5" font-weight="700">RO 反渗透压差监测</text>',
+      '    <line x1="34" y1="276" x2="244" y2="276" stroke="#F59E0B" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="36" y="302" fill="#94A3B8" font-size="11">RO 进水 / 浓水</text>',
+      '    <text data-bind="pw-ro-io" class="scada-num" x="242" y="303" text-anchor="end" fill="#E2E8F0" font-size="12.5" font-weight="700">-- / -- MPa</text>',
+      '    <text x="36" y="334" fill="#94A3B8" font-size="11">膜段跨膜压差 ΔP</text>',
+      '    <text data-bind="pw-ro-dp" class="scada-num" x="242" y="336" text-anchor="end" fill="#FBBF24" font-size="16" font-weight="800">-- MPa</text>',
+      '    <rect x="36" y="346" width="206" height="8" rx="4" fill="#1E293B"/>',
+      '    <rect data-bind="pw-ro-dp-bar" data-base-fill="#38BDF8" x="36" y="346" width="54" height="8" rx="4" fill="#38BDF8"/>',
+      '    <text data-bind="pw-conc-lbl" class="scada-num" x="36" y="384" fill="#FBBF24" font-size="11" font-weight="700">浓水/冲洗 -- m³/h</text>',
       "  </g>",
 
-      /* Bottom Row: Quality KPIs + Sparkline + Controls */
-      '  <rect x="14" y="386" width="540" height="160" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="28" y="408" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">超纯水水质与产水流量监控</text>',
-      '  <text x="28" y="432" fill="var(--sc-text-dim)" font-size="10.5">产水电导率</text>',
-      '  <text data-bind="pw-cond" class="scada-num" x="28" y="458" fill="var(--sc-cyan)" font-size="20" font-weight="700">-- μS/cm</text>',
-      '  <text x="206" y="432" fill="var(--sc-text-dim)" font-size="10.5">EDI 电阻率</text>',
-      '  <text data-bind="pw-res" class="scada-num" x="206" y="458" fill="var(--sc-green)" font-size="20" font-weight="700">-- MΩ·cm</text>',
-      '  <text x="392" y="432" fill="var(--sc-text-dim)" font-size="10.5">产水流量</text>',
-      '  <text data-bind="pw-prod" class="scada-num" x="392" y="458" fill="var(--sc-amber)" font-size="20" font-weight="700">-- m³/h</text>',
-      sparkBox(28, 474, 512, 60, "pw-sp", "#38BDF8", "pwSparkCyan"),
+      /* HUD 3 (Top-Right): Pure Water Tank, Supply Pump & UV Sterilizer */
+      '  <g filter="url(#pwShadow)">',
+      '    <rect x="946" y="74" width="230" height="162" rx="9" fill="url(#pwHudGlass)" stroke="#C084FC" stroke-opacity="0.58" stroke-width="1.4"/>',
+      '    <rect x="946" y="74" width="230" height="28" rx="9" fill="rgba(192, 132, 252, 0.11)"/>',
+      '    <circle cx="962" cy="88" r="4.5" fill="#C084FC"/>',
+      '    <text x="974" y="92" fill="#F3E8FF" font-size="11.5" font-weight="700">纯水箱 · 供水与 UV</text>',
+      '    <line x1="956" y1="102" x2="1166" y2="102" stroke="#C084FC" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="958" y="124" fill="#94A3B8" font-size="11">纯水箱液位</text>',
+      '    <text data-bind="pw-pure-lvl" class="scada-num" x="1164" y="125" text-anchor="end" fill="#4ADE80" font-size="15" font-weight="800">--%</text>',
+      '    <rect x="958" y="133" width="206" height="8" rx="4" fill="#1E293B"/>',
+      '    <rect data-bind="pw-pure-bar" data-base-fill="#4ADE80" x="958" y="133" width="150" height="8" rx="4" fill="#4ADE80"/>',
+      '    <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="supply_pump_cmd">',
+      '      <rect class="scada-ctrl-box" x="956" y="150" width="210" height="34" rx="6" fill="rgba(15, 23, 42, 0.72)" stroke="#334155" stroke-width="1"/>',
+      '      <circle data-bind="pw-sup-p-ring" cx="970" cy="167" r="4.5" fill="var(--sc-green)"/>',
+      '      <text x="982" y="171" fill="#CBD5E1" font-size="11">纯水供水泵</text>',
+      '      <text data-bind="pw-sup-p-st" x="1156" y="171" text-anchor="end" fill="#4ADE80" font-size="11.5" font-weight="700">运行中 ⚙</text>',
+      "    </g>",
+      '    <rect data-bind="pw-uv-tube" x="956" y="192" width="210" height="34" rx="17" fill="url(#pwUvGlow)" stroke="#E9D5FF" stroke-width="1.2" filter="url(#pwGlowPurple)"/>',
+      '    <text data-bind="pw-uv-st" x="1061" y="213" text-anchor="middle" fill="#FFFFFF" font-size="11.5" font-weight="800">UV 杀菌运行</text>',
+      "  </g>",
 
-      '  <rect x="566" y="386" width="620" height="160" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="580" y="408" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">纯水系统远程操作与模式控制</text>',
-      ctrlPill(580, 420, 192, 34, "sys_mode", "运行模式", "pw-cmd-mode", "amber"),
-      ctrlPill(782, 420, 192, 34, "raw_pump_cmd", "原水泵", "pw-cmd-raw", "cyan"),
-      ctrlPill(984, 420, 192, 34, "hp_pump_cmd", "高压泵", "pw-cmd-hp", "cyan"),
-      ctrlPill(580, 464, 192, 34, "supply_pump_cmd", "供水泵", "pw-cmd-sup", "cyan"),
-      ctrlPill(782, 464, 192, 34, "flush_valve_cmd", "冲洗阀", "pw-cmd-fls", "amber"),
-      ctrlPill(984, 464, 192, 34, "cond_alarm_sp", "电导上限", "pw-sp-cond", "cyan"),
-      '  <text x="580" y="528" fill="var(--sc-text-dim)" font-size="10.5">提示：点击工艺图中的水泵或右侧药丸按钮可下发远程控制指令（含二次确认与回读校验）</text>',
+      /* HUD 4 (Bottom-Right): Conductivity, EDI Resistivity & Product Flow */
+      '  <g filter="url(#pwShadow)">',
+      '    <rect x="946" y="248" width="230" height="156" rx="9" fill="url(#pwHudGlass)" stroke="#4ADE80" stroke-opacity="0.55" stroke-width="1.4"/>',
+      '    <rect x="946" y="248" width="230" height="28" rx="9" fill="rgba(74, 222, 128, 0.10)"/>',
+      '    <circle cx="962" cy="262" r="4.5" fill="#4ADE80"/>',
+      '    <text x="974" y="266" fill="#DCFCE7" font-size="11.5" font-weight="700">超纯水水质指标</text>',
+      '    <line x1="956" y1="276" x2="1166" y2="276" stroke="#4ADE80" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="958" y="304" fill="#94A3B8" font-size="11">产水电导率</text>',
+      '    <text data-bind="pw-cond" class="scada-num" x="1164" y="306" text-anchor="end" fill="#38BDF8" font-size="16" font-weight="800">-- μS/cm</text>',
+      '    <text x="958" y="344" fill="#94A3B8" font-size="11">EDI 电阻率</text>',
+      '    <text data-bind="pw-res" class="scada-num" x="1164" y="346" text-anchor="end" fill="#4ADE80" font-size="16" font-weight="800">-- MΩ·cm</text>',
+      '    <text x="958" y="384" fill="#94A3B8" font-size="11">产水流量</text>',
+      '    <text data-bind="pw-prod" class="scada-num" x="1164" y="386" text-anchor="end" fill="#FBBF24" font-size="15.5" font-weight="700">-- m³/h</text>',
+      "  </g>",
+
+      /* Bottom Row: Conductivity Sparkline + Controls */
+      '  <rect x="14" y="428" width="456" height="122" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '  <text x="28" y="450" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">产水电导率趋势 (近1h)</text>',
+      '  <text data-bind="pw-cond-big" class="scada-num" x="454" y="452" text-anchor="end" fill="var(--sc-cyan)" font-size="15.5" font-weight="800">-- μS/cm</text>',
+      sparkBox(28, 462, 428, 74, "pw-sp", "#38BDF8", "pwSparkCyan"),
+
+      '  <rect x="482" y="428" width="704" height="122" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '  <text x="496" y="450" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">纯水系统远程操作与模式控制</text>',
+      ctrlPill(496, 462, 218, 34, "sys_mode", "运行模式", "pw-cmd-mode", "amber"),
+      ctrlPill(726, 462, 218, 34, "raw_pump_cmd", "原水泵", "pw-cmd-raw", "cyan"),
+      ctrlPill(956, 462, 216, 34, "hp_pump_cmd", "高压泵", "pw-cmd-hp", "cyan"),
+      ctrlPill(496, 504, 218, 34, "supply_pump_cmd", "供水泵", "pw-cmd-sup", "cyan"),
+      ctrlPill(726, 504, 218, 34, "flush_valve_cmd", "冲洗阀", "pw-cmd-fls", "amber"),
+      ctrlPill(956, 504, 216, 34, "cond_alarm_sp", "电导上限", "pw-sp-cond", "cyan"),
       "</svg>"
     ].join("\n");
   }
 
   function updPureWater(svg, data) {
     var pts = (data && data.points) || {};
-    var anyRun = boolVal(pts, "raw_pump_run") || boolVal(pts, "hp_pump_run") || boolVal(pts, "supply_pump_run");
-    updateHeaderStatus(svg, data, anyRun ? (boolVal(pts, "hp_pump_run") ? "hp_pump_run" : "raw_pump_run") : "hp_pump_run");
-
     var rawRun = boolVal(pts, "raw_pump_run");
     var hpRun = boolVal(pts, "hp_pump_run");
     var supRun = boolVal(pts, "supply_pump_run");
     var uvRun = boolVal(pts, "uv_run");
+    updateHeaderStatus(svg, data, hpRun ? "hp_pump_run" : (rawRun ? "raw_pump_run" : "hp_pump_run"));
 
-    setAttr(svg, "pw-raw-p-imp", "data-running", rawRun ? "1" : "0");
-    setAttr(svg, "pw-raw-p-ring", "stroke", rawRun ? "#4ADE80" : "#64748B");
-    setAttr(svg, "pw-hp-p-imp", "data-running", hpRun ? "1" : "0");
-    setAttr(svg, "pw-hp-p-ring", "stroke", hpRun ? "#4ADE80" : "#64748B");
-    setAttr(svg, "pw-sup-p-imp", "data-running", supRun ? "1" : "0");
-    setAttr(svg, "pw-sup-p-ring", "stroke", supRun ? "#4ADE80" : "#64748B");
+    setAttr(svg, "pw-raw-p-ring", "fill", rawRun ? "var(--sc-green)" : "var(--sc-slate)");
+    setText(svg, "pw-raw-p-st", (rawRun ? "运行中" : "已停机") + " ⚙");
+    setAttr(svg, "pw-raw-p-st", "fill", rawRun ? "#4ADE80" : "#94A3B8");
+
+    setAttr(svg, "pw-hp-p-ring", "fill", hpRun ? "var(--sc-green)" : "var(--sc-slate)");
+    setText(svg, "pw-hp-p-st", (hpRun ? "运行中" : "已停机") + " ⚙");
+    setAttr(svg, "pw-hp-p-st", "fill", hpRun ? "#4ADE80" : "#94A3B8");
+
+    setAttr(svg, "pw-sup-p-ring", "fill", supRun ? "var(--sc-green)" : "var(--sc-slate)");
+    setText(svg, "pw-sup-p-st", (supRun ? "运行中" : "已停机") + " ⚙");
+    setAttr(svg, "pw-sup-p-st", "fill", supRun ? "#4ADE80" : "#94A3B8");
 
     setAttr(svg, "pw-f-raw", "data-active", rawRun ? "1" : "0");
-    setAttr(svg, "pw-f-flt", "data-active", rawRun ? "1" : "0");
-    setAttr(svg, "pw-f-hp", "data-active", hpRun ? "1" : "0");
     setAttr(svg, "pw-f-ro", "data-active", hpRun ? "1" : "0");
-    setAttr(svg, "pw-f-edi", "data-active", hpRun ? "1" : "0");
-    setAttr(svg, "pw-f-pure", "data-active", hpRun ? "1" : "0");
-    setAttr(svg, "pw-f-sup", "data-active", supRun ? "1" : "0");
     setAttr(svg, "pw-f-uv", "data-active", supRun ? "1" : "0");
-    setAttr(svg, "pw-f-conc", "data-active", hpRun || boolVal(pts, "flush_valve_cmd") ? "1" : "0");
 
     setAttr(svg, "pw-uv-tube", "opacity", uvRun ? "1" : "0.35");
-    setText(svg, "pw-uv-st", uvRun ? "UV 杀菌运行" : "UV 待机");
+    setText(svg, "pw-uv-st", uvRun ? "UV 杀菌运行中" : "UV 杀菌待机");
 
-    setTankLevel(svg, "pw-raw-tank", numVal(pts, "raw_tank_lvl", 0), 156, 122, 45, 64);
+    var rawLvl = clamp(numVal(pts, "raw_tank_lvl", 0), 0, 100);
+    setBarWidth(svg, "pw-raw-bar", rawLvl, 100, 206, 0, 0);
     setText(svg, "pw-raw-lvl", fmtVal(pts.raw_tank_lvl) + "%");
-    setTankLevel(svg, "pw-pure-tank", numVal(pts, "pure_tank_lvl", 0), 156, 122, 891, 64);
+
+    var pureLvl = clamp(numVal(pts, "pure_tank_lvl", 0), 0, 100);
+    setBarWidth(svg, "pw-pure-bar", pureLvl, 100, 206, 0, 0);
     setText(svg, "pw-pure-lvl", fmtVal(pts.pure_tank_lvl) + "%");
 
-    setText(
-      svg,
-      "pw-ro-p",
-      "进 " + fmtVal(pts.ro_in_press) + " / 浓 " + fmtVal(pts.ro_out_press) + " / ΔP " + fmtVal(pts.ro_dp) + " MPa"
-    );
+    var roDp = numVal(pts, "ro_dp", 0);
+    setText(svg, "pw-ro-io", fmtVal(pts.ro_in_press) + " / " + fmtVal(pts.ro_out_press) + " MPa");
+    setText(svg, "pw-ro-dp", fmtVal(pts.ro_dp) + " MPa");
+    setBarWidth(svg, "pw-ro-dp-bar", roDp, 0.4, 206, 0.55, 0.8);
     setText(svg, "pw-conc-lbl", "浓水/冲洗 " + fmtVal(pts.conc_flow) + " m³/h");
 
     setText(svg, "pw-cond", fmtVal(pts.cond_us) + " μS/cm");
+    setText(svg, "pw-cond-big", fmtVal(pts.cond_us) + " μS/cm");
     setText(svg, "pw-res", fmtVal(pts.res_mohm) + " MΩ·cm");
     setText(svg, "pw-prod", fmtVal(pts.prod_flow) + " m³/h");
-    setSpark(svg, "pw-sp", getSparkSamples(data, "cond_us"), 32, 478, 504, 52);
+    setSpark(svg, "pw-sp", getSparkSamples(data, "cond_us"), 32, 466, 420, 66);
 
     var mode = Math.round(numVal(pts, "sys_mode", 1));
     var modeTxt = mode === 0 ? "停机" : (mode === 2 ? "冲洗" : "制水");
@@ -1175,130 +1330,123 @@
     return [
       '<svg class="scada-hvac-svg scada-pw-svg" data-eq-type="wastewater" viewBox="0 0 1200 560" xmlns="http://www.w3.org/2000/svg">',
       svgDefs(),
-      svgHeaderBar("工业污水处理站 (WWT) 全流程监控", "WASTEWATER · 调节池 → 提升泵 → 混凝加药池 → 斜管沉淀池 → 生化曝气池 → 清水排放池 → 电动排放阀"),
+      svgHeaderBar("工业污水处理站 (WWT) 全流程监控", "WASTEWATER · 3D 数字孪生 · 调节池 / 混凝加药 / 生化曝气 / 清水达标排放"),
 
-      '  <rect x="14" y="62" width="1172" height="314" rx="10" fill="var(--sc-duct-front)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      stage3D("wastewater_3d.jpg"),
 
-      /* Process Piping */
-      pipe3D("166,274 218,274", { width: 9, core: "#78350F", flow: "#FBBF24", bind: "ww-f-lift" }),
-      pipe3D("250,242 250,186 306,186", { width: 9, core: "#78350F", flow: "#FBBF24", bind: "ww-f-mix", marker: "pwArrAmber" }),
-      pipe3D("464,196 520,196", { width: 9, core: "#334155", flow: "#FBBF24", bind: "ww-f-sed", marker: "pwArrAmber" }),
-      pipe3D("682,196 736,196", { width: 9, core: "#0F766E", flow: "#2DD4BF", bind: "ww-f-bio", marker: "pwArrCyan" }),
-      pipe3D("906,196 958,196", { width: 9, core: "#0369A1", flow: "#38BDF8", bind: "ww-f-eff", marker: "pwArrCyan" }),
-      pipe3D("1076,270 1172,270", { width: 10, core: "#0369A1", flow: "#4ADE80", bind: "ww-f-out", marker: "pwArrGreen" }),
+      /* Glowing Animated Wastewater Process Flow Arrows (Inlet -> Bio Aeration -> Discharge) */
+      glowFlow("262,256 322,256", { color: "#FBBF24", halo: "#D97706", glow: "pwHudGlowAmber", marker: "pwArrAmber", bind: "ww-f-lift" }),
+      '  <text x="292" y="244" text-anchor="middle" fill="#FDE68A" font-size="10.5" font-weight="700">污水提升进水</text>',
+      glowFlow("520,118 680,118", { color: "#38BDF8", halo: "#0284C7", glow: "pwHudGlowCyan", marker: "pwArrCyan", bind: "ww-f-bio", width: 2.6 }),
+      '  <text x="600" y="108" text-anchor="middle" fill="#7DD3FC" font-size="10" font-weight="700">混凝沉淀 · 生化曝气处理</text>',
+      glowFlow("876,256 936,256", { color: "#4ADE80", halo: "#16A34A", glow: "pwHudGlowGreen", marker: "pwArrGreen", bind: "ww-f-out" }),
+      '  <text x="906" y="244" text-anchor="middle" fill="#86EFAC" font-size="10.5" font-weight="700">达标排放出水</text>',
 
-      /* 1. Equalization Basin */
+      /* 45° Glowing Callout Anchors */
+      hudCallout(454, 162, 412, 120, 254, 120, "#FBBF24", "pwHudGlowAmber"),
+      hudCallout(414, 326, 372, 368, 254, 368, "#38BDF8", "pwHudGlowCyan"),
+      hudCallout(748, 162, 790, 120, 946, 120, "#4ADE80", "pwHudGlowGreen"),
+      hudCallout(784, 326, 826, 368, 946, 368, "#38BDF8", "pwHudGlowCyan"),
+
+      /* HUD 1 (Top-Left): Equalization Tank & Lift Pump */
       '  <g filter="url(#pwShadow)">',
-      '    <rect x="34" y="152" width="132" height="162" rx="6" fill="url(#pwDarkMetalV)" stroke="#64748B" stroke-width="1.4"/>',
-      '    <clipPath id="clip-ww-eq"><rect x="42" y="164" width="116" height="142" rx="3"/></clipPath>',
-      '    <rect x="42" y="164" width="116" height="142" rx="3" fill="#0B1220"/>',
-      '    <g clip-path="url(#clip-ww-eq)">',
-      '      <rect data-bind="ww-eq-fill" x="42" y="214" width="116" height="92" fill="url(#pwWasteWater)"/>',
-      '      <path data-bind="ww-eq-wave" d="" fill="none" stroke="#FDE68A" stroke-width="1.6"/>',
+      '    <rect x="24" y="74" width="230" height="142" rx="9" fill="url(#pwHudGlass)" stroke="#F59E0B" stroke-opacity="0.58" stroke-width="1.4"/>',
+      '    <rect x="24" y="74" width="230" height="28" rx="9" fill="rgba(245, 158, 11, 0.10)"/>',
+      '    <circle cx="40" cy="88" r="4.5" fill="#FBBF24"/>',
+      '    <text x="52" y="92" fill="#FEF3C7" font-size="11.5" font-weight="700">调节池与提升泵</text>',
+      '    <line x1="34" y1="102" x2="244" y2="102" stroke="#F59E0B" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="36" y="128" fill="#94A3B8" font-size="11">调节池液位</text>',
+      '    <text data-bind="ww-eq-lvl" class="scada-num" x="242" y="130" text-anchor="end" fill="#FBBF24" font-size="16" font-weight="800">--%</text>',
+      '    <rect x="36" y="140" width="206" height="9" rx="4.5" fill="#1E293B"/>',
+      '    <rect data-bind="ww-eq-bar" data-base-fill="#F59E0B" x="36" y="140" width="120" height="9" rx="4.5" fill="#F59E0B"/>',
+      '    <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="lift_pump_cmd">',
+      '      <rect class="scada-ctrl-box" x="34" y="164" width="210" height="40" rx="6" fill="rgba(15, 23, 42, 0.72)" stroke="#334155" stroke-width="1"/>',
+      '      <circle data-bind="ww-lift-p-ring" cx="48" cy="184" r="4.5" fill="var(--sc-green)"/>',
+      '      <text x="60" y="188" fill="#CBD5E1" font-size="11.5">污水提升泵</text>',
+      '      <text data-bind="ww-lift-p-st" x="234" y="188" text-anchor="end" fill="#4ADE80" font-size="12" font-weight="700">运行中 ⚙</text>',
       "    </g>",
-      '    <rect x="42" y="164" width="116" height="142" rx="3" fill="url(#pwGlass)"/>',
-      '    <text data-bind="ww-eq-lvl" class="scada-num" x="100" y="246" text-anchor="middle" fill="#F8FAFC" font-size="16" font-weight="700">--%</text>',
-      '    <text x="100" y="334" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11" font-weight="700">调节池 EQ BASIN</text>',
       "  </g>",
 
-      /* Lift Pump */
-      pump3D(234, 274, 24, "ww-lift-p", "提升泵", "lift_pump_cmd"),
-
-      /* 2. Coagulation & Dosing Basin with Spinning Mixer */
+      /* HUD 2 (Bottom-Left): Mixer, Chemical Dosing & Aeration Blower */
       '  <g filter="url(#pwShadow)">',
-      '    <rect x="306" y="152" width="158" height="162" rx="6" fill="url(#pwDarkMetalV)" stroke="#64748B" stroke-width="1.4"/>',
-      '    <rect x="314" y="176" width="142" height="130" rx="3" fill="url(#pwWasteWater)"/>',
-      '    <rect x="314" y="164" width="142" height="142" rx="3" fill="url(#pwGlass)"/>',
-      /* Mixer Motor & Blades */
+      '    <rect x="24" y="228" width="230" height="176" rx="9" fill="url(#pwHudGlass)" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1.4"/>',
+      '    <rect x="24" y="228" width="230" height="28" rx="9" fill="rgba(56, 189, 248, 0.10)"/>',
+      '    <circle cx="40" cy="242" r="4.5" fill="#38BDF8"/>',
+      '    <text x="52" y="246" fill="#BAE6FD" font-size="11.5" font-weight="700">搅拌 · 加药与曝气风机</text>',
+      '    <line x1="34" y1="256" x2="244" y2="256" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="1"/>',
       '    <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="mixer_cmd">',
-      '      <rect class="scada-ctrl-box" x="366" y="114" width="38" height="28" rx="4" fill="url(#pwBlueBody)" stroke="#60A5FA" stroke-width="1.1"/>',
-      '      <line x1="385" y1="142" x2="385" y2="256" stroke="#CBD5E1" stroke-width="4"/>',
-      '      <g class="scada-impeller" data-bind="ww-mix-imp" data-running="1">',
-      '        <rect x="351" y="251" width="68" height="9" rx="4" fill="#38BDF8"/>',
-      '        <rect x="380" y="236" width="10" height="38" rx="4" fill="#7DD3FC"/>',
-      "      </g>",
+      '      <rect class="scada-ctrl-box" x="34" y="266" width="210" height="36" rx="6" fill="rgba(15, 23, 42, 0.72)" stroke="#334155" stroke-width="1"/>',
+      '      <circle data-bind="ww-mix-dot" cx="48" cy="284" r="4.5" fill="var(--sc-green)"/>',
+      '      <text x="60" y="288" fill="#CBD5E1" font-size="11">混凝搅拌机</text>',
+      '      <text data-bind="ww-mix-st" x="234" y="288" text-anchor="end" fill="#4ADE80" font-size="11.5" font-weight="700">运行中 ⚙</text>',
       "    </g>",
-      /* Chemical Dosing Tank & Metering Pump */
-      '    <rect x="424" y="92" width="44" height="46" rx="5" fill="url(#pwTankAmberH)" stroke="#FBBF24" stroke-width="1"/>',
-      '    <text x="446" y="119" text-anchor="middle" fill="#0F172A" font-size="9.5" font-weight="800">加药</text>',
-      '    <circle data-bind="ww-dose-led" cx="446" cy="146" r="5" fill="#4ADE80"/>',
-      '    <text x="385" y="334" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11" font-weight="700">混凝加药反应池</text>',
-      "  </g>",
-
-      /* 3. Inclined Tube Sedimentation Tank */
-      '  <g filter="url(#pwShadow)">',
-      '    <polygon points="520,152 682,152 682,268 622,314 580,314 520,268" fill="url(#pwDarkMetalV)" stroke="#64748B" stroke-width="1.4"/>',
-      '    <polygon points="528,176 674,176 674,264 618,306 584,306 528,264" fill="url(#pwRawWater)"/>',
-      /* Inclined Lamella Tubes */
-      '    <line x1="544" y1="242" x2="574" y2="188" stroke="#94A3B8" stroke-width="2.2"/>',
-      '    <line x1="564" y1="242" x2="594" y2="188" stroke="#94A3B8" stroke-width="2.2"/>',
-      '    <line x1="584" y1="242" x2="614" y2="188" stroke="#94A3B8" stroke-width="2.2"/>',
-      '    <line x1="604" y1="242" x2="634" y2="188" stroke="#94A3B8" stroke-width="2.2"/>',
-      '    <line x1="624" y1="242" x2="654" y2="188" stroke="#94A3B8" stroke-width="2.2"/>',
-      '    <text x="601" y="334" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11" font-weight="700">斜管沉淀池</text>',
-      "  </g>",
-
-      /* 4. Biological Aeration Basin with Rising Bubbles + Roots Blower */
-      '  <g filter="url(#pwShadow)">',
-      '    <rect x="736" y="152" width="170" height="162" rx="6" fill="url(#pwDarkMetalV)" stroke="#64748B" stroke-width="1.4"/>',
-      '    <rect x="744" y="176" width="154" height="130" rx="3" fill="url(#pwBioWater)"/>',
-      '    <rect x="756" y="294" width="130" height="7" rx="3" fill="#CBD5E1"/>',
-      '    <g class="pw-bubbles" data-bind="ww-bubbles" data-active="1">',
-      '      <circle cx="772" cy="284" r="3.5" fill="#CCFBF1" style="animation-delay:0s"/>',
-      '      <circle cx="798" cy="288" r="4.2" fill="#99F6E4" style="animation-delay:0.4s"/>',
-      '      <circle cx="824" cy="282" r="3.2" fill="#CCFBF1" style="animation-delay:0.9s"/>',
-      '      <circle cx="850" cy="286" r="4.5" fill="#99F6E4" style="animation-delay:0.2s"/>',
-      '      <circle cx="874" cy="284" r="3.4" fill="#CCFBF1" style="animation-delay:1.1s"/>',
+      '    <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="dosing_freq_sp">',
+      '      <rect class="scada-ctrl-box" x="34" y="310" width="210" height="36" rx="6" fill="rgba(15, 23, 42, 0.72)" stroke="#334155" stroke-width="1"/>',
+      '      <circle data-bind="ww-dose-led" cx="48" cy="328" r="4.5" fill="var(--sc-green)"/>',
+      '      <text x="60" y="332" fill="#CBD5E1" font-size="11">加药计量泵</text>',
+      '      <text data-bind="ww-dose-st" x="234" y="332" text-anchor="end" fill="#FBBF24" font-size="11.5" font-weight="700">加药中 ⚙</text>',
       "    </g>",
-      '    <rect x="744" y="164" width="154" height="142" rx="3" fill="url(#pwGlass)"/>',
-      '    <text x="821" y="334" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11" font-weight="700">生化曝气池</text>',
-      "  </g>",
-      pump3D(821, 108, 22, "ww-blow-p", "", "blower_cmd"),
-      '  <text x="876" y="112" fill="var(--sc-cyan)" font-size="10.5" font-weight="700">曝气鼓风机</text>',
-
-      /* 5. Effluent Discharge Basin + Motorized Valve */
-      '  <g filter="url(#pwShadow)">',
-      '    <rect x="958" y="152" width="118" height="162" rx="6" fill="url(#pwDarkMetalV)" stroke="#64748B" stroke-width="1.4"/>',
-      '    <clipPath id="clip-ww-eff"><rect x="966" y="164" width="102" height="142" rx="3"/></clipPath>',
-      '    <rect x="966" y="164" width="102" height="142" rx="3" fill="#0B1220"/>',
-      '    <g clip-path="url(#clip-ww-eff)">',
-      '      <rect data-bind="ww-eff-fill" x="966" y="232" width="102" height="74" fill="url(#pwWaterBlue)"/>',
-      '      <path data-bind="ww-eff-wave" d="" fill="none" stroke="#E0F2FE" stroke-width="1.6"/>',
+      '    <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="blower_cmd">',
+      '      <rect class="scada-ctrl-box" x="34" y="354" width="210" height="38" rx="6" fill="rgba(15, 23, 42, 0.72)" stroke="#334155" stroke-width="1"/>',
+      '      <circle data-bind="ww-blow-p-ring" cx="48" cy="373" r="4.5" fill="var(--sc-green)"/>',
+      '      <text x="60" y="377" fill="#CBD5E1" font-size="11">曝气鼓风机</text>',
+      '      <text data-bind="ww-blow-p-st" x="234" y="377" text-anchor="end" fill="#38BDF8" font-size="11.5" font-weight="700">运行中 ⚙</text>',
       "    </g>",
-      '    <rect x="966" y="164" width="102" height="142" rx="3" fill="url(#pwGlass)"/>',
-      '    <text data-bind="ww-eff-lvl" class="scada-num" x="1017" y="246" text-anchor="middle" fill="#F8FAFC" font-size="16" font-weight="700">--%</text>',
-      '    <text x="1017" y="334" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11" font-weight="700">清水排放池</text>',
-      "  </g>",
-      '  <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="discharge_valve_cmd">',
-      '    <circle class="scada-ctrl-box" cx="1124" cy="270" r="19" fill="url(#pwDarkMetalV)" stroke="#4ADE80" stroke-width="1.8"/>',
-      '    <line data-bind="ww-vlv-disc" x1="1110" y1="270" x2="1138" y2="270" stroke="#4ADE80" stroke-width="4" stroke-linecap="round"/>',
-      '    <text data-bind="ww-vlv-txt" x="1124" y="306" text-anchor="middle" fill="var(--sc-green)" font-size="10" font-weight="700">排放阀开</text>',
       "  </g>",
 
-      /* Bottom Row: Online Water Quality Analyzers + Controls */
-      '  <rect x="14" y="386" width="548" height="160" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="28" y="408" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">在线环保水质监测仪表</text>',
-      '  <text x="28" y="432" fill="var(--sc-text-dim)" font-size="10">出水 pH</text>',
-      '  <text data-bind="ww-ph" class="scada-num" x="28" y="456" fill="var(--sc-green)" font-size="19" font-weight="700">--</text>',
-      '  <text x="128" y="432" fill="var(--sc-text-dim)" font-size="10">ORP 电位</text>',
-      '  <text data-bind="ww-orp" class="scada-num" x="128" y="456" fill="var(--sc-cyan)" font-size="18" font-weight="700">-- mV</text>',
-      '  <text x="242" y="432" fill="var(--sc-text-dim)" font-size="10">COD 浓度</text>',
-      '  <text data-bind="ww-cod" class="scada-num" x="242" y="456" fill="var(--sc-amber)" font-size="18" font-weight="700">-- mg/L</text>',
-      '  <text x="358" y="432" fill="var(--sc-text-dim)" font-size="10">氨氮 NH₃-N</text>',
-      '  <text data-bind="ww-nh3" class="scada-num" x="358" y="456" fill="var(--sc-cyan)" font-size="18" font-weight="700">-- mg/L</text>',
-      '  <text x="466" y="432" fill="var(--sc-text-dim)" font-size="10">排放流量</text>',
-      '  <text data-bind="ww-flow" class="scada-num" x="466" y="456" fill="var(--sc-green)" font-size="18" font-weight="700">-- m³/h</text>',
-      sparkBox(28, 474, 520, 60, "ww-sp", "#4ADE80", "pwSparkGreen"),
+      /* HUD 3 (Top-Right): Effluent Basin & Motorized Discharge Valve */
+      '  <g filter="url(#pwShadow)">',
+      '    <rect x="946" y="74" width="230" height="142" rx="9" fill="url(#pwHudGlass)" stroke="#4ADE80" stroke-opacity="0.58" stroke-width="1.4"/>',
+      '    <rect x="946" y="74" width="230" height="28" rx="9" fill="rgba(74, 222, 128, 0.10)"/>',
+      '    <circle cx="962" cy="88" r="4.5" fill="#4ADE80"/>',
+      '    <text x="974" y="92" fill="#DCFCE7" font-size="11.5" font-weight="700">清水排放池与排放阀</text>',
+      '    <line x1="956" y1="102" x2="1166" y2="102" stroke="#4ADE80" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="958" y="128" fill="#94A3B8" font-size="11">清水池液位</text>',
+      '    <text data-bind="ww-eff-lvl" class="scada-num" x="1164" y="130" text-anchor="end" fill="#38BDF8" font-size="16" font-weight="800">--%</text>',
+      '    <rect x="958" y="140" width="206" height="9" rx="4.5" fill="#1E293B"/>',
+      '    <rect data-bind="ww-eff-bar" data-base-fill="#38BDF8" x="958" y="140" width="110" height="9" rx="4.5" fill="#38BDF8"/>',
+      '    <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="discharge_valve_cmd">',
+      '      <rect class="scada-ctrl-box" x="956" y="164" width="210" height="40" rx="6" fill="rgba(15, 23, 42, 0.72)" stroke="#334155" stroke-width="1"/>',
+      '      <circle data-bind="ww-vlv-dot" cx="970" cy="184" r="4.5" fill="var(--sc-green)"/>',
+      '      <text x="982" y="188" fill="#CBD5E1" font-size="11.5">电动排放阀</text>',
+      '      <text data-bind="ww-vlv-txt" x="1156" y="188" text-anchor="end" fill="var(--sc-green)" font-size="12" font-weight="700">排放阀开 ⚙</text>',
+      "    </g>",
+      "  </g>",
 
-      '  <rect x="574" y="386" width="612" height="160" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="588" y="408" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">污水处理远程控制与加药设定</text>',
-      ctrlPill(588, 420, 188, 32, "lift_pump_cmd", "提升泵", "ww-cmd-lift", "cyan"),
-      ctrlPill(786, 420, 188, 32, "blower_cmd", "曝气风机", "ww-cmd-blow", "cyan"),
-      ctrlPill(984, 420, 188, 32, "mixer_cmd", "搅拌机", "ww-cmd-mix", "cyan"),
-      ctrlPill(588, 460, 188, 32, "dosing_freq_sp", "加药频率", "ww-sp-dose", "amber"),
-      ctrlPill(786, 460, 188, 32, "discharge_valve_cmd", "排放阀", "ww-cmd-vlv", "cyan"),
-      ctrlPill(984, 460, 188, 32, "ph_low_sp", "pH下限", "ww-sp-phl", "cyan"),
-      ctrlPill(588, 500, 188, 32, "ph_high_sp", "pH上限", "ww-sp-phh", "cyan"),
+      /* HUD 4 (Bottom-Right): Online Environmental Water Quality Analyzers */
+      '  <g filter="url(#pwShadow)">',
+      '    <rect x="946" y="228" width="230" height="176" rx="9" fill="url(#pwHudGlass)" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1.4"/>',
+      '    <rect x="946" y="228" width="230" height="28" rx="9" fill="rgba(56, 189, 248, 0.10)"/>',
+      '    <circle cx="962" cy="242" r="4.5" fill="#38BDF8"/>',
+      '    <text x="974" y="246" fill="#BAE6FD" font-size="11.5" font-weight="700">在线环保水质监测</text>',
+      '    <line x1="956" y1="256" x2="1166" y2="256" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="958" y="280" fill="#94A3B8" font-size="11">出水 pH</text>',
+      '    <text data-bind="ww-ph" class="scada-num" x="1164" y="281" text-anchor="end" fill="#4ADE80" font-size="15.5" font-weight="800">--</text>',
+      '    <text x="958" y="308" fill="#94A3B8" font-size="11">ORP 电位</text>',
+      '    <text data-bind="ww-orp" class="scada-num" x="1164" y="309" text-anchor="end" fill="#38BDF8" font-size="14" font-weight="700">-- mV</text>',
+      '    <text x="958" y="336" fill="#94A3B8" font-size="11">COD 浓度</text>',
+      '    <text data-bind="ww-cod" class="scada-num" x="1164" y="337" text-anchor="end" fill="#FBBF24" font-size="14" font-weight="700">-- mg/L</text>',
+      '    <text x="958" y="364" fill="#94A3B8" font-size="11">氨氮 NH₃-N</text>',
+      '    <text data-bind="ww-nh3" class="scada-num" x="1164" y="365" text-anchor="end" fill="#38BDF8" font-size="14" font-weight="700">-- mg/L</text>',
+      '    <text x="958" y="392" fill="#94A3B8" font-size="11">排放流量</text>',
+      '    <text data-bind="ww-flow" class="scada-num" x="1164" y="393" text-anchor="end" fill="#4ADE80" font-size="14" font-weight="700">-- m³/h</text>',
+      "  </g>",
+
+      /* Bottom Row: pH Sparkline + Remote Controls */
+      '  <rect x="14" y="428" width="416" height="122" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '  <text x="28" y="450" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">出水 pH 在线趋势 (近1h)</text>',
+      '  <text data-bind="ww-ph-big" class="scada-num" x="414" y="452" text-anchor="end" fill="var(--sc-green)" font-size="16" font-weight="800">--</text>',
+      sparkBox(28, 462, 388, 74, "ww-sp", "#4ADE80", "pwSparkGreen"),
+
+      '  <rect x="442" y="428" width="744" height="122" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '  <text x="456" y="450" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">污水处理远程控制与加药设定</text>',
+      ctrlPill(456, 462, 172, 34, "lift_pump_cmd", "提升泵", "ww-cmd-lift", "cyan"),
+      ctrlPill(638, 462, 172, 34, "blower_cmd", "曝气风机", "ww-cmd-blow", "cyan"),
+      ctrlPill(820, 462, 172, 34, "mixer_cmd", "搅拌机", "ww-cmd-mix", "cyan"),
+      ctrlPill(1002, 462, 170, 34, "discharge_valve_cmd", "排放阀", "ww-cmd-vlv", "cyan"),
+      ctrlPill(456, 504, 232, 34, "dosing_freq_sp", "加药频率", "ww-sp-dose", "amber"),
+      ctrlPill(700, 504, 232, 34, "ph_low_sp", "pH下限", "ww-sp-phl", "cyan"),
+      ctrlPill(944, 504, 228, 34, "ph_high_sp", "pH上限", "ww-sp-phh", "cyan"),
       "</svg>"
     ].join("\n");
   }
@@ -1313,37 +1461,45 @@
 
     updateHeaderStatus(svg, data, liftRun ? "lift_pump_run" : (blowRun ? "blower_run" : "lift_pump_run"));
 
-    setAttr(svg, "ww-lift-p-imp", "data-running", liftRun ? "1" : "0");
-    setAttr(svg, "ww-lift-p-ring", "stroke", liftRun ? "#4ADE80" : "#64748B");
-    setAttr(svg, "ww-blow-p-imp", "data-running", blowRun ? "1" : "0");
-    setAttr(svg, "ww-blow-p-ring", "stroke", blowRun ? "#4ADE80" : "#64748B");
-    setAttr(svg, "ww-mix-imp", "data-running", mixRun ? "1" : "0");
-    setAttr(svg, "ww-bubbles", "data-active", blowRun ? "1" : "0");
-    setAttr(svg, "ww-dose-led", "fill", doseRun ? "#4ADE80" : "#64748B");
+    setAttr(svg, "ww-lift-p-ring", "fill", liftRun ? "var(--sc-green)" : "var(--sc-slate)");
+    setText(svg, "ww-lift-p-st", (liftRun ? "运行中" : "已停机") + " ⚙");
+    setAttr(svg, "ww-lift-p-st", "fill", liftRun ? "#4ADE80" : "#94A3B8");
+
+    setAttr(svg, "ww-mix-dot", "fill", mixRun ? "var(--sc-green)" : "var(--sc-slate)");
+    setText(svg, "ww-mix-st", (mixRun ? "运行中" : "已停机") + " ⚙");
+    setAttr(svg, "ww-mix-st", "fill", mixRun ? "#4ADE80" : "#94A3B8");
+
+    setAttr(svg, "ww-dose-led", "fill", doseRun ? "var(--sc-green)" : "var(--sc-slate)");
+    setText(svg, "ww-dose-st", (doseRun ? "加药中" : "待机") + " ⚙");
+    setAttr(svg, "ww-dose-st", "fill", doseRun ? "#FBBF24" : "#94A3B8");
+
+    setAttr(svg, "ww-blow-p-ring", "fill", blowRun ? "var(--sc-green)" : "var(--sc-slate)");
+    setText(svg, "ww-blow-p-st", (blowRun ? "运行中" : "已停机") + " ⚙");
+    setAttr(svg, "ww-blow-p-st", "fill", blowRun ? "#38BDF8" : "#94A3B8");
 
     setAttr(svg, "ww-f-lift", "data-active", liftRun ? "1" : "0");
-    setAttr(svg, "ww-f-mix", "data-active", liftRun ? "1" : "0");
-    setAttr(svg, "ww-f-sed", "data-active", liftRun ? "1" : "0");
     setAttr(svg, "ww-f-bio", "data-active", liftRun || blowRun ? "1" : "0");
-    setAttr(svg, "ww-f-eff", "data-active", liftRun ? "1" : "0");
     setAttr(svg, "ww-f-out", "data-active", vlvOpen ? "1" : "0");
 
-    setAttr(svg, "ww-vlv-disc", "transform", vlvOpen ? "rotate(0 1124 270)" : "rotate(90 1124 270)");
-    setAttr(svg, "ww-vlv-disc", "stroke", vlvOpen ? "#4ADE80" : "#F87171");
+    setAttr(svg, "ww-vlv-dot", "fill", vlvOpen ? "var(--sc-green)" : "var(--sc-red)");
     setAttr(svg, "ww-vlv-txt", "fill", vlvOpen ? "var(--sc-green)" : "var(--sc-red)");
-    setText(svg, "ww-vlv-txt", vlvOpen ? "排放阀开" : "排放阀关");
+    setText(svg, "ww-vlv-txt", (vlvOpen ? "排放阀开" : "排放阀关") + " ⚙");
 
-    setTankLevel(svg, "ww-eq", numVal(pts, "eq_tank_lvl", 0), 164, 142, 42, 116);
+    var eqLvl = clamp(numVal(pts, "eq_tank_lvl", 0), 0, 100);
+    setBarWidth(svg, "ww-eq-bar", eqLvl, 100, 206, 0, 0);
     setText(svg, "ww-eq-lvl", fmtVal(pts.eq_tank_lvl) + "%");
-    setTankLevel(svg, "ww-eff", numVal(pts, "eff_tank_lvl", 0), 164, 142, 966, 102);
+
+    var effLvl = clamp(numVal(pts, "eff_tank_lvl", 0), 0, 100);
+    setBarWidth(svg, "ww-eff-bar", effLvl, 100, 206, 0, 0);
     setText(svg, "ww-eff-lvl", fmtVal(pts.eff_tank_lvl) + "%");
 
     setText(svg, "ww-ph", fmtVal(pts.ph_val));
+    setText(svg, "ww-ph-big", "pH " + fmtVal(pts.ph_val));
     setText(svg, "ww-orp", fmtVal(pts.orp_mv) + " mV");
     setText(svg, "ww-cod", fmtVal(pts.cod_mgl) + " mg/L");
     setText(svg, "ww-nh3", fmtVal(pts.nh3n_mgl) + " mg/L");
     setText(svg, "ww-flow", fmtVal(pts.eff_flow) + " m³/h");
-    setSpark(svg, "ww-sp", getSparkSamples(data, "ph_val"), 32, 478, 512, 52);
+    setSpark(svg, "ww-sp", getSparkSamples(data, "ph_val"), 32, 466, 380, 66);
 
     setText(svg, "ww-cmd-lift", boolVal(pts, "lift_pump_cmd") ? "运行" : "停止");
     setText(svg, "ww-cmd-blow", boolVal(pts, "blower_cmd") ? "运行" : "停止");
@@ -1367,80 +1523,100 @@
     return [
       '<svg class="scada-hvac-svg scada-pw-svg" data-eq-type="safety_monitor" viewBox="0 0 1200 560" xmlns="http://www.w3.org/2000/svg">',
       svgDefs(),
-      svgHeaderBar("消防水务与漏液 / 气体安全监测站", "SAFETY MONITOR · 依据消防与安防规范：本模块仅提供实时监视与联锁告警，无任何远程写入接口", lockBadge),
+      svgHeaderBar("消防水务与漏液 / 气体安全监测站", "SAFETY MONITOR · 3D 数字孪生 · 消防水池稳压 / 漏液感应 / 可燃有毒气体监测（只读隔离）", lockBadge),
 
-      /* Left Zone: Fire Water Pool, Pumps & Dual Pressure Dials */
-      '  <rect x="14" y="64" width="602" height="482" rx="10" fill="var(--sc-duct-front)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="32" y="90" fill="var(--sc-red)" font-size="12.5" font-weight="800">消防水务与管网稳压监测 FIRE WATER SYSTEM</text>',
+      stage3D("safety_monitor_3d.jpg"),
 
-      /* Fire Water Tank (2.5D Stainless Steel Panel Pool) */
+      /* Glowing Animated Fire Water Network Flow Arrows */
+      glowFlow("262,256 322,256", { color: "#F87171", halo: "#DC2626", glow: "pwHudGlowRed", marker: "pwArrRed", bind: "sf-flow", active: false }),
+      '  <text x="292" y="244" text-anchor="middle" fill="#FCA5A5" font-size="10.5" font-weight="700">消防水池引水</text>',
+      glowFlow("876,256 936,256", { color: "#F87171", halo: "#DC2626", glow: "pwHudGlowRed", marker: "pwArrRed", bind: "sf-flow2", active: false }),
+      '  <text x="906" y="244" text-anchor="middle" fill="#FCA5A5" font-size="10.5" font-weight="700">喷淋 / 消火栓管网</text>',
+
+      /* 45° Glowing Callout Anchors */
+      hudCallout(454, 162, 412, 120, 254, 120, "#38BDF8", "pwHudGlowCyan"),
+      hudCallout(414, 326, 372, 368, 254, 368, "#F87171", "pwHudGlowRed"),
+      hudCallout(748, 162, 790, 120, 946, 120, "#4ADE80", "pwHudGlowGreen"),
+      hudCallout(784, 326, 826, 368, 946, 368, "#FBBF24", "pwHudGlowAmber"),
+
+      /* HUD 1 (Top-Left): Fire Water Pool & Pump Auto/Run/Fault Status (READ-ONLY) */
       '  <g filter="url(#pwShadow)">',
-      '    <rect x="34" y="114" width="222" height="218" rx="8" fill="url(#pwSteelH)" stroke="#64748B" stroke-width="1.5"/>',
-      '    <clipPath id="clip-sf-tank"><rect x="44" y="128" width="202" height="194" rx="4"/></clipPath>',
-      '    <rect x="44" y="128" width="202" height="194" rx="4" fill="#0B1220"/>',
-      '    <g clip-path="url(#clip-sf-tank)">',
-      '      <rect data-bind="sf-tank-fill" x="44" y="144" width="202" height="178" fill="url(#pwWaterBlue)"/>',
-      '      <path data-bind="sf-tank-wave" d="" fill="none" stroke="#E0F2FE" stroke-width="2"/>',
-      "    </g>",
-      '    <rect x="44" y="128" width="202" height="194" rx="4" fill="url(#pwGlass)"/>',
-      '    <text x="145" y="196" text-anchor="middle" fill="#E0F2FE" font-size="12" font-weight="700">消防高位 / 储备水池</text>',
-      '    <text data-bind="sf-tank-val" class="scada-num" x="145" y="232" text-anchor="middle" fill="#FFFFFF" font-size="28" font-weight="800">--%</text>',
+      '    <rect x="24" y="74" width="230" height="162" rx="9" fill="url(#pwHudGlass)" stroke="#38BDF8" stroke-opacity="0.58" stroke-width="1.4"/>',
+      '    <rect x="24" y="74" width="230" height="28" rx="9" fill="rgba(56, 189, 248, 0.10)"/>',
+      '    <circle cx="40" cy="88" r="4.5" fill="#38BDF8"/>',
+      '    <text x="52" y="92" fill="#BAE6FD" font-size="11.5" font-weight="700">消防水池与泵组态</text>',
+      '    <line x1="34" y1="102" x2="244" y2="102" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="36" y="124" fill="#94A3B8" font-size="11">消防高位水池液位</text>',
+      '    <text data-bind="sf-tank-val" class="scada-num" x="242" y="125" text-anchor="end" fill="#38BDF8" font-size="15.5" font-weight="800">--%</text>',
+      '    <rect x="36" y="133" width="206" height="8" rx="4" fill="#1E293B"/>',
+      '    <rect data-bind="sf-tank-bar" data-base-fill="#38BDF8" x="36" y="133" width="180" height="8" rx="4" fill="#38BDF8"/>',
+      '    <circle data-bind="sf-led-auto" cx="44" cy="164" r="4.8" fill="#4ADE80"/>',
+      '    <text x="56" y="168" fill="#94A3B8" font-size="10.5">自动巡检</text>',
+      '    <text data-bind="sf-txt-auto" x="242" y="168" text-anchor="end" fill="var(--sc-green)" font-size="11.5" font-weight="700">自动就绪</text>',
+      '    <circle data-bind="sf-led-run" cx="44" cy="192" r="4.8" fill="#64748B"/>',
+      '    <text x="56" y="196" fill="#94A3B8" font-size="10.5">消防主泵</text>',
+      '    <text data-bind="sf-txt-run" x="242" y="196" text-anchor="end" fill="var(--sc-text-dim)" font-size="11.5" font-weight="700">待命静止</text>',
+      '    <circle data-bind="sf-led-flt" cx="44" cy="220" r="4.8" fill="#4ADE80"/>',
+      '    <text x="56" y="224" fill="#94A3B8" font-size="10.5">泵组故障</text>',
+      '    <text data-bind="sf-txt-flt" x="242" y="224" text-anchor="end" fill="var(--sc-green)" font-size="11.5" font-weight="700">正常无故障</text>',
       "  </g>",
 
-      /* Fire Pipe & Pump Status Panel */
-      pipe3D("256,266 334,266", { width: 11, core: "#991B1B", flow: "#F87171", bind: "sf-flow", active: false }),
-      pump3D(364, 266, 28, "sf-pump", "消防主泵", null),
-      pipe3D("394,266 472,266 472,208", { width: 10, core: "#991B1B", flow: "#F87171", bind: "sf-flow2", active: false }),
-
-      /* Dual Fire Network Pressure Dials */
-      gaugeDial(472, 166, 44, "sf-spk", "喷淋管网压力", "MPa", "0", "1.6"),
-      gaugeDial(548, 316, 44, "sf-hyd", "消火栓管网压力", "MPa", "0", "1.6"),
-
-      /* Fire Pump 3 Status Lamps */
-      '  <rect x="34" y="390" width="562" height="136" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="50" y="414" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">消防泵组控制柜状态指示（硬件直采）</text>',
-      '  <rect x="50" y="432" width="166" height="76" rx="8" fill="var(--sc-duct-front)" stroke="var(--sc-border)" stroke-width="1"/>',
-      '  <circle data-bind="sf-led-auto" cx="80" cy="470" r="11" fill="#4ADE80"/>',
-      '  <text x="104" y="465" fill="var(--sc-text-dim)" font-size="10.5">自动巡检状态</text>',
-      '  <text data-bind="sf-txt-auto" x="104" y="486" fill="var(--sc-green)" font-size="14" font-weight="700">自动就绪</text>',
-
-      '  <rect x="232" y="432" width="166" height="76" rx="8" fill="var(--sc-duct-front)" stroke="var(--sc-border)" stroke-width="1"/>',
-      '  <circle data-bind="sf-led-run" cx="262" cy="470" r="11" fill="#64748B"/>',
-      '  <text x="286" y="465" fill="var(--sc-text-dim)" font-size="10.5">消防泵运行</text>',
-      '  <text data-bind="sf-txt-run" x="286" y="486" fill="var(--sc-text-dim)" font-size="14" font-weight="700">待命静止</text>',
-
-      '  <rect x="414" y="432" width="166" height="76" rx="8" fill="var(--sc-duct-front)" stroke="var(--sc-border)" stroke-width="1"/>',
-      '  <circle data-bind="sf-led-flt" cx="444" cy="470" r="11" fill="#64748B"/>',
-      '  <text x="468" y="465" fill="var(--sc-text-dim)" font-size="10.5">消防泵故障</text>',
-      '  <text data-bind="sf-txt-flt" x="468" y="486" fill="var(--sc-text-dim)" font-size="14" font-weight="700">正常无故障</text>',
-
-      /* Right Zone: Leak Detection & Gas Safety Monitors */
-      '  <rect x="630" y="64" width="556" height="482" rx="10" fill="var(--sc-duct-front)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="648" y="90" fill="var(--sc-amber)" font-size="12.5" font-weight="800">楼层漏液与气体安全监测 LEAK &amp; GAS SAFETY</text>',
-
-      /* Leak Zone Card */
-      '  <g class="pw-blink" data-bind="sf-leak-box" data-alarm="0">',
-      '    <rect data-bind="sf-leak-bg" x="650" y="108" width="516" height="106" rx="9" fill="var(--sc-panel)" stroke="var(--sc-green)" stroke-width="1.5"/>',
-      '    <text x="670" y="136" fill="var(--sc-text-sub)" font-size="12" font-weight="700">楼层区域漏液感应绳回路 LEAK DETECTION</text>',
-      '    <polyline points="670,174 716,174 734,158 756,190 778,158 800,190 818,174 920,174" fill="none" data-bind="sf-leak-wire" stroke="#4ADE80" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>',
-      '    <text data-bind="sf-leak-txt" x="1146" y="178" text-anchor="end" fill="var(--sc-green)" font-size="20" font-weight="800">回路干燥正常</text>',
+      /* HUD 2 (Bottom-Left): Sprinkler & Hydrant Network Pressure (READ-ONLY) */
+      '  <g filter="url(#pwShadow)">',
+      '    <rect x="24" y="248" width="230" height="156" rx="9" fill="url(#pwHudGlass)" stroke="#F87171" stroke-opacity="0.58" stroke-width="1.4"/>',
+      '    <rect x="24" y="248" width="230" height="28" rx="9" fill="rgba(248, 113, 113, 0.11)"/>',
+      '    <circle cx="40" cy="262" r="4.5" fill="#F87171"/>',
+      '    <text x="52" y="266" fill="#FEE2E2" font-size="11.5" font-weight="700">消防管网稳压监测</text>',
+      '    <line x1="34" y1="276" x2="244" y2="276" stroke="#F87171" stroke-opacity="0.24" stroke-width="1"/>',
+      '    <text x="36" y="304" fill="#94A3B8" font-size="11">喷淋管网压力</text>',
+      '    <text data-bind="sf-spk-val" class="scada-num" x="242" y="306" text-anchor="end" fill="#38BDF8" font-size="16" font-weight="800">-- MPa</text>',
+      '    <rect x="36" y="316" width="206" height="8" rx="4" fill="#1E293B"/>',
+      '    <rect data-bind="sf-spk-bar" data-base-fill="#38BDF8" x="36" y="316" width="120" height="8" rx="4" fill="#38BDF8"/>',
+      '    <text x="36" y="356" fill="#94A3B8" font-size="11">消火栓管网压力</text>',
+      '    <text data-bind="sf-hyd-val" class="scada-num" x="242" y="358" text-anchor="end" fill="#FBBF24" font-size="16" font-weight="800">-- MPa</text>',
+      '    <rect x="36" y="368" width="206" height="8" rx="4" fill="#1E293B"/>',
+      '    <rect data-bind="sf-hyd-bar" data-base-fill="#FBBF24" x="36" y="368" width="110" height="8" rx="4" fill="#FBBF24"/>',
       "  </g>",
 
-      /* Combustible Gas Detector (%LEL) */
-      '  <rect x="650" y="230" width="516" height="148" rx="9" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="670" y="256" fill="var(--sc-text-sub)" font-size="12" font-weight="700">可燃气体在线检测仪 COMBUSTIBLE GAS (%LEL)</text>',
-      '  <text data-bind="sf-lel-val" class="scada-num" x="1146" y="262" text-anchor="end" fill="var(--sc-green)" font-size="24" font-weight="800">-- %LEL</text>',
-      '  <rect x="670" y="276" width="476" height="14" rx="7" fill="var(--sc-duct-front)" stroke="var(--sc-border)" stroke-width="0.9"/>',
-      '  <rect data-bind="sf-lel-bar" data-base-fill="var(--sc-green)" x="670" y="276" width="10" height="14" rx="7" fill="var(--sc-green)"/>',
-      sparkBox(670, 302, 476, 62, "sf-sp", "#38BDF8", "pwSparkCyan"),
+      /* HUD 3 (Top-Right): Floor Leak Detection Alarm Loop (READ-ONLY) */
+      '  <g class="pw-blink" data-bind="sf-leak-box" data-alarm="0" filter="url(#pwShadow)">',
+      '    <rect data-bind="sf-leak-bg" x="946" y="74" width="230" height="136" rx="9" fill="url(#pwHudGlass)" stroke="var(--sc-green)" stroke-width="1.5"/>',
+      '    <rect x="946" y="74" width="230" height="28" rx="9" fill="rgba(74, 222, 128, 0.10)"/>',
+      '    <circle cx="962" cy="88" r="4.5" fill="#4ADE80"/>',
+      '    <text x="974" y="92" fill="#DCFCE7" font-size="11.5" font-weight="700">楼层漏液感应回路</text>',
+      '    <line x1="956" y1="102" x2="1166" y2="102" stroke="#4ADE80" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <polyline data-bind="sf-leak-wire" points="962,138 994,138 1008,124 1024,152 1040,124 1056,152 1070,138 1160,138" fill="none" stroke="#4ADE80" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>',
+      '    <text data-bind="sf-leak-txt" x="1061" y="190" text-anchor="middle" fill="var(--sc-green)" font-size="16" font-weight="800">回路干燥正常</text>',
+      "  </g>",
 
-      /* Toxic Gas Detector (ppm) */
-      '  <rect x="650" y="394" width="516" height="132" rx="9" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="670" y="422" fill="var(--sc-text-sub)" font-size="12" font-weight="700">有毒气体在线检测仪 TOXIC GAS (ppm)</text>',
-      '  <text data-bind="sf-tox-val" class="scada-num" x="1146" y="430" text-anchor="end" fill="var(--sc-cyan)" font-size="24" font-weight="800">-- ppm</text>',
-      '  <rect x="670" y="452" width="476" height="16" rx="8" fill="var(--sc-duct-front)" stroke="var(--sc-border)" stroke-width="0.9"/>',
-      '  <rect data-bind="sf-tox-bar" data-base-fill="var(--sc-cyan)" x="670" y="452" width="10" height="16" rx="8" fill="var(--sc-cyan)"/>',
-      '  <text x="670" y="498" fill="var(--sc-text-dim)" font-size="11">一级预警阈值：10% LEL / 10 ppm · 二级紧急联锁阈值：25% LEL / 25 ppm</text>',
+      /* HUD 4 (Bottom-Right): Combustible Gas (%LEL) & Toxic Gas (ppm) (READ-ONLY) */
+      '  <g filter="url(#pwShadow)">',
+      '    <rect x="946" y="222" width="230" height="182" rx="9" fill="url(#pwHudGlass)" stroke="#F59E0B" stroke-opacity="0.58" stroke-width="1.4"/>',
+      '    <rect x="946" y="222" width="230" height="28" rx="9" fill="rgba(245, 158, 11, 0.10)"/>',
+      '    <circle cx="962" cy="236" r="4.5" fill="#FBBF24"/>',
+      '    <text x="974" y="240" fill="#FEF3C7" font-size="11.5" font-weight="700">可燃与有毒气体监测</text>',
+      '    <line x1="956" y1="250" x2="1166" y2="250" stroke="#F59E0B" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="958" y="278" fill="#94A3B8" font-size="11">可燃气体 (%LEL)</text>',
+      '    <text data-bind="sf-lel-val" class="scada-num" x="1164" y="280" text-anchor="end" fill="var(--sc-green)" font-size="16" font-weight="800">-- %LEL</text>',
+      '    <rect x="958" y="290" width="206" height="10" rx="5" fill="#1E293B"/>',
+      '    <rect data-bind="sf-lel-bar" data-base-fill="var(--sc-green)" x="958" y="290" width="10" height="10" rx="5" fill="var(--sc-green)"/>',
+      '    <text x="958" y="334" fill="#94A3B8" font-size="11">有毒气体 (ppm)</text>',
+      '    <text data-bind="sf-tox-val" class="scada-num" x="1164" y="336" text-anchor="end" fill="var(--sc-cyan)" font-size="16" font-weight="800">-- ppm</text>',
+      '    <rect x="958" y="346" width="206" height="10" rx="5" fill="#1E293B"/>',
+      '    <rect data-bind="sf-tox-bar" data-base-fill="var(--sc-cyan)" x="958" y="346" width="10" height="10" rx="5" fill="var(--sc-cyan)"/>',
+      '    <text x="958" y="388" fill="#64748B" font-size="9.5">预警: 10%LEL / 10ppm · 联锁: 25</text>',
+      "  </g>",
+
+      /* Bottom Row: Gas Trend Sparkline + Read-Only Hardware Lockout Banner (ZERO WRITE CONTROLS) */
+      '  <rect x="14" y="428" width="572" height="122" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '  <text x="28" y="450" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">可燃气体浓度在线趋势 (%LEL · 近1h)</text>',
+      sparkBox(28, 462, 544, 74, "sf-sp", "#38BDF8", "pwSparkCyan"),
+
+      '  <rect x="598" y="428" width="588" height="122" rx="8" fill="var(--sc-panel)" stroke="var(--sc-amber)" stroke-opacity="0.55" stroke-width="1.2"/>',
+      '  <text x="616" y="454" fill="var(--sc-amber)" font-size="12.5" font-weight="800">🔒 消防与安防硬件只读隔离声明 (ZERO WRITE CONTROLS)</text>',
+      '  <text x="616" y="482" fill="var(--sc-text-sub)" font-size="11.5">依据 GB 50974 消防规范，本界面全部点位为 PLC / 消防主机硬件直采只读信号，</text>',
+      '  <text x="616" y="504" fill="var(--sc-text-sub)" font-size="11.5">严禁上位机下发任何启停或屏蔽指令；如触发漏液或气体联锁，请立即按应急预案处置。</text>',
+      '  <text x="616" y="532" fill="var(--sc-text-dim)" font-size="10.5">一级预警阈值：10% LEL / 10 ppm · 二级紧急联锁阈值：25% LEL / 25 ppm</text>',
       "</svg>"
     ].join("\n");
   }
@@ -1450,23 +1626,22 @@
     var name = getDeviceName(data, "");
     if (name) setText(svg, "dev-name", name);
 
-    var tankLvl = numVal(pts, "fire_tank_lvl", 0);
-    setTankLevel(svg, "sf-tank", tankLvl, 128, 194, 44, 202);
+    var tankLvl = clamp(numVal(pts, "fire_tank_lvl", 0), 0, 100);
+    setBarWidth(svg, "sf-tank-bar", tankLvl, 100, 206, 0, 0);
+    setAttr(svg, "sf-tank-bar", "fill", tankLvl < 50 ? "#EF4444" : (tankLvl < 75 ? "#FBBF24" : "#38BDF8"));
     setText(svg, "sf-tank-val", fmtVal(pts.fire_tank_lvl) + "%");
 
     var spk = numVal(pts, "sprinkler_press", 0);
     var hyd = numVal(pts, "hydrant_press", 0);
-    setGaugeNeedle(svg, "sf-spk", spk, 0, 1.6, 472, 166);
-    setText(svg, "sf-spk-val", fmtVal(pts.sprinkler_press));
-    setGaugeNeedle(svg, "sf-hyd", hyd, 0, 1.6, 548, 316);
-    setText(svg, "sf-hyd-val", fmtVal(pts.hydrant_press));
+    setText(svg, "sf-spk-val", fmtVal(pts.sprinkler_press) + " MPa");
+    setBarWidth(svg, "sf-spk-bar", spk, 1.6, 206, 0, 0);
+    setText(svg, "sf-hyd-val", fmtVal(pts.hydrant_press) + " MPa");
+    setBarWidth(svg, "sf-hyd-bar", hyd, 1.6, 206, 0, 0);
 
     var pAuto = boolVal(pts, "fire_pump_auto");
     var pRun = boolVal(pts, "fire_pump_run");
     var pFlt = boolVal(pts, "fire_pump_fault");
 
-    setAttr(svg, "sf-pump-imp", "data-running", pRun ? "1" : "0");
-    setAttr(svg, "sf-pump-ring", "stroke", pFlt ? "#EF4444" : (pRun ? "#4ADE80" : "#64748B"));
     setAttr(svg, "sf-flow", "data-active", pRun ? "1" : "0");
     setAttr(svg, "sf-flow2", "data-active", pRun ? "1" : "0");
 
@@ -1493,13 +1668,13 @@
     var tox = numVal(pts, "gas_toxic_ppm", 0);
     setText(svg, "sf-lel-val", fmtVal(pts.gas_lel_pct) + " %LEL");
     setAttr(svg, "sf-lel-val", "fill", lel >= 25 ? "var(--sc-red)" : (lel >= 10 ? "var(--sc-amber)" : "var(--sc-green)"));
-    setBarWidth(svg, "sf-lel-bar", lel, 50, 476, 0.2, 0.5);
+    setBarWidth(svg, "sf-lel-bar", lel, 50, 206, 0.2, 0.5);
 
     setText(svg, "sf-tox-val", fmtVal(pts.gas_toxic_ppm) + " ppm");
     setAttr(svg, "sf-tox-val", "fill", tox >= 25 ? "var(--sc-red)" : (tox >= 10 ? "var(--sc-amber)" : "var(--sc-cyan)"));
-    setBarWidth(svg, "sf-tox-bar", tox, 50, 476, 0.2, 0.5);
+    setBarWidth(svg, "sf-tox-bar", tox, 50, 206, 0.2, 0.5);
 
-    setSpark(svg, "sf-sp", getSparkSamples(data, "gas_lel_pct"), 674, 306, 468, 54);
+    setSpark(svg, "sf-sp", getSparkSamples(data, "gas_lel_pct"), 32, 466, 536, 66);
   }
 
   /* ==================== 7. POWER DISTRIBUTION & DRY TRANSFORMER (power_dist) ==================== */
@@ -1508,11 +1683,11 @@
     function tempColumn(x, bindPrefix, label) {
       return [
         "  <g>",
-        '    <rect x="' + x + '" y="128" width="44" height="172" rx="8" fill="#0B1220" stroke="#475569" stroke-width="1.2"/>',
-        '    <rect data-bind="' + bindPrefix + '-bar" x="' + (x + 6) + '" y="210" width="32" height="84" rx="5" fill="#4ADE80"/>',
-        '    <rect x="' + x + '" y="128" width="44" height="172" rx="8" fill="url(#pwGlass)"/>',
-        '    <text data-bind="' + bindPrefix + '-val" class="scada-num" x="' + (x + 22) + '" y="118" text-anchor="middle" fill="var(--sc-text)" font-size="12" font-weight="700">--℃</text>',
-        '    <text x="' + (x + 22) + '" y="320" text-anchor="middle" fill="var(--sc-text-sub)" font-size="10.5" font-weight="700">' + escHtml(label) + "</text>",
+        '    <rect x="' + x + '" y="136" width="38" height="114" rx="6" fill="#0B1220" stroke="#475569" stroke-width="1.1"/>',
+        '    <rect data-bind="' + bindPrefix + '-bar" x="' + (x + 5) + '" y="190" width="28" height="56" rx="4" fill="#4ADE80"/>',
+        '    <rect x="' + x + '" y="136" width="38" height="114" rx="6" fill="url(#pwGlass)"/>',
+        '    <text data-bind="' + bindPrefix + '-val" class="scada-num" x="' + (x + 19) + '" y="128" text-anchor="middle" fill="#F8FAFC" font-size="10.5" font-weight="700">--℃</text>',
+        '    <text x="' + (x + 19) + '" y="268" text-anchor="middle" fill="#94A3B8" font-size="9.5" font-weight="700">' + escHtml(label) + "</text>",
         "  </g>"
       ].join("\n");
     }
@@ -1520,103 +1695,94 @@
     return [
       '<svg class="scada-hvac-svg scada-pw-svg" data-eq-type="power_dist" viewBox="0 0 1200 560" xmlns="http://www.w3.org/2000/svg">',
       svgDefs(),
-      svgHeaderBar("10kV / 0.4kV 干式变压器与低压配电监测", "POWER DISTRIBUTION · 10kV 一次母线 → 高压断路器 → 三相环氧干式变压器 → 0.4kV 低压配电母排"),
+      svgHeaderBar("10kV / 0.4kV 干式变压器与低压配电监测", "POWER DISTRIBUTION · 3D 数字孪生 · 10kV 进线断路器 / 环氧干式变压器 / 0.4kV 配电母排"),
 
-      '  <rect x="14" y="62" width="1172" height="314" rx="10" fill="var(--sc-duct-front)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      stage3D("power_dist_3d.jpg"),
 
-      /* 10kV Incoming Busbar & HV Breaker */
-      '  <rect x="34" y="96" width="236" height="10" rx="4" fill="#EA580C" stroke="#FDBA74" stroke-width="1"/>',
-      '  <text x="152" y="88" text-anchor="middle" fill="#FDBA74" font-size="11" font-weight="700">10kV 高压进线铜母排</text>',
-      pipe3D("152,106 152,166", { width: 8, core: "#EA580C", flow: "#FBBF24", bind: "pd-f-hv" }),
-      /* Breaker Cabinet */
+      /* Glowing Animated Power Flow Arrows (10kV HV In -> Transformer -> 0.4kV LV Out) */
+      glowFlow("262,256 322,256", { color: "#FBBF24", halo: "#D97706", glow: "pwHudGlowAmber", marker: "pwArrAmber", bind: "pd-f-hv" }),
+      '  <text x="292" y="244" text-anchor="middle" fill="#FDE68A" font-size="10.5" font-weight="700">10kV 高压进线</text>',
+      glowFlow("520,118 680,118", { color: "#FBBF24", halo: "#D97706", glow: "pwHudGlowAmber", marker: "pwArrAmber", bind: "pd-f-in", width: 2.6 }),
+      '  <text x="600" y="108" text-anchor="middle" fill="#FDE68A" font-size="10" font-weight="700">干式变压器降压 · 磁耦合传能</text>',
+      glowFlow("876,256 936,256", { color: "#38BDF8", halo: "#0284C7", glow: "pwHudGlowCyan", marker: "pwArrCyan", bind: "pd-f-lv" }),
+      '  <text x="906" y="244" text-anchor="middle" fill="#7DD3FC" font-size="10.5" font-weight="700">0.4kV 低压出线</text>',
+
+      /* 45° Glowing Callout Anchors */
+      hudCallout(454, 162, 412, 120, 254, 120, "#FBBF24", "pwHudGlowAmber"),
+      hudCallout(414, 326, 372, 368, 254, 368, "#38BDF8", "pwHudGlowCyan"),
+      hudCallout(748, 162, 790, 120, 946, 120, "#FBBF24", "pwHudGlowAmber"),
+      hudCallout(784, 326, 826, 368, 946, 368, "#38BDF8", "pwHudGlowCyan"),
+
+      /* HUD 1 (Top-Left): HV Breaker, Active Power & Power Factor */
       '  <g filter="url(#pwShadow)">',
-      '    <rect x="92" y="166" width="120" height="114" rx="8" fill="url(#pwDarkMetalV)" stroke="#64748B" stroke-width="1.4"/>',
-      '    <text x="152" y="188" text-anchor="middle" fill="#CBD5E1" font-size="10.5" font-weight="700">主高压断路器</text>',
-      '    <circle cx="152" cy="208" r="5" fill="#FBBF24"/>',
-      '    <circle cx="152" cy="252" r="5" fill="#FBBF24"/>',
-      '    <line data-bind="pd-brk-arm" x1="152" y1="252" x2="152" y2="208" stroke="#4ADE80" stroke-width="5" stroke-linecap="round"/>',
-      '    <text data-bind="pd-brk-txt" x="152" y="272" text-anchor="middle" fill="#4ADE80" font-size="11" font-weight="700">合闸带电</text>',
-      "  </g>",
-      pipe3D("152,280 152,326 306,326 306,124 446,124", { width: 8, core: "#EA580C", flow: "#FBBF24", bind: "pd-f-in" }),
-
-      /* 2.5D Three-Phase Cast-Resin Dry-Type Transformer */
-      '  <g id="pd-transformer" filter="url(#pwShadow)">',
-      /* Top Porcelain Insulators (3 phases) */
-      '    <rect x="440" y="96" width="16" height="30" rx="4" fill="url(#pwSteelH)" stroke="#94A3B8" stroke-width="1"/>',
-      '    <rect x="524" y="96" width="16" height="30" rx="4" fill="url(#pwSteelH)" stroke="#94A3B8" stroke-width="1"/>',
-      '    <rect x="608" y="96" width="16" height="30" rx="4" fill="url(#pwSteelH)" stroke="#94A3B8" stroke-width="1"/>',
-      /* Upper Silicon Steel Core Yoke */
-      '    <rect x="394" y="126" width="276" height="24" rx="4" fill="url(#pwSteelV)" stroke="#334155" stroke-width="1.2"/>',
-      /* Three Copper Cast-Resin Coils (A, B, C) */
-      '    <rect x="412" y="150" width="72" height="126" rx="10" fill="url(#pwCopperH)" stroke="#FDBA74" stroke-width="1.3"/>',
-      '    <rect x="496" y="150" width="72" height="126" rx="10" fill="url(#pwCopperH)" stroke="#FDBA74" stroke-width="1.3"/>',
-      '    <rect x="580" y="150" width="72" height="126" rx="10" fill="url(#pwCopperH)" stroke="#FDBA74" stroke-width="1.3"/>',
-      /* Cooling Duct Grooves & Phase Labels */
-      '    <text x="448" y="220" text-anchor="middle" fill="#FEF3C7" font-size="18" font-weight="800">A相</text>',
-      '    <text x="532" y="220" text-anchor="middle" fill="#FEF3C7" font-size="18" font-weight="800">B相</text>',
-      '    <text x="616" y="220" text-anchor="middle" fill="#FEF3C7" font-size="18" font-weight="800">C相</text>',
-      /* Lower Core Yoke & Base Rail */
-      '    <rect x="394" y="276" width="276" height="24" rx="4" fill="url(#pwSteelV)" stroke="#334155" stroke-width="1.2"/>',
-      /* Cooling Fan Assembly (Clickable -> tx_fan_cmd) */
-      '    <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="tx_fan_cmd">',
-      '      <rect class="scada-ctrl-box" x="412" y="306" width="240" height="36" rx="6" fill="url(#pwDarkMetalV)" stroke="#38BDF8" stroke-width="1.3"/>',
-      '      <g class="scada-impeller" data-bind="pd-fan-1" data-running="1">',
-      '        <circle cx="448" cy="324" r="11" fill="#0B1220" stroke="#38BDF8" stroke-width="1.4"/>',
-      '        <line x1="440" y1="324" x2="456" y2="324" stroke="#38BDF8" stroke-width="2.2"/>',
-      '        <line x1="448" y1="316" x2="448" y2="332" stroke="#38BDF8" stroke-width="2.2"/>',
-      "      </g>",
-      '      <g class="scada-impeller" data-bind="pd-fan-2" data-running="1">',
-      '        <circle cx="532" cy="324" r="11" fill="#0B1220" stroke="#38BDF8" stroke-width="1.4"/>',
-      '        <line x1="524" y1="324" x2="540" y2="324" stroke="#38BDF8" stroke-width="2.2"/>',
-      '        <line x1="532" y1="316" x2="532" y2="332" stroke="#38BDF8" stroke-width="2.2"/>',
-      "      </g>",
-      '      <g class="scada-impeller" data-bind="pd-fan-3" data-running="1">',
-      '        <circle cx="616" cy="324" r="11" fill="#0B1220" stroke="#38BDF8" stroke-width="1.4"/>',
-      '        <line x1="608" y1="324" x2="624" y2="324" stroke="#38BDF8" stroke-width="2.2"/>',
-      '        <line x1="616" y1="316" x2="616" y2="332" stroke="#38BDF8" stroke-width="2.2"/>',
-      "      </g>",
-      '      <text data-bind="pd-fan-txt" x="532" y="362" text-anchor="middle" fill="var(--sc-cyan)" font-size="11" font-weight="700">底部横流冷却风机：运行中</text>',
-      "    </g>",
+      '    <rect x="24" y="74" width="230" height="156" rx="9" fill="url(#pwHudGlass)" stroke="#F59E0B" stroke-opacity="0.58" stroke-width="1.4"/>',
+      '    <rect x="24" y="74" width="230" height="28" rx="9" fill="rgba(245, 158, 11, 0.10)"/>',
+      '    <circle data-bind="pd-brk-dot" cx="40" cy="88" r="4.8" fill="#4ADE80"/>',
+      '    <text x="52" y="92" fill="#FEF3C7" font-size="11.5" font-weight="700">高压断路器与负荷</text>',
+      '    <line x1="34" y1="102" x2="244" y2="102" stroke="#F59E0B" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="36" y="128" fill="#94A3B8" font-size="11">主高压断路器</text>',
+      '    <text data-bind="pd-brk-txt" x="242" y="129" text-anchor="end" fill="#4ADE80" font-size="13.5" font-weight="800">合闸带电</text>',
+      '    <text x="36" y="168" fill="#94A3B8" font-size="11">总有功功率</text>',
+      '    <text data-bind="pd-pkw" class="scada-num" x="242" y="170" text-anchor="end" fill="#FBBF24" font-size="18" font-weight="800">-- kW</text>',
+      '    <text x="36" y="208" fill="#94A3B8" font-size="11">总功率因数 PF</text>',
+      '    <text data-bind="pd-pf" class="scada-num" x="242" y="210" text-anchor="end" fill="#4ADE80" font-size="17" font-weight="800">--</text>',
       "  </g>",
 
-      /* 0.4kV Outgoing Busbar */
-      pipe3D("670,214 776,214", { width: 10, core: "#0284C7", flow: "#38BDF8", bind: "pd-f-lv", marker: "pwArrCyan" }),
-      '  <text x="724" y="198" text-anchor="middle" fill="var(--sc-cyan)" font-size="10.5" font-weight="700">0.4kV 母排</text>',
+      /* HUD 2 (Bottom-Left): Three-Phase Line Voltage & Current */
+      '  <g filter="url(#pwShadow)">',
+      '    <rect x="24" y="242" width="230" height="162" rx="9" fill="url(#pwHudGlass)" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1.4"/>',
+      '    <rect x="24" y="242" width="230" height="28" rx="9" fill="rgba(56, 189, 248, 0.10)"/>',
+      '    <circle cx="40" cy="256" r="4.5" fill="#38BDF8"/>',
+      '    <text x="52" y="260" fill="#BAE6FD" font-size="11.5" font-weight="700">三相线电压与电流</text>',
+      '    <line x1="34" y1="270" x2="244" y2="270" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="36" y="294" fill="#FBBF24" font-size="11" font-weight="700">A相</text>',
+      '    <text data-bind="pd-uab" class="scada-num" x="148" y="295" text-anchor="end" fill="#F8FAFC" font-size="12.5" font-weight="700">-- V</text>',
+      '    <text data-bind="pd-ia" class="scada-num" x="242" y="295" text-anchor="end" fill="#38BDF8" font-size="12.5" font-weight="700">-- A</text>',
+      '    <line x1="34" y1="308" x2="244" y2="308" stroke="#1E293B" stroke-width="1"/>',
+      '    <text x="36" y="334" fill="#4ADE80" font-size="11" font-weight="700">B相</text>',
+      '    <text data-bind="pd-ubc" class="scada-num" x="148" y="335" text-anchor="end" fill="#F8FAFC" font-size="12.5" font-weight="700">-- V</text>',
+      '    <text data-bind="pd-ib" class="scada-num" x="242" y="335" text-anchor="end" fill="#38BDF8" font-size="12.5" font-weight="700">-- A</text>',
+      '    <line x1="34" y1="348" x2="244" y2="348" stroke="#1E293B" stroke-width="1"/>',
+      '    <text x="36" y="374" fill="#F87171" font-size="11" font-weight="700">C相</text>',
+      '    <text data-bind="pd-uca" class="scada-num" x="148" y="375" text-anchor="end" fill="#F8FAFC" font-size="12.5" font-weight="700">-- V</text>',
+      '    <text data-bind="pd-ic" class="scada-num" x="242" y="375" text-anchor="end" fill="#38BDF8" font-size="12.5" font-weight="700">-- A</text>',
+      "  </g>",
 
-      /* Right Panel: 4 Vertical Thermal Columns */
-      '  <rect x="786" y="84" width="380" height="270" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="976" y="102" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">三相绕组与母排温升监测 (℃)</text>',
-      tempColumn(816, "pd-ta", "A相绕组"),
-      tempColumn(906, "pd-tb", "B相绕组"),
-      tempColumn(996, "pd-tc", "C相绕组"),
-      tempColumn(1086, "pd-tbus", "母排温度"),
+      /* HUD 3 (Top-Right): Three-Phase Winding & Busbar Thermal Columns */
+      '  <g filter="url(#pwShadow)">',
+      '    <rect x="946" y="74" width="230" height="214" rx="9" fill="url(#pwHudGlass)" stroke="#F59E0B" stroke-opacity="0.58" stroke-width="1.4"/>',
+      '    <rect x="946" y="74" width="230" height="28" rx="9" fill="rgba(245, 158, 11, 0.10)"/>',
+      '    <circle cx="962" cy="88" r="4.5" fill="#FBBF24"/>',
+      '    <text x="974" y="92" fill="#FEF3C7" font-size="11.5" font-weight="700">三相绕组与母排温升</text>',
+      '    <line x1="956" y1="102" x2="1166" y2="102" stroke="#F59E0B" stroke-opacity="0.22" stroke-width="1"/>',
+      tempColumn(958, "pd-ta", "A相"),
+      tempColumn(1012, "pd-tb", "B相"),
+      tempColumn(1066, "pd-tc", "C相"),
+      tempColumn(1120, "pd-tbus", "母排"),
+      "  </g>",
 
-      /* Bottom Row: 3-Phase Voltage, Current, Power + Sparkline + Fan Control */
-      '  <rect x="14" y="386" width="290" height="160" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="28" y="408" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">三相线电压 LINE VOLTAGE (V)</text>',
-      '  <text x="28" y="446" fill="var(--sc-amber)" font-size="12" font-weight="700">Uab</text>',
-      '  <text data-bind="pd-uab" class="scada-num" x="288" y="448" text-anchor="end" fill="var(--sc-text)" font-size="18" font-weight="700">-- V</text>',
-      '  <text x="28" y="486" fill="var(--sc-green)" font-size="12" font-weight="700">Ubc</text>',
-      '  <text data-bind="pd-ubc" class="scada-num" x="288" y="488" text-anchor="end" fill="var(--sc-text)" font-size="18" font-weight="700">-- V</text>',
-      '  <text x="28" y="526" fill="var(--sc-red)" font-size="12" font-weight="700">Uca</text>',
-      '  <text data-bind="pd-uca" class="scada-num" x="288" y="528" text-anchor="end" fill="var(--sc-text)" font-size="18" font-weight="700">-- V</text>',
+      /* HUD 4 (Bottom-Right): Dry Transformer Cooling Fan (Clickable: tx_fan_cmd) */
+      '  <g class="scada-ctrl-hit" role="button" tabindex="0" pointer-events="all" data-role="tx_fan_cmd" filter="url(#pwShadow)">',
+      '    <rect class="scada-ctrl-box" data-bind="pd-fan-box" x="946" y="300" width="230" height="104" rx="9" fill="url(#pwHudGlass)" stroke="#38BDF8" stroke-opacity="0.58" stroke-width="1.4"/>',
+      '    <rect x="946" y="300" width="230" height="28" rx="9" fill="rgba(56, 189, 248, 0.10)"/>',
+      '    <circle data-bind="pd-fan-dot" cx="962" cy="314" r="4.8" fill="var(--sc-cyan)"/>',
+      '    <text x="974" y="318" fill="#BAE6FD" font-size="11.5" font-weight="700">干变横流冷却风机</text>',
+      '    <text x="1166" y="318" text-anchor="end" fill="#38BDF8" font-size="10" font-weight="600">⚙ 控制</text>',
+      '    <line x1="956" y1="328" x2="1166" y2="328" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text data-bind="pd-fan-txt" x="1061" y="362" text-anchor="middle" fill="var(--sc-cyan)" font-size="14" font-weight="800">冷却风机：运行中</text>',
+      '    <text x="1061" y="388" text-anchor="middle" fill="#64748B" font-size="9.5">绕组≥85℃ 自动启风 · ≥110℃ 跳闸</text>',
+      "  </g>",
 
-      '  <rect x="316" y="386" width="290" height="160" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="330" y="408" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">三相负荷电流 CURRENT (A)</text>',
-      '  <text x="330" y="446" fill="var(--sc-amber)" font-size="12" font-weight="700">Ia</text>',
-      '  <text data-bind="pd-ia" class="scada-num" x="590" y="448" text-anchor="end" fill="var(--sc-cyan)" font-size="18" font-weight="700">-- A</text>',
-      '  <text x="330" y="486" fill="var(--sc-green)" font-size="12" font-weight="700">Ib</text>',
-      '  <text data-bind="pd-ib" class="scada-num" x="590" y="488" text-anchor="end" fill="var(--sc-cyan)" font-size="18" font-weight="700">-- A</text>',
-      '  <text x="330" y="526" fill="var(--sc-red)" font-size="12" font-weight="700">Ic</text>',
-      '  <text data-bind="pd-ic" class="scada-num" x="590" y="528" text-anchor="end" fill="var(--sc-cyan)" font-size="18" font-weight="700">-- A</text>',
+      /* Bottom Row: Active Power Sparkline + Cooling Fan Control */
+      '  <rect x="14" y="428" width="690" height="122" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '  <text x="28" y="450" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">总有功功率负荷趋势 (近1h)</text>',
+      '  <text data-bind="pd-pkw-big" class="scada-num" x="688" y="452" text-anchor="end" fill="var(--sc-amber)" font-size="16" font-weight="800">-- kW</text>',
+      sparkBox(28, 462, 662, 74, "pd-sp", "#FBBF24", "pwSparkAmber"),
 
-      '  <rect x="618" y="386" width="568" height="160" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="634" y="408" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">总有功功率与功率因数</text>',
-      '  <text data-bind="pd-pkw" class="scada-num" x="634" y="448" fill="var(--sc-amber)" font-size="24" font-weight="800">-- kW</text>',
-      '  <text x="820" y="432" fill="var(--sc-text-dim)" font-size="10.5">总功率因数 PF</text>',
-      '  <text data-bind="pd-pf" class="scada-num" x="820" y="454" fill="var(--sc-green)" font-size="20" font-weight="800">--</text>',
-      ctrlPill(954, 412, 216, 40, "tx_fan_cmd", "冷却风机控制", "pd-cmd-fan", "cyan"),
-      sparkBox(634, 472, 536, 62, "pd-sp", "#FBBF24", "pwSparkAmber"),
+      '  <rect x="716" y="428" width="470" height="122" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '  <text x="732" y="450" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">干式变压器远程联控</text>',
+      ctrlPill(732, 466, 438, 40, "tx_fan_cmd", "干变底部横流冷却风机控制", "pd-cmd-fan", "cyan"),
+      '  <text x="732" y="532" fill="var(--sc-text-dim)" font-size="10.5">告警整定：三相绕组 85℃ 预警 / 110℃ 超温跳闸 · 低压母排 70℃ 预警</text>',
       "</svg>"
     ].join("\n");
   }
@@ -1633,19 +1799,18 @@
     setAttr(svg, "pd-f-in", "data-active", brk ? "1" : "0");
     setAttr(svg, "pd-f-lv", "data-active", brk ? "1" : "0");
 
-    setAttr(svg, "pd-brk-arm", "x2", brk ? "152" : "178");
-    setAttr(svg, "pd-brk-arm", "stroke", trip ? "#EF4444" : (brk ? "#4ADE80" : "#94A3B8"));
+    setAttr(svg, "pd-brk-dot", "fill", trip ? "#EF4444" : (brk ? "#4ADE80" : "#94A3B8"));
     setAttr(svg, "pd-brk-txt", "fill", trip ? "#EF4444" : (brk ? "#4ADE80" : "#94A3B8"));
     setText(svg, "pd-brk-txt", trip ? "跳闸故障!" : (brk ? "合闸带电" : "已分闸"));
 
-    setAttr(svg, "pd-fan-1", "data-running", fan ? "1" : "0");
-    setAttr(svg, "pd-fan-2", "data-running", fan ? "1" : "0");
-    setAttr(svg, "pd-fan-3", "data-running", fan ? "1" : "0");
-    setText(svg, "pd-fan-txt", "底部横流冷却风机：" + (fan ? "运行中" : "已停机"));
+    setAttr(svg, "pd-fan-dot", "fill", fan ? "var(--sc-cyan)" : "var(--sc-slate)");
+    setAttr(svg, "pd-fan-box", "stroke", fan ? "#38BDF8" : "#475569");
+    setText(svg, "pd-fan-txt", "冷却风机：" + (fan ? "运行中" : "已停机"));
+    setAttr(svg, "pd-fan-txt", "fill", fan ? "var(--sc-cyan)" : "var(--sc-text-dim)");
 
     function setTempCol(prefix, val, warn, alarm) {
-      var h = Math.max(6, (clamp(val, 0, 140) / 140) * 160);
-      setAttr(svg, prefix + "-bar", "y", (294 - h).toFixed(1));
+      var h = Math.max(6, (clamp(val, 0, 140) / 140) * 106);
+      setAttr(svg, prefix + "-bar", "y", (246 - h).toFixed(1));
       setAttr(svg, prefix + "-bar", "height", h.toFixed(1));
       setAttr(svg, prefix + "-bar", "fill", val >= alarm ? "#EF4444" : (val >= warn ? "#FBBF24" : "#4ADE80"));
       setText(svg, prefix + "-val", fmtNum(val, 1) + "℃");
@@ -1662,9 +1827,10 @@
     setText(svg, "pd-ib", fmtVal(pts.i_b) + " A");
     setText(svg, "pd-ic", fmtVal(pts.i_c) + " A");
     setText(svg, "pd-pkw", fmtVal(pts.p_kw) + " kW");
+    setText(svg, "pd-pkw-big", fmtVal(pts.p_kw) + " kW");
     setText(svg, "pd-pf", fmtVal(pts.pf));
     setText(svg, "pd-cmd-fan", boolVal(pts, "tx_fan_cmd") ? "运行" : "停止");
-    setSpark(svg, "pd-sp", getSparkSamples(data, "p_kw"), 638, 476, 528, 54);
+    setSpark(svg, "pd-sp", getSparkSamples(data, "p_kw"), 32, 466, 654, 66);
   }
 
   /* ==================== 8. UPS & DIESEL GENERATOR (ups_generator) ==================== */
@@ -1673,115 +1839,106 @@
     return [
       '<svg class="scada-hvac-svg scada-pw-svg" data-eq-type="ups_generator" viewBox="0 0 1200 560" xmlns="http://www.w3.org/2000/svg">',
       svgDefs(),
-      svgHeaderBar("UPS 不间断电源与应急柴油发电机组", "UPS & GENERATOR · 双变换 UPS 能量流 + 蓄电池组 + ATS 双电源切换 + 应急柴发与日用油箱"),
+      svgHeaderBar("UPS 不间断电源与应急柴油发电机组", "UPS & GENERATOR · 3D 数字孪生 · 双变换 UPS 能量流 / 蓄电池组 / ATS / 应急柴发"),
 
-      /* Left Panel: UPS Cabinet & Dynamic Energy Flow */
-      '  <rect x="14" y="62" width="606" height="484" rx="10" fill="var(--sc-duct-front)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="32" y="88" fill="var(--sc-cyan)" font-size="12.5" font-weight="800">UPS 双变换工业机柜与动态能量流</text>',
-      '  <rect data-bind="ug-mode-bg" x="434" y="72" width="168" height="26" rx="13" fill="var(--sc-green-soft)" stroke="var(--sc-green)" stroke-width="1.2"/>',
-      '  <text data-bind="ug-mode-txt" x="518" y="89" text-anchor="middle" fill="var(--sc-green)" font-size="11.5" font-weight="700">在线双变换模式</text>',
+      stage3D("ups_generator_3d.jpg"),
 
-      /* UPS Energy Flow Bus Lines */
-      pipe3D("52,188 158,188", { width: 8, core: "#1E3A8A", flow: "#38BDF8", bind: "ug-f-mains", marker: "pwArrCyan" }),
-      pipe3D("108,188 108,128 498,128 498,188", { width: 7, core: "#475569", flow: "#FBBF24", bind: "ug-f-bypass", active: false, marker: "pwArrAmber" }),
-      '  <text data-bind="ug-byp-lbl" x="304" y="118" text-anchor="middle" fill="var(--sc-text-dim)" font-size="10.5" font-weight="700">静态旁路支路 STATIC BYPASS</text>',
-      pipe3D("252,188 344,188", { width: 8, core: "#1E3A8A", flow: "#4ADE80", bind: "ug-f-dc", marker: "pwArrGreen" }),
-      pipe3D("298,188 298,274", { width: 8, core: "#14532D", flow: "#4ADE80", bind: "ug-f-batt" }),
-      pipe3D("438,188 536,188", { width: 9, core: "#14532D", flow: "#4ADE80", bind: "ug-f-load", marker: "pwArrGreen" }),
+      /* Glowing Animated Mains / Battery / Inverter Energy Flow Arrows */
+      glowFlow("262,240 322,240", { color: "#38BDF8", halo: "#0284C7", glow: "pwHudGlowCyan", marker: "pwArrCyan", bind: "ug-f-mains" }),
+      '  <text x="292" y="228" text-anchor="middle" fill="#7DD3FC" font-size="10.5" font-weight="700">市电整流</text>',
+      glowFlow("262,290 322,290", { color: "#4ADE80", halo: "#16A34A", glow: "pwHudGlowGreen", marker: "pwArrGreen", bind: "ug-f-batt", active: false }),
+      '  <text x="292" y="310" text-anchor="middle" fill="#86EFAC" font-size="10" font-weight="700">电池逆变</text>',
+      glowFlow("520,118 680,118", { color: "#FBBF24", halo: "#D97706", glow: "pwHudGlowAmber", marker: "pwArrAmber", bind: "ug-f-bypass", active: false, width: 2.6 }),
+      '  <text data-bind="ug-byp-lbl" x="600" y="108" text-anchor="middle" fill="var(--sc-text-dim)" font-size="10" font-weight="700">静态旁路支路 STATIC BYPASS</text>',
+      glowFlow("876,256 936,256", { color: "#4ADE80", halo: "#16A34A", glow: "pwHudGlowGreen", marker: "pwArrGreen", bind: "ug-f-load" }),
+      '  <text x="906" y="244" text-anchor="middle" fill="#86EFAC" font-size="10.5" font-weight="700">逆变稳压输出</text>',
 
-      /* Rectifier & Inverter 2.5D Modules inside UPS Cabinet */
+      /* 45° Glowing Callout Anchors */
+      hudCallout(454, 162, 412, 120, 254, 120, "#4ADE80", "pwHudGlowGreen"),
+      hudCallout(414, 326, 372, 368, 254, 368, "#4ADE80", "pwHudGlowGreen"),
+      hudCallout(748, 162, 790, 120, 946, 120, "#38BDF8", "pwHudGlowCyan"),
+      hudCallout(784, 326, 826, 368, 946, 368, "#FBBF24", "pwHudGlowAmber"),
+
+      /* HUD 1 (Top-Left): UPS Mode, Load Rate & Output Power */
       '  <g filter="url(#pwShadow)">',
-      '    <rect x="158" y="152" width="94" height="72" rx="7" fill="url(#pwDarkMetalV)" stroke="#38BDF8" stroke-width="1.4"/>',
-      '    <text x="205" y="182" text-anchor="middle" fill="#38BDF8" font-size="12" font-weight="800">AC / DC</text>',
-      '    <text x="205" y="204" text-anchor="middle" fill="#CBD5E1" font-size="10.5">整流充电器</text>',
-
-      '    <rect x="344" y="152" width="94" height="72" rx="7" fill="url(#pwDarkMetalV)" stroke="#4ADE80" stroke-width="1.4"/>',
-      '    <text x="391" y="182" text-anchor="middle" fill="#4ADE80" font-size="12" font-weight="800">DC / AC</text>',
-      '    <text x="391" y="204" text-anchor="middle" fill="#CBD5E1" font-size="10.5">高频逆变器</text>',
+      '    <rect x="24" y="74" width="230" height="156" rx="9" fill="url(#pwHudGlass)" stroke="#4ADE80" stroke-opacity="0.58" stroke-width="1.4"/>',
+      '    <rect x="24" y="74" width="230" height="28" rx="9" fill="rgba(74, 222, 128, 0.10)"/>',
+      '    <circle cx="40" cy="88" r="4.5" fill="#4ADE80"/>',
+      '    <text x="52" y="92" fill="#DCFCE7" font-size="11.5" font-weight="700">UPS 双变换运行态</text>',
+      '    <line x1="34" y1="102" x2="244" y2="102" stroke="#4ADE80" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <rect data-bind="ug-mode-bg" x="36" y="112" width="206" height="26" rx="13" fill="var(--sc-green-soft)" stroke="var(--sc-green)" stroke-width="1.2"/>',
+      '    <text data-bind="ug-mode-txt" x="139" y="129" text-anchor="middle" fill="var(--sc-green)" font-size="11.5" font-weight="800">在线双变换模式</text>',
+      '    <text x="36" y="168" fill="#94A3B8" font-size="11">关键负载率</text>',
+      '    <text data-bind="ug-load-pct" class="scada-num" x="242" y="170" text-anchor="end" fill="#4ADE80" font-size="18" font-weight="800">--%</text>',
+      '    <text x="36" y="206" fill="#94A3B8" font-size="11">输出有功功率</text>',
+      '    <text data-bind="ug-pwr" class="scada-num" x="242" y="208" text-anchor="end" fill="#FBBF24" font-size="17" font-weight="800">-- kW</text>',
       "  </g>",
 
-      /* Mains & Load Terminal Badges */
-      '  <rect x="26" y="166" width="54" height="44" rx="6" fill="var(--sc-panel)" stroke="var(--sc-cyan)" stroke-width="1.2"/>',
-      '  <text x="53" y="192" text-anchor="middle" fill="var(--sc-cyan)" font-size="11" font-weight="700">市电</text>',
-      '  <rect x="536" y="162" width="68" height="52" rx="6" fill="var(--sc-panel)" stroke="var(--sc-green)" stroke-width="1.3"/>',
-      '  <text x="570" y="184" text-anchor="middle" fill="var(--sc-text-dim)" font-size="9.5">关键负载</text>',
-      '  <text data-bind="ug-load-pct" class="scada-num" x="570" y="204" text-anchor="middle" fill="var(--sc-green)" font-size="13.5" font-weight="800">--%</text>',
-
-      /* Battery Bank Cabinet with Segmented Charge Cells */
+      /* HUD 2 (Bottom-Left): Battery Bank SOC Cells, Voltage & Temperature */
       '  <g filter="url(#pwShadow)">',
-      '    <rect x="134" y="274" width="330" height="106" rx="8" fill="url(#pwDarkMetalV)" stroke="#4ADE80" stroke-width="1.3"/>',
-      '    <text x="150" y="298" fill="#CBD5E1" font-size="11.5" font-weight="700">蓄电池组 BATTERY BANK</text>',
-      '    <text data-bind="ug-batt-soc" class="scada-num" x="448" y="300" text-anchor="end" fill="#4ADE80" font-size="18" font-weight="800">--%</text>',
-      '    <rect x="150" y="312" width="298" height="24" rx="5" fill="#0B1220" stroke="#475569" stroke-width="1"/>',
-      '    <rect data-bind="ug-soc-bar" data-base-fill="var(--sc-green)" x="154" y="316" width="240" height="16" rx="3" fill="var(--sc-green)"/>',
-      '    <text data-bind="ug-batt-vt" class="scada-num" x="299" y="362" text-anchor="middle" fill="#94A3B8" font-size="11.5" font-weight="700">电池电压 -- V · 环境温度 -- ℃</text>',
-      "  </g>",
-
-      /* UPS Load Power Sparkline */
-      '  <rect x="30" y="396" width="574" height="134" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="46" y="420" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">UPS 输出有功功率趋势 (近1h)</text>',
-      '  <text data-bind="ug-pwr" class="scada-num" x="588" y="422" text-anchor="end" fill="var(--sc-amber)" font-size="18" font-weight="800">-- kW</text>',
-      sparkBox(46, 434, 542, 82, "ug-sp", "#4ADE80", "pwSparkGreen"),
-
-      /* Right Panel: ATS + Diesel Generator + Day Fuel Tank */
-      '  <rect x="634" y="62" width="552" height="484" rx="10" fill="var(--sc-duct-front)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="652" y="88" fill="var(--sc-amber)" font-size="12.5" font-weight="800">应急柴油发电机组与 ATS 双电源切换</text>',
-
-      /* ATS Dual Power Switch Box */
-      '  <g filter="url(#pwShadow)">',
-      '    <rect x="652" y="106" width="170" height="106" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '    <text x="737" y="128" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11" font-weight="700">ATS 双电源位置</text>',
-      '    <text x="678" y="156" fill="var(--sc-cyan)" font-size="10.5" font-weight="700">市电</text>',
-      '    <text x="796" y="156" text-anchor="end" fill="var(--sc-amber)" font-size="10.5" font-weight="700">柴发</text>',
-      '    <circle cx="696" cy="168" r="5" fill="#38BDF8"/>',
-      '    <circle cx="778" cy="168" r="5" fill="#FBBF24"/>',
-      '    <circle cx="737" cy="192" r="5" fill="#E2E8F0"/>',
-      '    <line data-bind="ug-ats-arm" x1="737" y1="192" x2="696" y2="168" stroke="#38BDF8" stroke-width="4" stroke-linecap="round"/>',
-      '    <text data-bind="ug-ats-txt" x="737" y="206" text-anchor="middle" fill="var(--sc-cyan)" font-size="10" font-weight="700">市电主供</text>',
-      "  </g>",
-
-      /* Day Fuel Tank (Vertical Tank with Amber Diesel Level) */
-      verticalVessel(1038, 108, 126, 198, { grad: "pwSteelH", bind: "ug-fuel", fluidGrad: "pwOilAmber", label: "日用柴油箱" }),
-      '  <text data-bind="ug-fuel-val" class="scada-num" x="1101" y="220" text-anchor="middle" fill="#0F172A" font-size="17" font-weight="800">--%</text>',
-
-      /* 2.5D Diesel Generator Body */
-      '  <g filter="url(#pwShadow)">',
-      /* Exhaust Silencer & Stack */
-      '    <rect x="854" y="106" width="110" height="22" rx="11" fill="url(#pwSteelV)" stroke="#475569" stroke-width="1.1"/>',
-      '    <rect x="936" y="128" width="12" height="24" fill="#64748B"/>',
-      /* Main Generator Canopy & Engine Block */
-      '    <rect x="840" y="152" width="174" height="132" rx="8" fill="url(#pwYellowGen)" stroke="#FDE68A" stroke-width="1.4"/>',
-      '    <rect x="832" y="284" width="190" height="14" rx="3" fill="url(#pwDarkMetalV)" stroke="#475569" stroke-width="1"/>',
-      /* Radiator Grille & Spinning Cooling Fan */
-      '    <rect x="854" y="168" width="66" height="96" rx="5" fill="#0F172A" stroke="#78350F" stroke-width="1.2"/>',
-      '    <g class="scada-impeller" data-bind="ug-gen-fan" data-running="0">',
-      '      <circle cx="887" cy="216" r="24" fill="#1E293B" stroke="#FBBF24" stroke-width="1.4"/>',
-      '      <line x1="868" y1="216" x2="906" y2="216" stroke="#FBBF24" stroke-width="3"/>',
-      '      <line x1="887" y1="197" x2="887" y2="235" stroke="#FBBF24" stroke-width="3"/>',
+      '    <rect x="24" y="242" width="230" height="162" rx="9" fill="url(#pwHudGlass)" stroke="#4ADE80" stroke-opacity="0.55" stroke-width="1.4"/>',
+      '    <rect x="24" y="242" width="230" height="28" rx="9" fill="rgba(74, 222, 128, 0.09)"/>',
+      '    <circle cx="40" cy="256" r="4.5" fill="#4ADE80"/>',
+      '    <text x="52" y="260" fill="#DCFCE7" font-size="11.5" font-weight="700">蓄电池组 SOC 电量</text>',
+      '    <line x1="34" y1="270" x2="244" y2="270" stroke="#4ADE80" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="36" y="298" fill="#94A3B8" font-size="11">剩余电量 SOC</text>',
+      '    <text data-bind="ug-batt-soc" class="scada-num" x="242" y="301" text-anchor="end" fill="#4ADE80" font-size="20" font-weight="800">--%</text>',
+      '    <rect x="36" y="314" width="202" height="22" rx="5" fill="#0B1220" stroke="#475569" stroke-width="1.1"/>',
+      '    <rect x="238" y="320" width="5" height="10" rx="1.5" fill="#64748B"/>',
+      '    <rect data-bind="ug-soc-bar" data-base-fill="var(--sc-green)" x="40" y="318" width="160" height="14" rx="3" fill="var(--sc-green)"/>',
+      '    <g stroke="#081020" stroke-width="2">',
+      '      <line x1="80" y1="316" x2="80" y2="334"/><line x1="120" y1="316" x2="120" y2="334"/>',
+      '      <line x1="160" y1="316" x2="160" y2="334"/><line x1="200" y1="316" x2="200" y2="334"/>',
       "    </g>",
-      '    <rect x="930" y="168" width="72" height="96" rx="5" fill="#0B1220" stroke="#F59E0B" stroke-width="1"/>',
-      '    <text x="966" y="190" text-anchor="middle" fill="#94A3B8" font-size="9.5">冷却液温度</text>',
-      '    <text data-bind="ug-cool-t" class="scada-num" x="966" y="216" text-anchor="middle" fill="#38BDF8" font-size="16" font-weight="800">-- ℃</text>',
-      '    <text data-bind="ug-gen-st" x="966" y="248" text-anchor="middle" fill="#94A3B8" font-size="11.5" font-weight="700">待机就绪</text>',
-      '    <text x="927" y="318" text-anchor="middle" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">柴油发电机组 DIESEL GENSET</text>',
+      '    <text data-bind="ug-batt-vt" class="scada-num" x="139" y="368" text-anchor="middle" fill="#CBD5E1" font-size="11" font-weight="700">电池电压 -- V · 温度 -- ℃</text>',
+      '    <text x="139" y="392" text-anchor="middle" fill="#64748B" font-size="9.5">SOC &lt; 30% 低电量告警 · 浮充监控中</text>',
       "  </g>",
 
-      /* Generator Status Badges + L3 High-Risk Test Button */
-      '  <rect x="652" y="344" width="516" height="186" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
-      '  <text x="670" y="368" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">柴发状态与高危空载试机控制 (L3)</text>',
-      '  <rect x="670" y="384" width="148" height="48" rx="7" fill="var(--sc-duct-front)" stroke="var(--sc-border)" stroke-width="1"/>',
-      '  <text x="684" y="403" fill="var(--sc-text-dim)" font-size="10">自动模式</text>',
-      '  <text data-bind="ug-gen-auto" x="684" y="422" fill="var(--sc-green)" font-size="13" font-weight="700">自动就绪</text>',
+      /* HUD 3 (Top-Right): ATS Position & Diesel Generator Auto/Run/Fault Status */
+      '  <g filter="url(#pwShadow)">',
+      '    <rect x="946" y="74" width="230" height="162" rx="9" fill="url(#pwHudGlass)" stroke="#38BDF8" stroke-opacity="0.58" stroke-width="1.4"/>',
+      '    <rect x="946" y="74" width="230" height="28" rx="9" fill="rgba(56, 189, 248, 0.10)"/>',
+      '    <circle data-bind="ug-ats-dot" cx="962" cy="88" r="4.5" fill="#38BDF8"/>',
+      '    <text x="974" y="92" fill="#BAE6FD" font-size="11.5" font-weight="700">ATS 切换与柴发状态</text>',
+      '    <line x1="956" y1="102" x2="1166" y2="102" stroke="#38BDF8" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="958" y="126" fill="#94A3B8" font-size="11">ATS 双电源位置</text>',
+      '    <text data-bind="ug-ats-txt" x="1164" y="127" text-anchor="end" fill="var(--sc-cyan)" font-size="13" font-weight="800">市电主供</text>',
+      '    <line x1="956" y1="138" x2="1166" y2="138" stroke="#1E293B" stroke-width="1"/>',
+      '    <text x="958" y="160" fill="#94A3B8" font-size="11">柴发自动模式</text>',
+      '    <text data-bind="ug-gen-auto" x="1164" y="161" text-anchor="end" fill="var(--sc-green)" font-size="12" font-weight="700">自动就绪</text>',
+      '    <text x="958" y="188" fill="#94A3B8" font-size="11">柴发运行状态</text>',
+      '    <text data-bind="ug-gen-run" x="1164" y="189" text-anchor="end" fill="var(--sc-text-dim)" font-size="12" font-weight="700">静止待命</text>',
+      '    <text x="958" y="216" fill="#94A3B8" font-size="11">机组故障诊断</text>',
+      '    <text data-bind="ug-gen-flt" x="1164" y="217" text-anchor="end" fill="var(--sc-green)" font-size="12" font-weight="700">无故障</text>',
+      "  </g>",
 
-      '  <rect x="832" y="384" width="148" height="48" rx="7" fill="var(--sc-duct-front)" stroke="var(--sc-border)" stroke-width="1"/>',
-      '  <text x="846" y="403" fill="var(--sc-text-dim)" font-size="10">运行状态</text>',
-      '  <text data-bind="ug-gen-run" x="846" y="422" fill="var(--sc-text-dim)" font-size="13" font-weight="700">静止待命</text>',
+      /* HUD 4 (Bottom-Right): Day Fuel Tank Level & Coolant Temperature */
+      '  <g filter="url(#pwShadow)">',
+      '    <rect x="946" y="248" width="230" height="156" rx="9" fill="url(#pwHudGlass)" stroke="#F59E0B" stroke-opacity="0.58" stroke-width="1.4"/>',
+      '    <rect x="946" y="248" width="230" height="28" rx="9" fill="rgba(245, 158, 11, 0.10)"/>',
+      '    <circle cx="962" cy="262" r="4.5" fill="#FBBF24"/>',
+      '    <text x="974" y="266" fill="#FEF3C7" font-size="11.5" font-weight="700">日用油箱与冷却水温</text>',
+      '    <line x1="956" y1="276" x2="1166" y2="276" stroke="#F59E0B" stroke-opacity="0.22" stroke-width="1"/>',
+      '    <text x="958" y="304" fill="#94A3B8" font-size="11">日用柴油箱液位</text>',
+      '    <text data-bind="ug-fuel-val" class="scada-num" x="1164" y="306" text-anchor="end" fill="#FBBF24" font-size="17" font-weight="800">--%</text>',
+      '    <rect x="958" y="316" width="206" height="10" rx="5" fill="#1E293B"/>',
+      '    <rect data-bind="ug-fuel-bar" data-base-fill="#F59E0B" x="958" y="316" width="150" height="10" rx="5" fill="#F59E0B"/>',
+      '    <text x="958" y="356" fill="#94A3B8" font-size="11">冷却液水温</text>',
+      '    <text data-bind="ug-cool-t" class="scada-num" x="1164" y="358" text-anchor="end" fill="#38BDF8" font-size="16" font-weight="800">-- ℃</text>',
+      '    <text x="958" y="388" fill="#94A3B8" font-size="10.5">柴发就绪状态</text>',
+      '    <text data-bind="ug-gen-st" x="1164" y="388" text-anchor="end" fill="#94A3B8" font-size="11" font-weight="700">待机就绪</text>',
+      "  </g>",
 
-      '  <rect x="994" y="384" width="156" height="48" rx="7" fill="var(--sc-duct-front)" stroke="var(--sc-border)" stroke-width="1"/>',
-      '  <text x="1008" y="403" fill="var(--sc-text-dim)" font-size="10">机组故障</text>',
-      '  <text data-bind="ug-gen-flt" x="1008" y="422" fill="var(--sc-green)" font-size="13" font-weight="700">无故障</text>',
+      /* Bottom Row: UPS Power Sparkline + L3 High-Risk Generator Test Button */
+      '  <rect x="14" y="428" width="632" height="122" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '  <text x="28" y="450" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">UPS 输出有功功率趋势 (近1h)</text>',
+      '  <text data-bind="ug-pwr-big" class="scada-num" x="630" y="452" text-anchor="end" fill="var(--sc-amber)" font-size="16" font-weight="800">-- kW</text>',
+      sparkBox(28, 462, 604, 74, "ug-sp", "#4ADE80", "pwSparkGreen"),
 
-      ctrlPill(670, 452, 480, 46, "gen_test_cmd", "⚠ L3 高危操作 · 柴油发电机空载试机指令", "ug-cmd-test", "danger"),
+      '  <rect x="658" y="428" width="528" height="122" rx="8" fill="var(--sc-panel)" stroke="var(--sc-border-strong)" stroke-width="1.2"/>',
+      '  <text x="674" y="450" fill="var(--sc-text-sub)" font-size="11.5" font-weight="700">应急柴发高危空载试机控制 (L3)</text>',
+      ctrlPill(674, 464, 496, 44, "gen_test_cmd", "⚠ L3 高危操作 · 柴油发电机空载试机指令", "ug-cmd-test", "danger"),
+      '  <text x="674" y="534" fill="var(--sc-text-dim)" font-size="10.5">注：L3 级高危指令需经管理员二次口令确认并记录审计日志</text>',
       "</svg>"
     ].join("\n");
   }
@@ -1804,7 +1961,6 @@
     setAttr(svg, "ug-mode-bg", "stroke", modeCol);
 
     setAttr(svg, "ug-f-mains", "data-active", upsMode !== 2 ? "1" : "0");
-    setAttr(svg, "ug-f-dc", "data-active", upsMode !== 3 ? "1" : "0");
     setAttr(svg, "ug-f-batt", "data-active", upsMode === 2 ? "1" : "0");
     setAttr(svg, "ug-f-bypass", "data-active", upsMode === 3 || bypAlarm ? "1" : "0");
     setAttr(svg, "ug-byp-lbl", "fill", upsMode === 3 || bypAlarm ? "var(--sc-amber)" : "var(--sc-text-dim)");
@@ -1812,23 +1968,24 @@
 
     setText(svg, "ug-load-pct", fmtVal(pts.load_pct) + "%");
     setText(svg, "ug-pwr", fmtVal(pts.power_kw) + " kW");
-    setSpark(svg, "ug-sp", getSparkSamples(data, "power_kw"), 50, 438, 534, 74);
+    setText(svg, "ug-pwr-big", fmtVal(pts.power_kw) + " kW");
+    setSpark(svg, "ug-sp", getSparkSamples(data, "power_kw"), 32, 466, 596, 66);
 
     var soc = clamp(numVal(pts, "batt_soc", 0), 0, 100);
     setText(svg, "ug-batt-soc", fmtVal(pts.batt_soc) + "%");
-    setBarWidth(svg, "ug-soc-bar", soc, 100, 290, 0, 0);
+    setBarWidth(svg, "ug-soc-bar", soc, 100, 194, 0, 0);
     setAttr(svg, "ug-soc-bar", "fill", soc < 30 ? "var(--sc-red)" : (soc < 60 ? "var(--sc-amber)" : "var(--sc-green)"));
-    setText(svg, "ug-batt-vt", "电池电压 " + fmtVal(pts.batt_volt) + " V · 环境温度 " + fmtVal(pts.batt_temp) + " ℃");
+    setText(svg, "ug-batt-vt", "电池电压 " + fmtVal(pts.batt_volt) + " V · 温度 " + fmtVal(pts.batt_temp) + " ℃");
 
-    setAttr(svg, "ug-ats-arm", "x2", atsMains ? "696" : "778");
-    setAttr(svg, "ug-ats-arm", "stroke", atsMains ? "#38BDF8" : "#FBBF24");
+    setAttr(svg, "ug-ats-dot", "fill", atsMains ? "#38BDF8" : "#FBBF24");
     setAttr(svg, "ug-ats-txt", "fill", atsMains ? "var(--sc-cyan)" : "var(--sc-amber)");
     setText(svg, "ug-ats-txt", atsMains ? "市电主供" : "柴发备供");
 
-    setTankLevel(svg, "ug-fuel", numVal(pts, "fuel_lvl", 0), 136, 142, 1055, 92);
+    var fuel = clamp(numVal(pts, "fuel_lvl", 0), 0, 100);
+    setBarWidth(svg, "ug-fuel-bar", fuel, 100, 206, 0, 0);
+    setAttr(svg, "ug-fuel-bar", "fill", fuel < 20 ? "#EF4444" : (fuel < 40 ? "#FBBF24" : "#F59E0B"));
     setText(svg, "ug-fuel-val", fmtVal(pts.fuel_lvl) + "%");
 
-    setAttr(svg, "ug-gen-fan", "data-running", genRun ? "1" : "0");
     setText(svg, "ug-cool-t", fmtVal(pts.coolant_temp) + " ℃");
     setText(svg, "ug-gen-st", genFlt ? "机组故障" : (genRun ? "运行发电中" : "待机就绪"));
     setAttr(svg, "ug-gen-st", "fill", genFlt ? "#EF4444" : (genRun ? "#4ADE80" : "#94A3B8"));

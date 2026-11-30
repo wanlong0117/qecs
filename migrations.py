@@ -612,6 +612,32 @@ def _v15_scada_hmi(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+_V16_DDL: tuple[str, ...] = (
+    """CREATE TABLE IF NOT EXISTS floor_schedule (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  name            TEXT    NOT NULL,
+  building_code   TEXT    NOT NULL,
+  floor_no        TEXT    NOT NULL DEFAULT '',
+  equipment_types TEXT    NOT NULL DEFAULT 'ah,ahu,mau',
+  action          TEXT    NOT NULL DEFAULT 'start' CHECK (action IN ('start','stop')),
+  time_hhmm       TEXT    NOT NULL DEFAULT '08:00',
+  weekdays        TEXT    NOT NULL DEFAULT '1,2,3,4,5',
+  stagger_sec     INTEGER NOT NULL DEFAULT 8,
+  is_enabled      INTEGER NOT NULL DEFAULT 1,
+  last_run_at     TEXT    NOT NULL DEFAULT '',
+  last_result     TEXT    NOT NULL DEFAULT '',
+  created_by      TEXT    NOT NULL DEFAULT '',
+  updated_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+)""",
+)
+
+
+def _v16_floor_schedule(conn: sqlite3.Connection) -> None:
+    """v16：新增按栋/按楼层错峰定时排程表 floor_schedule（幂等）。"""
+    for statement in _V16_DDL:
+        conn.execute(statement)
+
+
 MIGRATIONS: list[Migration] = [
     (1, "baseline: 13 张表", _v1_baseline),
     (2, "daily 增加电价与价格快照字段", _v2_daily_price_snapshot),
@@ -628,6 +654,7 @@ MIGRATIONS: list[Migration] = [
     (13, "QECS: 新增远程控制指令审计表 control_command_log", _v13_control_command_log),
     (14, "QECS: 新增生产批次质量追溯表 qms_batch", _v14_qms_batch),
     (15, "SCADA HMI: 空间/设备/点位/告警ACK扩展与用户/组态视图表", _v15_scada_hmi),
+    (16, "SCADA Phase 4: 新增按栋/按楼层错峰定时排程表 floor_schedule", _v16_floor_schedule),
 ]
 
 # 需要临时关闭外键的迁移：SQLite 不允许在事务内改 PRAGMA foreign_keys

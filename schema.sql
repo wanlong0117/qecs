@@ -1,4 +1,4 @@
--- QECS 2.0 · 能量与质量管控系统 · 21 张业务表（schema_version = 15）
+-- QECS 2.0 · 能量与质量管控系统 · 22 张业务表（schema_version = 16）
 -- 前身是「自研能耗管理系统 · 17 张业务表（替代 MyEMS 6.10.0）」，
 -- QECS 2.0 在其上增加：device/point 的西门子 S7 寻址与可写控制字段（v12）、
 -- control_command_log（v13）、qms_batch（v14）。前 17 张表的语义**一字未改**。
@@ -391,4 +391,22 @@ CREATE TABLE IF NOT EXISTS scada_view (
   layout_json TEXT    NOT NULL DEFAULT '{}',
   is_demo     INTEGER NOT NULL DEFAULT 0,
   updated_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+-- ============ 22. 按栋/按楼层错峰定时排程（v16） ============
+CREATE TABLE IF NOT EXISTS floor_schedule (
+  id              INTEGER PRIMARY KEY AUTOINCREMENT,
+  name            TEXT    NOT NULL,
+  building_code   TEXT    NOT NULL,
+  floor_no        TEXT    NOT NULL DEFAULT '',
+  equipment_types TEXT    NOT NULL DEFAULT 'ah,ahu,mau',
+  action          TEXT    NOT NULL DEFAULT 'start' CHECK (action IN ('start','stop')),
+  time_hhmm       TEXT    NOT NULL DEFAULT '08:00',
+  weekdays        TEXT    NOT NULL DEFAULT '1,2,3,4,5',
+  stagger_sec     INTEGER NOT NULL DEFAULT 8,
+  is_enabled      INTEGER NOT NULL DEFAULT 1,
+  last_run_at     TEXT    NOT NULL DEFAULT '',
+  last_result     TEXT    NOT NULL DEFAULT '',
+  created_by      TEXT    NOT NULL DEFAULT '',
+  updated_at      TEXT    NOT NULL DEFAULT (datetime('now'))
 );
