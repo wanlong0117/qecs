@@ -570,6 +570,7 @@ function switchTab(name, opts) {
   const activeButton = document.querySelector("nav button.active");
   const activeKey = activeButton && activeButton.querySelector("[data-i18n]");
   if (activeKey && $("pageTitle")) $("pageTitle").textContent = t(activeKey.dataset.i18n);
+  else if (name === "workbench" && $("pageTitle")) $("pageTitle").textContent = t("tab_workbench");
   const section = $("tab-" + name);
   if (section) section.classList.add("active");
   state.activeTab = name;

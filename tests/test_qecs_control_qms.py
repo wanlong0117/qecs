@@ -604,10 +604,10 @@ def test_dashboard_branding_is_fully_renamed_to_qecs() -> None:
     「还是那个 EMS 系统」。品牌是散在多个字符串里的，改一处漏一处，
     光靠 review 守不住——必须让测试来守。
 
-    同时守「控制工作台入口必须在侧栏」：rc4 把独立的 qecs.html 并入了
-    主看板的 `#tab-workbench` 页签，如果这个 data-tab 丢了，
-    用户就再也找不到设备控制/批次质量/告警三块功能（真机反馈原话
-    是「以前的控制板块也没有了」）。
+    同时守「工艺组态统一控制入口必须在侧栏」：v2.1.1 起由工艺组态（`#tab-scada`）
+    全面接管原控制工作台侧栏入口，保留 `#tab-workbench` 内的 QMS 批次质量管理能力
+    （经由工艺组态底部「批次质量」按钮直达 `#workbench/qms`），如果 `data-tab="scada"`
+    或 `#tab-workbench` 丢了，用户就再也找不到设备控制与批次质量功能。
     """
     from pathlib import Path
 
@@ -628,7 +628,10 @@ def test_dashboard_branding_is_fully_renamed_to_qecs() -> None:
     index = (dash / "index.html").read_text(encoding="utf-8")
     assert "QECS" in index, "主看板必须出现 QECS 品牌"
     assert '<title>QECS' in index, "页面标题必须以 QECS 开头"
-    assert 'data-tab="workbench"' in index, (
-        "侧栏必须保留「控制工作台」入口：rc4 起设备控制/批次/告警并入了"
-        "主看板的 #tab-workbench，入口丢了等于功能消失"
+    assert 'data-tab="scada"' in index, (
+        "侧栏必须保留「工艺组态」入口：v2.1.1 起工艺组态全面接管控制工作台，"
+        "入口丢了等于控制功能消失"
+    )
+    assert 'id="tab-workbench"' in index, (
+        "必须保留 #tab-workbench 视图以承载 QMS 批次质量管理能力"
     )

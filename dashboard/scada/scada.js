@@ -170,6 +170,7 @@
       '      <div class="scada-stage-scroll" id="sc-stage-scroll">',
       '        <div class="scada-svg-host" id="sc-canvas-host"></div>',
       '      </div>',
+      '      <div class="scada-quick-bar" id="sc-quick-bar" aria-label="设备快捷控制与温湿度设定栏" hidden></div>',
       '      <aside class="scada-drawer" id="sc-drawer" aria-label="L4 点位控制抽屉"></aside>',
       '    </section>',
       '  </div>',
@@ -186,9 +187,11 @@
       '        <button type="button" class="scada-tool-btn" data-sc-tool="active-alarms">即时警报</button>',
       '        <button type="button" class="scada-tool-btn" data-sc-tool="ack-all" id="sc-ack-all-btn">报警确认</button>',
       '        <button type="button" class="scada-tool-btn" data-sc-tool="psychro">焓湿图</button>',
+      '        <button type="button" class="scada-tool-btn" data-sc-tool="control-audit">指令审计</button>',
       '        <button type="button" class="scada-tool-btn" data-sc-tool="history-alarms">历史警报</button>',
       '        <button type="button" class="scada-tool-btn" data-sc-tool="history-trend">历史曲线</button>',
       '        <button type="button" class="scada-tool-btn" data-sc-tool="architecture">系统架构</button>',
+      '        <button type="button" class="scada-tool-btn" data-sc-tool="qms-batch">批次质量</button>',
       '      </div>',
       '      <button type="button" class="scada-user-badge" id="sc-user-badge" title="点击快速切换演示账号">',
       '        <span id="sc-user-name">admin</span>',
@@ -358,6 +361,11 @@
 
   function renderEmptyFloor(buildingName, floorLabel) {
     if (!S.rootEl) return;
+    var qbar = S.rootEl.querySelector("#sc-quick-bar");
+    if (qbar) {
+      qbar.hidden = true;
+      qbar.innerHTML = "";
+    }
     var host = S.rootEl.querySelector("#sc-canvas-host");
     if (!host) return;
     host.innerHTML = [
@@ -434,6 +442,150 @@
     }
   }
 
+  function resolvePointByRole(points, role) {
+    if (!points || !role) return null;
+    if (points[role]) return points[role];
+    var keys = Object.keys(points);
+    for (var i = 0; i < keys.length; i++) {
+      var candidate = points[keys[i]];
+      if (candidate && candidate.semantic_role === role) return candidate;
+    }
+    return null;
+  }
+
+  function fmtPointVal(pt, fallback) {
+    if (!pt || pt.value === null || pt.value === undefined) return fallback || "--";
+    var dec = pt.display_decimals != null ? Number(pt.display_decimals) : 1;
+    var num = Number(pt.value);
+    if (Number.isNaN(num)) return fallback || "--";
+    return num.toFixed(dec);
+  }
+
+  function renderQuickBar(data) {
+    if (!S.rootEl) return;
+    var bar = S.rootEl.querySelector("#sc-quick-bar");
+    if (!bar) return;
+    var pts = data && data.points;
+    if (!pts) {
+      bar.hidden = true;
+      bar.innerHTML = "";
+      return;
+    }
+
+    var tempSp = resolvePointByRole(pts, "temp_sp");
+    var rhSp = resolvePointByRole(pts, "rh_sp");
+    var sfCmd = resolvePointByRole(pts, "sf_cmd");
+    var sfFreqSp = resolvePointByRole(pts, "sf_freq_sp");
+    var sfFreqFb = resolvePointByRole(pts, "sf_freq_fb");
+    var sfRunPt = resolvePointByRole(pts, "sf_run");
+    var sfFaultPt = resolvePointByRole(pts, "sf_fault");
+    var rfCmd = resolvePointByRole(pts, "rf_cmd");
+    var rfFreqSp = resolvePointByRole(pts, "rf_freq_sp");
+    var rfFreqFb = resolvePointByRole(pts, "rf_freq_fb");
+    var rfRunPt = resolvePointByRole(pts, "rf_run");
+    var rfFaultPt = resolvePointByRole(pts, "rf_fault");
+    var cwSp = resolvePointByRole(pts, "cw_valve_sp");
+    var cwFb = resolvePointByRole(pts, "cw_valve_fb");
+    var modeAuto = resolvePointByRole(pts, "mode_auto");
+
+    var items = [];
+    if (tempSp || rhSp || sfCmd || sfFreqSp || rfCmd || rfFreqSp || cwSp || modeAuto) {
+      if (tempSp) {
+        items.push(
+          '<div class="scada-qb-item highlight">' +
+          '  <span class="scada-qb-label">温度设定</span>' +
+          '  <span class="scada-qb-val scada-num">' + esc(fmtPointVal(tempSp, "--")) + " " + esc(tempSp.unit || "℃") + "</span>" +
+          '  <button type="button" class="scada-qb-btn primary" data-qb-role="temp_sp">⚙ 设置</button>' +
+          "</div>"
+        );
+      }
+      if (rhSp) {
+        items.push(
+          '<div class="scada-qb-item highlight">' +
+          '  <span class="scada-qb-label">湿度设定</span>' +
+          '  <span class="scada-qb-val ok scada-num">' + esc(fmtPointVal(rhSp, "--")) + " " + esc(rhSp.unit || "%") + "</span>" +
+          '  <button type="button" class="scada-qb-btn primary" data-qb-role="rh_sp">⚙ 设置</button>' +
+          "</div>"
+        );
+      }
+      if (sfCmd || sfFreqSp) {
+        var sfFault = sfFaultPt && Number(sfFaultPt.value || 0) >= 0.5;
+        var sfRun = sfRunPt && Number(sfRunPt.value || 0) >= 0.5;
+        var sfCls = sfFault ? "err" : (sfRun ? "ok" : "muted");
+        var sfSt = sfFault ? "故障" : (sfRun ? "运行" : "停机");
+        var sfHz = fmtPointVal(sfFreqFb || sfFreqSp, "--");
+        items.push(
+          '<div class="scada-qb-item">' +
+          '  <span class="scada-qb-label">送风机</span>' +
+          '  <span class="scada-qb-val ' + sfCls + ' scada-num">' + sfSt + " " + esc(sfHz) + " Hz</span>" +
+          (sfCmd ? '  <button type="button" class="scada-qb-btn subtle" data-qb-role="sf_cmd">启停</button>' : "") +
+          (sfFreqSp ? '  <button type="button" class="scada-qb-btn" data-qb-role="sf_freq_sp">调频</button>' : "") +
+          "</div>"
+        );
+      }
+      if (rfCmd || rfFreqSp) {
+        var rfFault = rfFaultPt && Number(rfFaultPt.value || 0) >= 0.5;
+        var rfRun = rfRunPt && Number(rfRunPt.value || 0) >= 0.5;
+        var rfCls = rfFault ? "err" : (rfRun ? "ok" : "muted");
+        var rfSt = rfFault ? "故障" : (rfRun ? "运行" : "停机");
+        var rfHz = fmtPointVal(rfFreqFb || rfFreqSp, "--");
+        items.push(
+          '<div class="scada-qb-item">' +
+          '  <span class="scada-qb-label">回风机</span>' +
+          '  <span class="scada-qb-val ' + rfCls + ' scada-num">' + rfSt + " " + esc(rfHz) + " Hz</span>" +
+          (rfCmd ? '  <button type="button" class="scada-qb-btn subtle" data-qb-role="rf_cmd">启停</button>' : "") +
+          (rfFreqSp ? '  <button type="button" class="scada-qb-btn" data-qb-role="rf_freq_sp">调频</button>' : "") +
+          "</div>"
+        );
+      }
+      if (cwSp) {
+        var cwValTxt = fmtPointVal(cwFb || cwSp, "--");
+        items.push(
+          '<div class="scada-qb-item">' +
+          '  <span class="scada-qb-label">冷水阀</span>' +
+          '  <span class="scada-qb-val scada-num">' + esc(cwValTxt) + " %</span>" +
+          '  <button type="button" class="scada-qb-btn" data-qb-role="cw_valve_sp">设置</button>' +
+          "</div>"
+        );
+      }
+      if (modeAuto) {
+        var isAuto = Number(modeAuto.value != null ? modeAuto.value : 1) >= 0.5;
+        items.push(
+          '<div class="scada-qb-item">' +
+          '  <span class="scada-qb-label">控制模式</span>' +
+          '  <span class="scada-qb-val ' + (isAuto ? "" : "warn") + '">' + (isAuto ? "自动 PID" : "手动覆写") + "</span>" +
+          '  <button type="button" class="scada-qb-btn" data-qb-role="mode_auto">切换</button>' +
+          "</div>"
+        );
+      }
+    } else {
+      var keys = Object.keys(pts);
+      for (var i = 0; i < keys.length; i++) {
+        var k = keys[i];
+        var pt = pts[k];
+        if (!pt || !pt.is_writable) continue;
+        var valStr = pt.data_type === "bool"
+          ? (Number(pt.value || 0) >= 0.5 ? "开 (1)" : "关 (0)")
+          : (fmtPointVal(pt, "--") + (pt.unit ? " " + pt.unit : ""));
+        items.push(
+          '<div class="scada-qb-item">' +
+          '  <span class="scada-qb-label">' + esc(pt.name || k) + "</span>" +
+          '  <span class="scada-qb-val scada-num">' + esc(valStr) + "</span>" +
+          '  <button type="button" class="scada-qb-btn" data-qb-key="' + esc(k) + '">设置</button>' +
+          "</div>"
+        );
+      }
+    }
+
+    if (items.length === 0) {
+      bar.hidden = true;
+      bar.innerHTML = "";
+      return;
+    }
+    bar.innerHTML = items.join("");
+    bar.hidden = false;
+  }
+
   function renderDeviceCanvas(data, incremental) {
     if (!S.rootEl || !data) return;
     var host = S.rootEl.querySelector("#sc-canvas-host");
@@ -449,6 +601,7 @@
     } else {
       renderGenericDevice(data);
     }
+    renderQuickBar(data);
   }
 
   function checkLocalInterlock(pt) {
@@ -1053,6 +1206,62 @@
     }
   }
 
+  async function openControlAuditModal() {
+    S.modalKind = "control-audit";
+    var modal = showModal("远程控制指令审计记录", '<div style="text-align:center;padding:24px;color:var(--sc-text-dim)">加载指令审计日志...</div>', false);
+    if (!modal) return;
+    try {
+      var rows = await req("/api/control/logs?limit=50");
+      var list = Array.isArray(rows) ? rows : [];
+      var trs = list.map(function (r) {
+        var st = String(r.status || "");
+        var cls = st === "SUCCESS" ? "var(--sc-green)" : (st === "PENDING" ? "var(--sc-amber)" : "var(--sc-red)");
+        var rb = r.readback_value == null ? "-" : String(r.readback_value);
+        return (
+          "<tr>" +
+          '<td class="scada-num">' + esc(fmtTs(r.issued_at)) + "</td>" +
+          "<td>" + esc(r.operator || "-") + "</td>" +
+          '<td class="scada-num">#' + esc(r.device_id) + "/#" + esc(r.point_id) + "</td>" +
+          '<td class="scada-num">' + esc(r.target_addr || "-") + "</td>" +
+          '<td class="scada-num">' + esc(r.write_value) + "</td>" +
+          '<td class="scada-num">' + esc(rb) + "</td>" +
+          '<td style="color:' + cls + ';font-weight:700">' + esc(st) + "</td>" +
+          "<td>" + esc(r.error_msg || "OK") + "</td>" +
+          "</tr>"
+        );
+      }).join("");
+      var bodyEl = modal.querySelector(".scada-modal-body");
+      if (bodyEl) {
+        bodyEl.innerHTML = [
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">',
+          '  <span style="font-size:12px;color:var(--sc-text-dim)">最近 50 条 PLC / SCADA 远程写入与回读闭环记录</span>',
+          '  <button type="button" class="scada-tool-btn" id="sc-audit-refresh">刷新记录</button>',
+          "</div>",
+          '<div style="overflow:auto;max-height:420px;border:1px solid var(--sc-border);border-radius:6px">',
+          '  <table class="scada-alarm-table">',
+          '    <thead><tr><th>时间</th><th>操作员</th><th>设备/点位</th><th>目标地址</th><th>写入值</th><th>回读值</th><th>状态</th><th>结果说明</th></tr></thead>',
+          "    <tbody>" + (trs || '<tr><td colspan="8" style="text-align:center;color:var(--sc-text-dim);padding:18px">暂无远程控制审计记录</td></tr>') + "</tbody>",
+          "  </table>",
+          "</div>"
+        ].join("");
+        var refBtn = bodyEl.querySelector("#sc-audit-refresh");
+        if (refBtn) refBtn.addEventListener("click", function () { openControlAuditModal(); });
+      }
+    } catch (err) {
+      var bEl = modal.querySelector(".scada-modal-body");
+      if (bEl) bEl.innerHTML = '<div class="scada-fp-alert danger">加载指令审计失败：' + esc(err.message) + "</div>";
+    }
+  }
+
+  function openQmsBatchView() {
+    if (S.fullscreen) {
+      S.fullscreen = false;
+      var shell = S.rootEl && S.rootEl.querySelector("#sc-shell");
+      if (shell) shell.classList.remove("scada-fullscreen");
+    }
+    window.location.hash = "#workbench/qms";
+  }
+
   function openUserSwitchModal() {
     S.modalKind = "user-switch";
     var demos = [
@@ -1456,6 +1665,15 @@
       if (devId) selectDevice(devId);
     });
 
+    root.querySelector("#sc-quick-bar").addEventListener("click", function (ev) {
+      var btn = ev.target.closest("[data-qb-role], [data-qb-key]");
+      if (!btn || !S.deviceData || !S.deviceData.points) return;
+      var role = btn.getAttribute("data-qb-role");
+      var key = btn.getAttribute("data-qb-key");
+      var pt = role ? resolvePointByRole(S.deviceData.points, role) : S.deviceData.points[key];
+      if (pt) openDrawer(pt);
+    });
+
     var toolBtns = root.querySelectorAll("[data-sc-tool]");
     for (var t = 0; t < toolBtns.length; t++) {
       (function (btn) {
@@ -1464,9 +1682,11 @@
           if (tool === "active-alarms") openAlarmsModal(true);
           else if (tool === "ack-all") ackAllAlarms();
           else if (tool === "psychro") openPsychrometricModal();
+          else if (tool === "control-audit") openControlAuditModal();
           else if (tool === "history-alarms") openAlarmsModal(false);
           else if (tool === "history-trend") openHistoryTrendModal(60);
           else if (tool === "architecture") openArchitectureModal();
+          else if (tool === "qms-batch") openQmsBatchView();
         });
       })(toolBtns[t]);
     }
