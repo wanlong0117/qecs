@@ -1,7 +1,7 @@
 # QECS v2.0.0 · Windows 真机验收清单（rc4 已测 → rc5 复验）
 
 > 📌 **本文件是 rc4/rc5 时期的历史记录，留作参考。**
-> 要验 **rc6 及之后（含 rc7）**，请看 **[`rc7-acceptance-checklist.md`](./rc7-acceptance-checklist.md)**——
+> 要验 **rc6 及之后（含 rc7）**，请看 **[`v2.1.0-acceptance-checklist.md`](./v2.1.0-acceptance-checklist.md)**——
 > 那份把「界面/品牌验收」和「控制工作台五道安全闸」也纳入了，
 > 而本文只覆盖安装/服务/升级链。
 
