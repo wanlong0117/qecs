@@ -2,13 +2,29 @@
 
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0/lang/zh-CN/)。
 
-## [2.0.0] - 2026-11-30（预发布 / pre-release，`rc7`）
+## [2.0.0] - 2026-11-30（预发布 / pre-release，`rc8`）
 
-> ⚠️ **这是预发布版**（`rc7`），不是正式发版。
+> ⚠️ **这是预发布版**（`rc8`），不是正式发版。
 >
-> 本版相对 rc6 **只改品牌文案**：主看板顶栏副标题 + 侧栏版本 fallback。
-> 后端、前端逻辑、S7、写入四道闸、迁移、删除链路、rc6 的拆分与六项 UI 修补
-> **全部零改动**，rc6 及之前所有已验证项一律不必重跑。
+> 本版相对 rc7 新增**可选外置本地 AI 只读助手（Sidecar）**。主发布包不含任何大模型权重或推理引擎二进制，
+> 未放入 `ai_runtime` 时界面自动隐藏入口，对既有采集、告警、报表与 PLC 写入四道闸**零影响**。
+
+### rc8 修订（相对 rc7：可选外置本地 AI 只读助手）
+
+1. **后端 Sidecar 引擎与安全防线（`ai_sidecar.py`、`main.py`）**
+   - 自动探测外置 `ai_runtime/` 目录（优先 `EMS_AI_DIR`，默认 `settings.app_dir()/ai_runtime`），支持 CPU 离线版 `llama-server.exe` + `.gguf` 小模型（如 Qwen3-0.6B / 1.7B）按需懒拉起、健康探测、串行限流、超 5MB 日志自动轮转、空闲超时自动回收内存与手动休眠释放（`POST /api/ai/stop`）。
+   - **安全与只读边界**：`/api/ai/*` 全部挂载 `Depends(require_auth)`（未登录 401、默认密码 403、只读 Bearer Token 调 `POST` 被 `token_guard` 拦为 405）；服务端硬编码锁定只读系统提示词，不接受客户端覆盖；强制仅允许回环主机（`127.0.0.1` / `localhost` / `::1`）；校验模型路径防目录穿越与非 `.gguf` 后缀；模块严禁导入 `control` / `modbus` / `siemens_s7`。
+   - **QECS 实时只读厂区快照注入（`GET /api/ai/context` 与问答上下文）**：聚合系统健康、活跃/高频告警、今昨能耗（严格按 `MILLI_PER_KWH` 毫度换算、`total` 总表优先不重复累加、仅计 `kWh` 电表）、设备链路异常与近期生产批次良率/单品能耗，单块异常独立降级。
+   - **流前就绪检查**：`POST /api/ai/chat` 在开启 SSE 流前先执行 `ensure_running()`，未安装/加载失败稳定返回标准 HTTP 503/504 JSON 信封而非 200 后断流。
+
+2. **看板非模态原生抽屉（`dashboard/index.html`、`app.css`、`app.js`）**
+   - 使用原生非模态 `<dialog>` 侧边抽屉（`show()` / `close()`），保持背后看板可操作；全部复用站点深青绿与冷中性灰主题令牌，完美适配浅/深双主题，在车间大屏模式（`data-board="1"`）下自动隐藏。
+   - 支持中英双语（同步增补 27 对 i18n 词条）、多轮对话历史、厂区实时快照开关、4 组场景排查快捷模板、Qwen3 `<think>` 思考过程折叠渲染、手动休眠释放内存，以及登出/401 时立即中止流并清空会话 DOM。
+
+3. **依赖、打包与文档**
+   - `requirements.txt` 统一锁定 `httpx==0.29.0`（对齐 rc7 的 Dependabot 升级并去除 `requirements-dev.txt` 重复声明）；`energy-ems.spec` 补充 `ai_sidecar` / `httpx` 相关纯 Python `hiddenimports`。
+   - 仓库提供 4KB `ai_runtime/` 配置模板（`ai_config.json` + 说明文档）与 `docs/AI_SIDECAR.md` 部署指南，`.gitignore` 精确忽略引擎二进制、动态库、模型权重与运行日志。
+   - 新增 `tests/test_ai_sidecar.py`（12 组测试，`ai_sidecar.py` 覆盖率 92%），全量测试 **766 → 778**，全仓覆盖率 **89.81%**。
 
 ### rc7 修订（相对 rc6，由真机反馈暴露）
 
