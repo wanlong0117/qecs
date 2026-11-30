@@ -573,7 +573,7 @@ def test_spec_packs_snap7_and_qecs_workbench() -> None:
 def test_third_party_notices_declares_snap7_lgpl() -> None:
     """THIRD_PARTY_NOTICES 必须声明 snap7.dll 的 LGPL-3.0 与源码获取途径。
 
-    这条是**合规断言**，不是文档洁癖：本项目以 MIT 分发，而 snap7.dll 是 LGPL-3.0。
+    这条是**合规断言**，不是文档洁癖：本项目以 Apache-2.0 分发，而 snap7.dll 是 LGPL-3.0。
     LGPL 允许"动态链接 + 可自由替换"，代价是必须随分发保留声明并给出源码地址。
     缺了它，发出去的每个二进制包都是许可证违规——**而 CI 不会因此报任何错**。
 

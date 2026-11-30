@@ -2404,7 +2404,7 @@ async function init() {
   try {
     const response = await fetch("/healthz");
     const info = await response.json().catch(() => null);
-    if (info && info.version) $("appVer").textContent = "v" + info.version + " · MIT";
+    if (info && info.version) $("appVer").textContent = "v" + info.version + " · Apache-2.0";
   } catch (e) { /* 探活失败不阻断页面 */ }
   try {
     await loadFilters();
