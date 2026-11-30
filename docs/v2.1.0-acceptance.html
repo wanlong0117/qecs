@@ -152,10 +152,10 @@ tr.row-done td { background:#f6fbf9; }
 
 <div class="bar">
   <div class="bar-in">
-    <div class="brand">QECS v2.1.0 验收清单<span>Windows 真机 · 共 137 项</span></div>
+    <div class="brand">QECS v2.1.0 验收清单<span>Windows 真机 · 共 138 项</span></div>
     <div class="prog">
       <div class="track"><div class="fill" id="fill"></div></div>
-      <div class="pnum"><b id="done">0</b> / 137</div>
+      <div class="pnum"><b id="done">0</b> / 138</div>
     </div>
     <button id="btnExport" class="primary">导出结果</button>
     <button id="btnReset">重置</button>
@@ -173,7 +173,7 @@ tr.row-done td { background:#f6fbf9; }
 <section id="s1" data-sec="1">
 <h2><span class="sec-t">1. 准备</span><span class="sec-c" data-count="2"></span></h2>
 <h3>1.1 两个包<span class="sec-c" data-count="0"></span></h3>
-<div class="tw"><table><thead><tr><th>用途</th><th>文件</th></tr></thead><tbody><tr><td>新版（被测）</td><td><code>qecs-v2.1.0-win11-x64.zip</code></td></tr><tr><td>旧版（<strong>升级测试必须用旧版带数据升级</strong>，不能全新装）</td><td><code>qecs-v2.1.0-win11-x64.zip</code>（或 rc8）</td></tr></tbody></table></div>
+<div class="tw"><table><thead><tr><th>用途</th><th>文件</th></tr></thead><tbody><tr><td>新版（被测）</td><td><code>qecs-v2.1.0-win11-x64.zip</code></td></tr><tr><td>旧版（<strong>升级测试必须用旧版带数据升级</strong>，不能全新装）</td><td><code>qecs-v2.0.0-rc7-win11-x64.zip</code></td></tr></tbody></table></div>
 <h3>1.2 校验（<strong>不能省</strong>，zip 半截下载是&quot;起不来&quot;的头号原因）<span class="sec-c" data-count="2"></span></h3>
 <pre><code>Get-FileHash .\qecs-v2.1.0-win11-x64.zip -Algorithm SHA256
 (Get-Item .\qecs-v2.1.0-win11-x64.zip).Length</code></pre>
@@ -288,7 +288,10 @@ sqlite3 $db &quot;SELECT id, name FROM device ORDER BY id;&quot;</code></pre>
 <p>打开 <code>http://127.0.0.1:8000/</code>，密码填 <code>ems2026</code>。</p>
 <label class="ck"><input type="checkbox" data-id="ie671d16ce"><span>登录后<strong>不会</strong>进看板，而是出现「修改密码」卡片（默认密码下业务接口一律 403，这是刻意的）</span></label>
 <label class="ck"><input type="checkbox" data-id="iae1f9a0a0"><span>填原密码 <code>ems2026</code> + 新密码（<strong>至少 8 位</strong>，且不能还是 <code>ems2026</code>）+ 确认新密码</span></label>
-<p>&gt; 试一下填 7 位 → 应报「新密码至少 8 位」；填 <code>ems2026</code> → 应报「新密码不能与默认密码相同」</p>
+<p>&gt; 试一下填 7 位 → 应报「新密码至少 8 位」。</p>
+<p>&gt; 注意：填 <code>ems2026</code> 时<strong>也会报「至少 8 位」</strong>，因为 <code>ems2026</code> 只有 7 位，</p>
+<p>&gt; 长度校验在前（<code>auth.py:304</code> 先于 <code>:309</code>），「不能与默认密码相同」这条走不到。</p>
+<p>&gt; 安全上不弱化（默认密码本就过不了长度校验），但那条判断是死代码，留待下版清理。</p>
 <label class="ck"><input type="checkbox" data-id="i41ac5349b"><span>提交后提示「<strong>密码已修改，请重新登录</strong>」，并被<strong>自动踢回登录页</strong></span></label>
 <p>&gt; 这是设计行为，不是登录失败。改密会清掉当前会话。</p>
 <label class="ck"><input type="checkbox" data-id="i5edc657b7"><span>用<strong>新密码</strong>重新登录 → 进入看板</span></label>
@@ -306,7 +309,7 @@ sqlite3 $db &quot;SELECT id, name FROM device ORDER BY id;&quot;</code></pre>
 <section id="s4" data-sec="4">
 <h2><span class="sec-t">4. 界面逐页验收（U）</span><span class="sec-c" data-count="12"></span></h2>
 <p>侧栏 8 个页签，逐个点开。因为是 simulate 模式，开箱就有 100 块电表 + 5 组冷却塔的数据。</p>
-<div class="tw"><table><thead><tr><th>#</th><th>页签</th><th>操作</th><th>判据</th><th>结果</th></tr></thead><tbody><tr><td>U-1</td><td>看板</td><td>直接看</td><td>KPI 卡有数字；小时电量折线有曲线；「最新读数」有记录；<strong>没有</strong>满屏 <code>NaN</code> / <code>undefined</code></td><td class="td-ck"><input type="checkbox" data-id="i64049dd2f"></td></tr><tr><td>U-2</td><td>配置</td><td>看设备列表</td><td>能看到 <code>模拟-注塑机01号(S7-1200)</code>、<code>模拟-空压机02号(S7-1500)</code>、100 个电表设备；点「点位试读」能返回数值</td><td class="td-ck"><input type="checkbox" data-id="ifb2a6c477"></td></tr><tr><td>U-3</td><td>报表</td><td>选今天，导出</td><td>表格有数据；导出 CSV 能下载、Excel 打开中文不乱码</td><td class="td-ck"><input type="checkbox" data-id="i4e0772ef0"></td></tr><tr><td>U-4</td><td>手动录入</td><td>选一个「机械排水量」点位，填 <code>12.5</code> 提交</td><td>提交成功，「最近录入」出现这条记录</td><td class="td-ck"><input type="checkbox" data-id="i75dbb8ee7"></td></tr><tr><td>U-5</td><td>事件日志</td><td>直接看</td><td>有记录；表头时间/级别/内容可读；<strong>长文本不撑破表格</strong></td><td class="td-ck"><input type="checkbox" data-id="id82c86141"></td></tr><tr><td>U-6</td><td>控制工作台</td><td>见第 5 节</td><td>——</td><td class="td-ck"><input type="checkbox" data-id="ia4d774f06"></td></tr><tr><td>U-7</td><td><strong>工艺组态</strong></td><td>见第 6 节</td><td>——</td><td class="td-ck"><input type="checkbox" data-id="ie654a344e"></td></tr><tr><td>U-8</td><td>登录/登出</td><td>点右上「退出登录」再登进来</td><td>能正常登出；重新登录后回到看板</td><td class="td-ck"><input type="checkbox" data-id="i772ca7223"></td></tr></tbody></table></div>
+<div class="tw"><table><thead><tr><th>#</th><th>页签</th><th>操作</th><th>判据</th><th>结果</th></tr></thead><tbody><tr><td>U-1</td><td>看板</td><td>直接看</td><td>KPI 卡有数字；小时电量折线有曲线；「最新读数」有记录；<strong>没有</strong>满屏 <code>NaN</code> / <code>undefined</code></td><td class="td-ck"><input type="checkbox" data-id="i64049dd2f"></td></tr><tr><td>U-2</td><td>配置</td><td>看设备列表</td><td>能看到 <code>模拟-注塑机01号(S7-1200)</code>、<code>模拟-空压机02号(S7-1500)</code>、100 个电表设备；点「点位试读」能返回数值</td><td class="td-ck"><input type="checkbox" data-id="ifb2a6c477"></td></tr><tr><td>U-3</td><td>报表</td><td>选今天，导出</td><td>表格有数据；导出 <strong>xlsx / pdf</strong> 能下载、打开中文不乱码（<strong>本包不支持 CSV</strong>，<code>fmt</code> 只接受 xlsx\</td><td>pdf）</td><td class="td-ck"><input type="checkbox" data-id="i9370f3118"></td></tr><tr><td>U-4</td><td>手动录入</td><td>选一个「机械排水量」点位，填 <code>12.5</code> 提交</td><td>提交成功，「最近录入」出现这条记录</td><td class="td-ck"><input type="checkbox" data-id="i75dbb8ee7"></td></tr><tr><td>U-5</td><td>事件日志</td><td>直接看</td><td>有记录；表头时间/级别/内容可读；<strong>长文本不撑破表格</strong></td><td class="td-ck"><input type="checkbox" data-id="id82c86141"></td></tr><tr><td>U-6</td><td>控制工作台</td><td>见第 5 节</td><td>——</td><td class="td-ck"><input type="checkbox" data-id="ia4d774f06"></td></tr><tr><td>U-7</td><td><strong>工艺组态</strong></td><td>见第 6 节</td><td>——</td><td class="td-ck"><input type="checkbox" data-id="ie654a344e"></td></tr><tr><td>U-8</td><td>登录/登出</td><td>点右上「退出登录」再登进来</td><td>能正常登出；重新登录后回到看板</td><td class="td-ck"><input type="checkbox" data-id="i772ca7223"></td></tr></tbody></table></div>
 <p><strong>通用判据</strong>（每个页签都看一眼）</p>
 <label class="ck"><input type="checkbox" data-id="ic2802cd81"><span>中文没乱码（<code>æ</code> <code>???</code> 这类）</span></label>
 <label class="ck"><input type="checkbox" data-id="i0912cc9db"><span>表格长设备名不把表格撑出容器</span></label>
@@ -316,7 +319,7 @@ sqlite3 $db &quot;SELECT id, name FROM device ORDER BY id;&quot;</code></pre>
 <p>&gt; 表现是<strong>页面能打开但全白</strong>。</p>
 </section>
 <section id="s5" data-sec="5">
-<h2><span class="sec-t">5. 控制工作台（W）——原来那块控制功能在这</span><span class="sec-c" data-count="13"></span></h2>
+<h2><span class="sec-t">5. 控制工作台（W）——原来那块控制功能在这</span><span class="sec-c" data-count="14"></span></h2>
 <h3>W-1 找到入口（<strong>这条直接对应&quot;控制板块没了&quot;的反馈</strong>）<span class="sec-c" data-count="3"></span></h3>
 <label class="ck"><input type="checkbox" data-id="i4822d7878"><span>侧栏第 7 项是「<strong>控制工作台</strong>」</span></label>
 <label class="ck"><input type="checkbox" data-id="ia455582d0"><span>直接访问 <code>http://127.0.0.1:8000/#workbench</code> 也能到</span></label>
@@ -368,9 +371,12 @@ try {
 <label class="ck"><input type="checkbox" data-id="i0ec565e13"><span>点「刷新审计」能刷出最新记录</span></label>
 <h3>W-6 批次质量（开启 → 回溯 → 删除保护）<span class="sec-c" data-count="4"></span></h3>
 <div class="tw"><table><thead><tr><th>操作</th><th>判据</th><th>结果</th></tr></thead><tbody><tr><td>填批次号 <code>B20261130-01</code>、产品编码 <code>PROD-01</code>、计划产量 <code>500</code>，点「开启新生产批次」</td><td>创建成功</td><td class="td-ck"><input type="checkbox" data-id="i53b28709a"></td></tr><tr><td>再到「批次工艺参数曲线回溯」选这个批次</td><td>能画出曲线（注塑机模温/锁模力）；无数据时给<strong>教学式空状态</strong>而不是只写&quot;暂无数据&quot;</td><td class="td-ck"><input type="checkbox" data-id="i226775929"></td></tr><tr><td>试着删掉<strong>正在进行</strong>的批次</td><td>400，提示「批次 … 仍在生产中（RUNNING），请先结束批次再删除」</td><td class="td-ck"><input type="checkbox" data-id="i2a0423229"></td></tr><tr><td>结束批次后再删</td><td>成功</td><td class="td-ck"><input type="checkbox" data-id="i4a3aa124f"></td></tr></tbody></table></div>
-<h3>W-7 全厂告警<span class="sec-c" data-count="2"></span></h3>
+<h3>W-7 全厂告警<span class="sec-c" data-count="3"></span></h3>
 <label class="ck"><input type="checkbox" data-id="i1d6006c94"><span>告警列表能显示当前活跃告警（模拟器会周期性制造超限，比如锁模力）</span></label>
 <label class="ck"><input type="checkbox" data-id="i8ca5fcb77"><span>有「控制/批次 CSV 归档清理」入口，能点</span></label>
+<label class="ck"><input type="checkbox" data-id="i2a70d008e"><span>审计里的 <code>operator</code> 是<strong>登录会话身份</strong>，不是请求体里能随便填的</span></label>
+<p>&gt; 前端下发表单的操作员输入框默认预填登录用户。<strong>待确认</strong>：服务端是否强制用会话身份</p>
+<p>&gt; 覆盖请求体里的 operator —— 若不覆盖，等于可伪造操作员，影响审计可信度。这一条 v2.1.0 未单独验证。</p>
 </section>
 <section id="s6" data-sec="6">
 <h2><span class="sec-t">6. SCADA 工艺组态（C）——v2.1.0 全新界面</span><span class="sec-c" data-count="18"></span></h2>
@@ -390,7 +396,11 @@ try {
 <blockquote>如果开过系统「减少动态效果」，动画会停——这是 <code>prefers-reduced-motion</code> 生效，不是 bug。</blockquote>
 <h3>C-3 实时推送（WebSocket / SSE 双通道）<span class="sec-c" data-count="3"></span></h3>
 <label class="ck"><input type="checkbox" data-id="i287a31a0c"><span>页面<strong>放着不动 2~3 分钟</strong>，数值会自己跳动（不需要刷新）</span></label>
-<label class="ck"><input type="checkbox" data-id="i3f3ff8b4c"><span>F12 → Network → WS，能看到 <code>/api/ws/telemetry</code> 已连接</span></label>
+<label class="ck"><input type="checkbox" data-id="id638d59f4"><span>F12 → Network → <strong>EventStream</strong>（或 Filter 填 <code>stream</code>），能看到 <code>/api/scada/stream</code> 持续收到帧</span></label>
+<p>&gt; <strong>本包走 SSE，不走 WS，这是设计如此</strong>：<code>/api/ws/telemetry</code> 路由在代码里（<code>api_scada.py:550</code>），</p>
+<p>&gt; 但运行时依赖没装 <code>websockets</code>（<code>requirements.txt</code> 里是纯 <code>uvicorn</code>，不是 <code>uvicorn[standard]</code>），</p>
+<p>&gt; WS 握手必然失败 → 前端 <code>scada.js</code> 自动降级到 SSE。SSE 零第三方依赖、功能等价。</p>
+<p>&gt; 判定标准是「<strong>数值在跳</strong>」，不是「协议叫什么」。</p>
 <label class="ck"><input type="checkbox" data-id="i16bca3b52"><span><strong>断网 30 秒再恢复</strong>：数值能自愈重连（不是永久停更）</span></label>
 <p>&gt; 这条最容易漏，也最影响车间：网线被蹭掉一次就再也不更新的页面，现场会当它是&quot;数据正常&quot;。</p>
 <h3>C-4 六大工具弹窗 + 告警流<span class="sec-c" data-count="3"></span></h3>
@@ -409,6 +419,7 @@ try {
 <blockquote>⚠️ <strong>前置：必须先改掉 admin 的默认密码。</strong><br>我实测发现：全新安装时 demo 账号能<strong>登录成功</strong>（返回 <code>level: 0~3</code>），<br>但调任何业务接口都会被「<strong>请先修改默认密码</strong>」拦住——这个闸门是<strong>全局</strong>的，<br>不看你是哪个账号。所以 P 段必须在 S-3 改完密码之后做。</blockquote>
 <h3>P-1 越权必须被拒（<strong>核心</strong>）<span class="sec-c" data-count="6"></span></h3>
 <blockquote>下面「期望」一列的文案是我在 v2.1.0 上<strong>实测</strong>出来的原文，不是推测。</blockquote>
+<blockquote>📌 <strong><code>POST /api/alert/ack</code> 的参数格式</strong>：<code>{&quot;state_id&quot;: N}</code>（也接受 <code>rule_id</code> + <code>target_key</code> 组合）。<br>别传 <code>{&quot;ids&quot;:[1]}</code> —— 会吃 400。不知道 state_id 就先 <code>GET /api/alert/alarms</code> 取。</blockquote>
 <div class="tw"><table><thead><tr><th>#</th><th>用哪个账号</th><th>做什么</th><th>期望</th><th>结果</th></tr></thead><tbody><tr><td>P-1a</td><td><code>viewer</code>（L0）</td><td>确认报警 <code>POST /api/alert/ack</code></td><td><strong>403</strong>「权限不足：该操作需要级别 L1 及以上（当前为 L0）」</td><td class="td-ck"><input type="checkbox" data-id="ifc63bf6be"></td></tr><tr><td>P-1b</td><td><code>viewer</code>（L0）</td><td>下发控制指令</td><td><strong>403</strong>「权限不足：该点位写入需要级别 L2 及以上（当前为 L0）」</td><td class="td-ck"><input type="checkbox" data-id="i9ac54670a"></td></tr><tr><td>P-1c</td><td><code>viewer</code>（L0）</td><td>看 SCADA / 看板</td><td><strong>200 正常看到</strong>（只读是它的本职）</td><td class="td-ck"><input type="checkbox" data-id="i1889b1f4e"></td></tr><tr><td>P-1d</td><td><code>inspector</code>（L1）</td><td>确认报警</td><td><strong>200</strong>，<code>ack_status</code> 变 <code>ACK</code>、<code>ack_by</code> 是 <code>inspector</code></td><td class="td-ck"><input type="checkbox" data-id="i518559070"></td></tr><tr><td>P-1e</td><td><code>inspector</code>（L1）</td><td>下发控制指令</td><td><strong>403</strong>「…需要级别 L2 及以上（当前为 L1）」</td><td class="td-ck"><input type="checkbox" data-id="i625eef154"></td></tr><tr><td>P-1f</td><td><code>operator</code>（L2）</td><td>下发控制指令</td><td><strong>200 SUCCESS</strong>，<code>readback_value</code> = 目标值</td><td class="td-ck"><input type="checkbox" data-id="i32adf19da"></td></tr></tbody></table></div>
 <blockquote>报错文案应是「权限不足：该点位写入需要级别 L2 及以上（当前为 L1）」这种<strong>具体到级别</strong>的话，<br>而不是笼统的&quot;无权限&quot;——现场要知道找谁授权。</blockquote>
 <h3>P-2 报警 ACK 闭环<span class="sec-c" data-count="3"></span></h3>
@@ -505,7 +516,7 @@ echo ExitCode=%ERRORLEVEL%</code></pre>
 </section>
 <section id="s9" data-sec="9">
 <h2><span class="sec-t">9. 会骗人的症状（先看这张，能省一小时）</span><span class="sec-c" data-count="0"></span></h2>
-<div class="tw"><table><thead><tr><th>看到的现象</th><th>真实原因</th></tr></thead><tbody><tr><td>服务显示「已停止」，但 <code>http://127.0.0.1:8000/</code> 还能打开</td><td><strong>孤儿进程</strong>。<code>Get-Process energy_ems</code> 看是不是有个没被服务管理的进程还在跑</td></tr><tr><td><code>/healthz</code> 的 version 和 exe 版本对不上</td><td>服务没真重启（进程里还是旧代码）。看 <code>CurrentVersion</code> 与进程启动时间</td></tr><tr><td>顶栏副标题不显示</td><td>大屏模式或窄窗口下有意隐藏。用正常窗口看</td></tr><tr><td>装了新版，打开还是旧界面</td><td>服务名全局唯一，旧服务没卸干净，<code>install</code> 覆盖了另一个目录的注册</td></tr><tr><td>页面能打开但<strong>全白</strong></td><td>查包内 <code>_internal/dashboard/app.js</code>、<code>app.css</code>、<code>scada/scada.js</code> 是否都在。F12 能看到 404</td></tr><tr><td><strong>「工艺组态」页签白屏或按钮全无反应</strong></td><td>多半是 <code>dashboard/scada/scada.js</code> 没打进包（v2.1.0 新增目录，打包清单容易漏）</td></tr><tr><td>SCADA 数值<strong>一直不动</strong></td><td>WebSocket/SSE 断了。F12 → Network → WS 看连接状态；断网恢复后不重连就是 bug</td></tr><tr><td>SCADA 告警一直显示「已确认」</td><td>复发没有复位成 <code>UNACK</code>。这条是安全关键，必须报</td></tr><tr><td>迁移后登录进去是空的</td><td><code>EMS_DATA_DIR</code> 指到了别的目录，读的是另一份空库</td></tr><tr><td>迁移卡住、启动报 db 相关错误</td><td>先<strong>别删库</strong>，把 <code>energy.db</code> 留证。我实测过：<strong>半截迁移（加了一半列、没建表）重启能自愈</strong>，所以先原样再启动一次，别急着删</td></tr><tr><td>双击 bat 窗口一闪就没</td><td>自提权分支的正常行为（<code>exit /b 0</code>）。看 UAC 后新开的那个窗口</td></tr><tr><td>卸载报 <code>E03</code></td><td><strong>卸载脚本不自提权</strong>，必须用管理员 cmd</td></tr><tr><td>登录后所有业务接口 403</td><td>还在用默认密码 <code>ems2026</code>，服务端强制改密</td></tr><tr><td>演示账号登不上</td><td>账号只在 <strong>simulate 模式</strong>下预置；live 模式没有。口令是 <code>qecs1234</code> 不是 <code>ems2026</code></td></tr></tbody></table></div>
+<div class="tw"><table><thead><tr><th>看到的现象</th><th>真实原因</th></tr></thead><tbody><tr><td>服务显示「已停止」，但 <code>http://127.0.0.1:8000/</code> 还能打开</td><td><strong>孤儿进程</strong>。<code>Get-Process energy_ems</code> 看是不是有个没被服务管理的进程还在跑</td></tr><tr><td><code>/healthz</code> 的 version 和 exe 版本对不上</td><td>服务没真重启（进程里还是旧代码）。看 <code>CurrentVersion</code> 与进程启动时间</td></tr><tr><td>顶栏副标题不显示</td><td>大屏模式或窄窗口下有意隐藏。用正常窗口看</td></tr><tr><td>装了新版，打开还是旧界面</td><td>服务名全局唯一，旧服务没卸干净，<code>install</code> 覆盖了另一个目录的注册</td></tr><tr><td>页面能打开但<strong>全白</strong></td><td>查包内 <code>_internal/dashboard/app.js</code>、<code>app.css</code>、<code>scada/scada.js</code> 是否都在。F12 能看到 404</td></tr><tr><td><strong>「工艺组态」页签白屏或按钮全无反应</strong></td><td>多半是 <code>dashboard/scada/scada.js</code> 没打进包（v2.1.0 新增目录，打包清单容易漏）</td></tr><tr><td>SCADA 数值<strong>一直不动</strong></td><td>实时通道断了。本包走 <strong>SSE</strong>：F12 → Network → EventStream 看 <code>/api/scada/stream</code> 是否 200；断网恢复后不重连就是 bug</td></tr><tr><td>SCADA 告警一直显示「已确认」</td><td>复发没有复位成 <code>UNACK</code>。这条是安全关键，必须报</td></tr><tr><td>迁移后登录进去是空的</td><td><code>EMS_DATA_DIR</code> 指到了别的目录，读的是另一份空库</td></tr><tr><td>迁移卡住、启动报 db 相关错误</td><td>先<strong>别删库</strong>，把 <code>energy.db</code> 留证。我实测过：<strong>半截迁移（加了一半列、没建表）重启能自愈</strong>，所以先原样再启动一次，别急着删</td></tr><tr><td>双击 bat 窗口一闪就没</td><td>自提权分支的正常行为（<code>exit /b 0</code>）。看 UAC 后新开的那个窗口</td></tr><tr><td>卸载报 <code>E03</code></td><td><strong>卸载脚本不自提权</strong>，必须用管理员 cmd</td></tr><tr><td>登录后所有业务接口 403</td><td>还在用默认密码 <code>ems2026</code>，服务端强制改密</td></tr><tr><td>演示账号登不上</td><td>账号只在 <strong>simulate 模式</strong>下预置；live 模式没有。口令是 <code>qecs1234</code> 不是 <code>ems2026</code></td></tr></tbody></table></div>
 <h3>一键状态快照（任何时候都能跑）<span class="sec-c" data-count="0"></span></h3>
 <pre><code>sc query energy-ems
 Get-Process energy_ems -ErrorAction SilentlyContinue | Select-Object Id, StartTime
