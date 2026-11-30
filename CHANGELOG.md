@@ -2,6 +2,43 @@
 
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0/lang/zh-CN/)。
 
+## [2.2.0] - 2026-12-01（预发布 / pre-release，`rc1`）
+
+> ⚠️ **这是预发布版**（`rc1`），不是正式发版。
+>
+> 本版包含 **Schema v15 → v16 迁移**（新增 `floor_schedule` 排程表，总业务表 21 → 22）以及大量前端 3D 实物资源与新交互。
+> macOS 本地全仓自动化验证已通过，Windows 11 真机服务链升级、UAC 自提权（I 项）及单目录 exe 内嵌 16 张 3D 资产与新功能链路**待真机验收通过后再转正式版**。
+
+### 本版核心变更（相对 v2.1.0）
+
+1. **全 16 大类厂务设备 3D 实物数字孪生与玻璃态 HUD 舞台（`dashboard/scada/assets/*_3d.jpg`、`ahu_svg.js`、`templates_hvac_plant.js`、`templates_power_water.js`）**
+   - 覆盖五大专业全部 16 大类公用设备：暖通洁净（正平放 AH / AHU / MAU、排风机与废气洗涤塔）、冷热源水力（冰机、热泵、冷却塔、水泵组与换热站）、动力气体（空压机、真空泵、制氮机/工业气体站）、水处理与安防（纯水 RO/EDI、污水处理 WWT、消防水务与漏液气体监测）、供配电与应急电源（变配电与干式变压器、UPS 与柴油发电机）。
+   - 全部设备升级为 1280px 本地离线 3D 实物渲染图（总计约 1.8MB，已纳入 `energy-ems.spec`）+ 四向羽化无缝融合舞台 + 动态流光管路箭 + 发光锚点 45° 折线玻璃态 HUD 浮标 + 底部实体快捷设定栏；`safety_monitor` 系统硬锁只监不控（`is_controllable=0`）。
+
+2. **L0 园区五栋总览、L1 五层可热替换虚拟底图与 L2 系统群控总图（`maps_svg.js`、`api_scada.py`、`simulator_scada_addon.py`）**
+   - 落地 A/B/C/D/F 五栋 × B1/1F/2F/3F/RF 五层完整空间钻取（`L0 园区总览 → L1 楼层平面图 → L2 冷站/空压站总图 → L3 3D 单机 → L4 侧滑控制抽屉`）。
+   - 支持 Level 3+ 零依赖 JSON Base64 上传真实 CAD/图片平面底图热替换（魔数校验、5MB 上限、SVG 防 `<script` XSS、严格正则防目录穿越）、一键恢复内置虚拟矢量底图及鼠标拖拽保存厂房/设备归一化坐标。
+   - 修复 v2.1.0 弹窗隐藏遮罩 `[hidden]` 覆盖导致页面发灰与无法点击的缺陷；侧栏移除冗余「控制工作台」入口，由「工艺组态」全面接管（保留指令审计弹窗与批次质量 QMS 入口）。
+
+3. **Modbus TCP 远程写入闭环与系统架构拓扑（`modbus.py`、`control.py`、`api_scada.py`）**
+   - 补齐 `ModbusTCPClient` FC05/FC06/FC16 编码组帧与写后回读确认，在 `control.py` 正式开放 `modbus_tcp` 受控写入（复用六道安全闸、设备互斥锁与四态审计）。
+   - 底部「系统架构」弹窗升级为可视化 SVG 通信拓扑图（五大专业统计 + 协议总线与在线率）。
+
+4. **Phase 4 批量点表导入导出与按栋/楼层错峰定时排程（Schema v16、`api_phase4.py`、`scada.js`）**
+   - 新增 `floor_schedule` 业务表（Schema v15 → v16 幂等迁移）；提供 UTF-8 BOM 标准 CSV 点表模板下载、按条件导出、Dry Run 预演校验与 L3+ 正式批量导入。
+   - 提供按栋/楼层/设备类型错峰定时启停排程 CRUD、L2+「立即试跑」回读闭环与后台 30 秒周期调度协程。
+
+5. **四级可折叠菜单能耗报表（`api_report.py`、`dashboard/report_tree.js`、`dashboard/app.js`）**
+   - 新增 `GET /api/report/hierarchy`，按 `全厂汇总 → 栋别 → 楼层 → 中文用电类型（生产用电/制程用电/空调用电/照明用电/总表计量/其他公用）→ 计量表` 四级手风琴菜单展示，右侧联动四项 KPI、分类占比进度条与中文对齐明细表，保留原有 Excel/PDF 导出。
+
+### 自动化验证数据（macOS 本地，发版前全量实测）
+
+- 全仓 Lint（`.venv/bin/ruff check .`）：0 error（All checks passed）
+- 前端语法检查（`node --check` 全部 7 个前端脚本）：全部通过
+- 全量单元测试与覆盖率（`.venv/bin/python -m pytest -q --cov=.`）：811 passed, 0 failed（16.64s），总覆盖率 89.34%（超过 85.0% 门槛；`migrations.py` 100%、`reports.py` 99%、`simulator_scada_addon.py` 92%）
+- 浏览器端到端实测（Headless Chromium 1440×900）：零控制台报错，覆盖 L0/L1/L2/L3、正平放 AHU、3D 冰机/纯水/变配电、点表导入/错峰排程弹窗与四级报表。
+- **待 Windows 11 真机验证**：单目录 exe 打包完整性（含 16 张 3D 资产）、`v2.1.0 → v2.2.0-rc1` 服务链升级与 Schema v15 → v16 带数据迁移、UAC 自提权（I 项）。
+
 ## [2.1.0] - 2026-11-30
 
 ### 新增：工业组态控制界面 Phase 1（现代 ISA-101 高性能 HMI + 分栋分楼层底座）
