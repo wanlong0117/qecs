@@ -4,7 +4,7 @@ fastapi==0.165.0
 uvicorn==0.54.0
 pydantic==2.14.4
 openpyxl==3.1.5
-reportlab==5.1.1
+reportlab==5.1.2
 pyserial==3.5
 # QECS 2.0：西门子 S7 协议封装（本包 MIT）。它只是薄薄一层 Python，
 # 真正干活的是 **LGPL-3.0** 的 snap7.dll，随包动态加载、未做静态链接，
