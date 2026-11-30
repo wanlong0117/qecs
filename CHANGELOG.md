@@ -2,15 +2,58 @@
 
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0/lang/zh-CN/)。
 
-## [2.0.0] - 2026-11-30（预发布 / pre-release，`rc6`）
+## [2.0.0] - 2026-11-30（预发布 / pre-release，`rc7`）
 
-> ⚠️ **这是预发布版**（`rc6`），不是正式发版。
+> ⚠️ **这是预发布版**（`rc7`），不是正式发版。
 >
-> 本版相对 rc5 **只动前端：一次文件拆分 + 六项 UI 修补**。
-> 后端、S7 通信、写入四道闸、迁移、删除链路**零改动**（`git diff` 核对过），
-> rc5 的已验证项一律不必重跑。
+> 本版相对 rc6 **只改品牌文案**：主看板顶栏副标题 + 侧栏版本 fallback。
+> 后端、前端逻辑、S7、写入四道闸、迁移、删除链路、rc6 的拆分与六项 UI 修补
+> **全部零改动**，rc6 及之前所有已验证项一律不必重跑。
 
-### 一、看板拆分：单文件 2730 行 → 三件
+### rc7 修订（相对 rc6，由真机反馈暴露）
+
+**主看板副标题还在冒充 energy-ems。**
+
+真机反馈原话：「怎么下载下来还是 ems 系统呢，不是 qecs」。查下来产品名、页面标题、
+侧栏、登录卡片都已是 QECS，唯独顶栏 `page-head` 的副标题还是老字样：
+
+```html
+<!-- dashboard/index.html:36 -->
+<div class="page-head"><h1 id="pageTitle">看板</h1><p>Energy Management System</p></div>
+```
+
+品牌是散在 4 个字符串里的，rc4 统一品牌那次（`6d89359`）漏了这一处，
+之后的 review 也没抓到——**逐处 review 守不住这类"文案散落"**。
+
+- 副标题改为 `Quality &amp; Energy Control System`，与登录卡片的
+  `QUALITY & ENERGY CONTROL SYSTEM` 对齐
+- 侧栏版本 fallback 从 `v0.1.8 · MIT` 改为 `v2.0.0 · MIT`
+  （正常由 JS 用 `APP_VERSION` 覆盖，但 JS 失败时会把错误的旧版本号显示给现场）
+
+**新增守卫 ** `test_dashboard_branding_is_fully_renamed_to_qecs`：
+
+| 断言 | 守的是什么 |
+|---|---|
+| `dashboard/` 下所有 html/js 不得出现 `Energy Management System` / `Energy EMS` / `energy-ems` | 品牌散落多处，改一处漏一处 |
+| 主看板 `<title>` 必须以 `QECS` 开头 | 浏览器标签页是第一眼印象 |
+| 侧栏必须保留 `data-tab="workbench"` | 见下 |
+
+最后一条对应同一轮反馈里的第二句「**以前的控制板块也没有了**」。
+经核查这是**误判**：控制板块没有消失，rc4 起它从独立页 `/qecs.html`
+并入了主看板侧栏的「控制工作台」页签（`#tab-workbench`），在侧栏第 7 项。
+但用户当时拿的是 `bf07512` 那个 **UI 重设计之前**的旧包——那个构建的主看板
+确实是 `Energy EMS`、且 `workbench` 命中 **0 次**，所以「还是 ems」和
+「控制板块没了」是同一个原因。守卫仍然值得加：入口一丢就等于功能消失。
+
+> **分发提醒**：夸克网盘根目录曾同时存在
+> `0-qecs-dev-bf07512-win11-x64.zip`（UI 重设计前）与 `QECS/qecs-v2.0.0-rcN-*.zip`，
+> 名字相近、前者还排在前面，是本轮误装的直接原因。只认 `QECS` 文件夹。
+
+测试 **765 → 766**（+1 条品牌守卫）。
+
+### rc6 修订（相对 rc5：一次文件拆分 + 六项 UI 修补）
+
+#### 一、看板拆分：单文件 2730 行 → 三件
 
 1. **`dashboard/index.html` 拆成 `index.html` + `app.js` + `app.css`**（`fab7812`）
    - 2730 行 / 159KB → 365 行外壳 + 1885 行脚本 + 482 行样式。
@@ -30,7 +73,7 @@
      各加 `app.js` / `app.css`。漏打的表现是**页面能打开但全白**——HTML 正常返回，
      静态资源 404 只打在控制台，而发布包校验当时也查不出来。现在两处都有守护。
 
-### 二、UI 六项修补（B5）
+#### 二、UI 六项修补（B5）
 
 2. **`prefers-reduced-motion` 支持**（此前完全缺失）：系统开「减少动态效果」后
    `animation` / `transition` 全停、按压位移取消、滚动改瞬时。是「不动」而非「变快」。
@@ -53,7 +96,7 @@
 > 再用花括号配平取块体、最后断言块内真有 `animation: none` 之类的实际声明**——
 > 避免「注释里提过一句就算通过」的假绿。
 
-### 验证
+#### 验证
 
 - `pytest` **765 passed**，总覆盖率 **89.56%**（门槛 85%）；
   `api_control.py` 92%、`control.py` 96%、`fk_graph.py` 90%。
