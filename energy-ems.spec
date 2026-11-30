@@ -31,6 +31,8 @@ datas = [
     # ISA-101 现代 HMI / SCADA 组态前端资源
     ("dashboard/scada/scada.css", "dashboard/scada"),
     ("dashboard/scada/ahu_svg.js", "dashboard/scada"),
+    ("dashboard/scada/maps_svg.js", "dashboard/scada"),
+    ("dashboard/scada/templates_hvac_plant.js", "dashboard/scada"),
     ("dashboard/scada/scada.js", "dashboard/scada"),
     # /docs 的 Swagger UI 资源：纯内网工控机打不开 CDN，必须随包分发。
     # 目录结构要与 StaticFiles(directory=resource_dir()/dashboard) 的挂载点一致，

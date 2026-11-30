@@ -38,13 +38,22 @@
     fullscreen: false,
     sidebarCollapsed: false,
     treeMode: "space",
+    viewMode: "site",
     user: { username: "admin", level: 4 },
     tree: null,
     defaultDeviceId: null,
     activeBuildingCode: "A",
     activeFloorNo: "2F",
+    activeFloorNodeId: null,
     activeDeviceId: null,
+    lastDeviceId: null,
     deviceData: null,
+    overviewData: null,
+    floorData: null,
+    chillerPlantData: null,
+    editMode: false,
+    pendingNodeCoords: {},
+    pendingDeviceCoords: {},
     alarms: [],
     unackCount: 0,
     drawerPoint: null,
@@ -59,6 +68,7 @@
     sseRetryDelay: 3000,
     transportMode: "none",
     pollTimer: null,
+    viewRefreshTimer: null,
     clockTimer: null,
     toastTimer: null,
     onEscKey: null,
@@ -145,6 +155,9 @@
       '  <div class="scada-toast" id="sc-toast" hidden></div>',
       '  <header class="scada-topbar">',
       '    <div class="scada-nav-groups">',
+      '      <div class="scada-seg" role="tablist" aria-label="园区总览">',
+      '        <button type="button" class="scada-seg-btn active" id="sc-site-tab">园区总览</button>',
+      '      </div>',
       '      <div class="scada-seg" id="sc-building-tabs" role="tablist" aria-label="栋别切换"></div>',
       '      <div class="scada-seg" id="sc-floor-tabs" role="tablist" aria-label="楼层切换"></div>',
       '    </div>',
@@ -167,6 +180,11 @@
       '      <div class="scada-tree-list" id="sc-tree-list"></div>',
       '    </aside>',
       '    <section class="scada-stage">',
+      '      <div class="scada-view-bar" id="sc-view-bar">',
+      '        <nav class="scada-breadcrumb" id="sc-breadcrumb" aria-label="工艺层级导航"></nav>',
+      '        <div class="scada-view-actions" id="sc-view-actions"></div>',
+      '        <input type="file" id="sc-map-file-input" accept=".svg,.png,.jpg,.jpeg,.webp" hidden>',
+      '      </div>',
       '      <div class="scada-stage-scroll" id="sc-stage-scroll">',
       '        <div class="scada-svg-host" id="sc-canvas-host"></div>',
       '      </div>',
@@ -236,6 +254,7 @@
       ackAllBtn.disabled = Number(S.user.level) < 1;
       ackAllBtn.title = Number(S.user.level) < 1 ? "L0 只读权限无法确认告警" : "一键确认全部未确认告警";
     }
+    renderViewBar();
   }
 
   function findBuilding(code) {
@@ -256,15 +275,20 @@
 
   function renderTopTabs() {
     if (!S.rootEl || !S.tree) return;
+    var siteBtn = S.rootEl.querySelector("#sc-site-tab");
     var bHost = S.rootEl.querySelector("#sc-building-tabs");
     var fHost = S.rootEl.querySelector("#sc-floor-tabs");
     if (!bHost || !fHost) return;
+
+    if (siteBtn) {
+      siteBtn.classList.toggle("active", S.viewMode === "site");
+    }
 
     var bHtml = [];
     var buildings = S.tree.buildings || [];
     for (var i = 0; i < buildings.length; i++) {
       var b = buildings[i];
-      var active = b.code === S.activeBuildingCode ? " active" : "";
+      var active = (S.viewMode !== "site" && b.code === S.activeBuildingCode) ? " active" : "";
       var badge = b.alarm_count > 0 ? '<span class="scada-badge-cnt">' + b.alarm_count + "</span>" : "";
       bHtml.push(
         '<button type="button" class="scada-seg-btn' + active + '" data-bcode="' + esc(b.code) + '">' +
@@ -278,7 +302,7 @@
     var fHtml = [];
     for (var j = 0; j < floors.length; j++) {
       var fl = floors[j];
-      var fActive = fl.floor_no === S.activeFloorNo ? " active" : "";
+      var fActive = ((S.viewMode === "floor" || S.viewMode === "device") && fl.floor_no === S.activeFloorNo) ? " active" : "";
       var fBadge = fl.alarm_count > 0 ? '<span class="scada-badge-cnt">' + fl.alarm_count + "</span>" : "";
       var label = FLOOR_LABELS[fl.floor_no] || fl.name || fl.floor_no;
       fHtml.push(
@@ -301,13 +325,13 @@
         var b = buildings[i];
         html.push('<div class="scada-tree-group">');
         html.push(
-          '<div class="scada-tree-group-title"><span>' + esc(b.name) +
+          '<div class="scada-tree-group-title" data-tree-b-head="' + esc(b.code) + '" title="点击查看 ' + esc(b.name) + ' 楼层平面图"><span>' + esc(b.name) +
           '</span><span class="scada-num">' + b.online_count + "/" + b.device_count + "</span></div>"
         );
         var floors = b.floors || [];
         for (var j = 0; j < floors.length; j++) {
           var fl = floors[j];
-          var isCurFloor = (b.code === S.activeBuildingCode && fl.floor_no === S.activeFloorNo);
+          var isCurFloor = ((S.viewMode === "floor" || S.viewMode === "device") && b.code === S.activeBuildingCode && fl.floor_no === S.activeFloorNo);
           html.push(
             '<div class="scada-tree-floor-label' + (isCurFloor ? " active" : "") +
             '" data-tree-b="' + esc(b.code) + '" data-tree-f="' + esc(fl.floor_no) + '">' +
@@ -316,7 +340,7 @@
           );
           for (var k = 0; k < fl.devices.length; k++) {
             var d = fl.devices[k];
-            var devActive = d.id === S.activeDeviceId ? " active" : "";
+            var devActive = (S.viewMode === "device" && d.id === S.activeDeviceId) ? " active" : "";
             var dotCls = d.alarm_count > 0 ? "alarm" : (d.online ? "online" : "");
             var alBadge = d.alarm_count > 0 ? '<span class="scada-badge-cnt">' + d.alarm_count + "</span>" : "";
             html.push(
@@ -343,7 +367,7 @@
         }
         for (var n = 0; n < list.length; n++) {
           var dev = list[n];
-          var dActive = dev.id === S.activeDeviceId ? " active" : "";
+          var dActive = (S.viewMode === "device" && dev.id === S.activeDeviceId) ? " active" : "";
           var dDot = dev.alarm_count > 0 ? "alarm" : (dev.online ? "online" : "");
           var dBadge = dev.alarm_count > 0 ? '<span class="scada-badge-cnt">' + dev.alarm_count + "</span>" : "";
           html.push(
@@ -466,115 +490,146 @@
     var bar = S.rootEl.querySelector("#sc-quick-bar");
     if (!bar) return;
     var pts = data && data.points;
-    if (!pts) {
+    if (!pts || S.viewMode !== "device") {
       bar.hidden = true;
       bar.innerHTML = "";
       return;
     }
 
-    var tempSp = resolvePointByRole(pts, "temp_sp");
-    var rhSp = resolvePointByRole(pts, "rh_sp");
-    var sfCmd = resolvePointByRole(pts, "sf_cmd");
-    var sfFreqSp = resolvePointByRole(pts, "sf_freq_sp");
-    var sfFreqFb = resolvePointByRole(pts, "sf_freq_fb");
-    var sfRunPt = resolvePointByRole(pts, "sf_run");
-    var sfFaultPt = resolvePointByRole(pts, "sf_fault");
-    var rfCmd = resolvePointByRole(pts, "rf_cmd");
-    var rfFreqSp = resolvePointByRole(pts, "rf_freq_sp");
-    var rfFreqFb = resolvePointByRole(pts, "rf_freq_fb");
-    var rfRunPt = resolvePointByRole(pts, "rf_run");
-    var rfFaultPt = resolvePointByRole(pts, "rf_fault");
-    var cwSp = resolvePointByRole(pts, "cw_valve_sp");
-    var cwFb = resolvePointByRole(pts, "cw_valve_fb");
-    var modeAuto = resolvePointByRole(pts, "mode_auto");
-
+    var eqType = String((data.device && data.device.equipment_type) || "").toLowerCase();
     var items = [];
-    if (tempSp || rhSp || sfCmd || sfFreqSp || rfCmd || rfFreqSp || cwSp || modeAuto) {
-      if (tempSp) {
-        items.push(
-          '<div class="scada-qb-item highlight">' +
-          '  <span class="scada-qb-label">温度设定</span>' +
-          '  <span class="scada-qb-val scada-num">' + esc(fmtPointVal(tempSp, "--")) + " " + esc(tempSp.unit || "℃") + "</span>" +
-          '  <button type="button" class="scada-qb-btn primary" data-qb-role="temp_sp">⚙ 设置</button>' +
-          "</div>"
-        );
-      }
-      if (rhSp) {
-        items.push(
-          '<div class="scada-qb-item highlight">' +
-          '  <span class="scada-qb-label">湿度设定</span>' +
-          '  <span class="scada-qb-val ok scada-num">' + esc(fmtPointVal(rhSp, "--")) + " " + esc(rhSp.unit || "%") + "</span>" +
-          '  <button type="button" class="scada-qb-btn primary" data-qb-role="rh_sp">⚙ 设置</button>' +
-          "</div>"
-        );
-      }
-      if (sfCmd || sfFreqSp) {
-        var sfFault = sfFaultPt && Number(sfFaultPt.value || 0) >= 0.5;
-        var sfRun = sfRunPt && Number(sfRunPt.value || 0) >= 0.5;
-        var sfCls = sfFault ? "err" : (sfRun ? "ok" : "muted");
-        var sfSt = sfFault ? "故障" : (sfRun ? "运行" : "停机");
-        var sfHz = fmtPointVal(sfFreqFb || sfFreqSp, "--");
-        items.push(
-          '<div class="scada-qb-item">' +
-          '  <span class="scada-qb-label">送风机</span>' +
-          '  <span class="scada-qb-val ' + sfCls + ' scada-num">' + sfSt + " " + esc(sfHz) + " Hz</span>" +
-          (sfCmd ? '  <button type="button" class="scada-qb-btn subtle" data-qb-role="sf_cmd">启停</button>' : "") +
-          (sfFreqSp ? '  <button type="button" class="scada-qb-btn" data-qb-role="sf_freq_sp">调频</button>' : "") +
-          "</div>"
-        );
-      }
-      if (rfCmd || rfFreqSp) {
-        var rfFault = rfFaultPt && Number(rfFaultPt.value || 0) >= 0.5;
-        var rfRun = rfRunPt && Number(rfRunPt.value || 0) >= 0.5;
-        var rfCls = rfFault ? "err" : (rfRun ? "ok" : "muted");
-        var rfSt = rfFault ? "故障" : (rfRun ? "运行" : "停机");
-        var rfHz = fmtPointVal(rfFreqFb || rfFreqSp, "--");
-        items.push(
-          '<div class="scada-qb-item">' +
-          '  <span class="scada-qb-label">回风机</span>' +
-          '  <span class="scada-qb-val ' + rfCls + ' scada-num">' + rfSt + " " + esc(rfHz) + " Hz</span>" +
-          (rfCmd ? '  <button type="button" class="scada-qb-btn subtle" data-qb-role="rf_cmd">启停</button>' : "") +
-          (rfFreqSp ? '  <button type="button" class="scada-qb-btn" data-qb-role="rf_freq_sp">调频</button>' : "") +
-          "</div>"
-        );
-      }
+    var usedIds = {};
+
+    function markUsed(pt) {
+      if (pt && pt.id != null) usedIds[String(pt.id)] = true;
+    }
+
+    function addAnalogItem(role, label, unitFallback, highlight, btnText) {
+      var pt = resolvePointByRole(pts, role);
+      if (!pt) return;
+      markUsed(pt);
+      var unit = pt.unit || unitFallback || "";
+      items.push(
+        '<div class="scada-qb-item' + (highlight ? " highlight" : "") + '">' +
+        '  <span class="scada-qb-label">' + esc(label) + "</span>" +
+        '  <span class="scada-qb-val scada-num">' + esc(fmtPointVal(pt, "--")) + (unit ? " " + esc(unit) : "") + "</span>" +
+        '  <button type="button" class="scada-qb-btn' + (highlight ? " primary" : "") + '" data-qb-role="' + esc(role) + '">' + esc(btnText || "设置") + "</button>" +
+        "</div>"
+      );
+    }
+
+    function addBoolItem(role, label, onTxt, offTxt, btnText, warnOff) {
+      var pt = resolvePointByRole(pts, role);
+      if (!pt) return;
+      markUsed(pt);
+      var isOn = Number(pt.value != null ? pt.value : 0) >= 0.5;
+      var cls = isOn ? "ok" : (warnOff ? "warn" : "muted");
+      items.push(
+        '<div class="scada-qb-item">' +
+        '  <span class="scada-qb-label">' + esc(label) + "</span>" +
+        '  <span class="scada-qb-val ' + cls + '">' + esc(isOn ? onTxt : offTxt) + "</span>" +
+        '  <button type="button" class="scada-qb-btn subtle" data-qb-role="' + esc(role) + '">' + esc(btnText || "切换") + "</button>" +
+        "</div>"
+      );
+    }
+
+    function addMotorItem(label, cmdRole, freqSpRole, freqFbRole, runRole, faultRole) {
+      var cmdPt = resolvePointByRole(pts, cmdRole);
+      var freqSpPt = freqSpRole ? resolvePointByRole(pts, freqSpRole) : null;
+      if (!cmdPt && !freqSpPt) return;
+      markUsed(cmdPt);
+      markUsed(freqSpPt);
+      var freqFbPt = freqFbRole ? resolvePointByRole(pts, freqFbRole) : null;
+      var runPt = runRole ? resolvePointByRole(pts, runRole) : null;
+      var faultPt = faultRole ? resolvePointByRole(pts, faultRole) : null;
+      var isFault = faultPt && Number(faultPt.value || 0) >= 0.5;
+      var isRun = runPt ? Number(runPt.value || 0) >= 0.5 : (cmdPt && Number(cmdPt.value || 0) >= 0.5);
+      var cls = isFault ? "err" : (isRun ? "ok" : "muted");
+      var st = isFault ? "故障" : (isRun ? "运行" : "停机");
+      var hzPart = (freqFbPt || freqSpPt) ? (" " + esc(fmtPointVal(freqFbPt || freqSpPt, "--")) + " Hz") : "";
+      items.push(
+        '<div class="scada-qb-item">' +
+        '  <span class="scada-qb-label">' + esc(label) + "</span>" +
+        '  <span class="scada-qb-val ' + cls + ' scada-num">' + st + hzPart + "</span>" +
+        (cmdPt ? '  <button type="button" class="scada-qb-btn subtle" data-qb-role="' + esc(cmdRole) + '">启停</button>' : "") +
+        (freqSpPt ? '  <button type="button" class="scada-qb-btn" data-qb-role="' + esc(freqSpRole) + '">调频</button>' : "") +
+        "</div>"
+      );
+    }
+
+    if (eqType === "ahu" || resolvePointByRole(pts, "sf_cmd") || resolvePointByRole(pts, "rf_cmd")) {
+      addAnalogItem("temp_sp", "温度设定", "℃", true, "⚙ 设置");
+      addAnalogItem("rh_sp", "湿度设定", "%", true, "⚙ 设置");
+      addMotorItem("送风机", "sf_cmd", "sf_freq_sp", "sf_freq_fb", "sf_run", "sf_fault");
+      addMotorItem("回风机", "rf_cmd", "rf_freq_sp", "rf_freq_fb", "rf_run", "rf_fault");
+      var cwSp = resolvePointByRole(pts, "cw_valve_sp");
+      var cwFb = resolvePointByRole(pts, "cw_valve_fb");
       if (cwSp) {
-        var cwValTxt = fmtPointVal(cwFb || cwSp, "--");
+        markUsed(cwSp);
         items.push(
           '<div class="scada-qb-item">' +
           '  <span class="scada-qb-label">冷水阀</span>' +
-          '  <span class="scada-qb-val scada-num">' + esc(cwValTxt) + " %</span>" +
+          '  <span class="scada-qb-val scada-num">' + esc(fmtPointVal(cwFb || cwSp, "--")) + " %</span>" +
           '  <button type="button" class="scada-qb-btn" data-qb-role="cw_valve_sp">设置</button>' +
           "</div>"
         );
       }
-      if (modeAuto) {
-        var isAuto = Number(modeAuto.value != null ? modeAuto.value : 1) >= 0.5;
-        items.push(
-          '<div class="scada-qb-item">' +
-          '  <span class="scada-qb-label">控制模式</span>' +
-          '  <span class="scada-qb-val ' + (isAuto ? "" : "warn") + '">' + (isAuto ? "自动 PID" : "手动覆写") + "</span>" +
-          '  <button type="button" class="scada-qb-btn" data-qb-role="mode_auto">切换</button>' +
-          "</div>"
-        );
-      }
-    } else {
-      var keys = Object.keys(pts);
-      for (var i = 0; i < keys.length; i++) {
-        var k = keys[i];
-        var pt = pts[k];
-        if (!pt || !pt.is_writable) continue;
-        var valStr = pt.data_type === "bool"
-          ? (Number(pt.value || 0) >= 0.5 ? "开 (1)" : "关 (0)")
-          : (fmtPointVal(pt, "--") + (pt.unit ? " " + pt.unit : ""));
-        items.push(
-          '<div class="scada-qb-item">' +
-          '  <span class="scada-qb-label">' + esc(pt.name || k) + "</span>" +
-          '  <span class="scada-qb-val scada-num">' + esc(valStr) + "</span>" +
-          '  <button type="button" class="scada-qb-btn" data-qb-key="' + esc(k) + '">设置</button>' +
-          "</div>"
-        );
-      }
+      addBoolItem("mode_auto", "控制模式", "自动 PID", "手动覆写", "切换", true);
+    } else if (eqType === "ah") {
+      addAnalogItem("temp_sp", "送风温度设定", "℃", true, "⚙ 设置");
+      addMotorItem("风柜风机", "fan_cmd", "fan_freq_sp", "fan_freq_fb", "fan_run", "fan_fault");
+      addAnalogItem("valve_cmd", "盘管水阀", "%", false, "设置");
+      addBoolItem("mode_auto", "控制模式", "自动 PID", "手动覆写", "切换", true);
+    } else if (eqType === "mau") {
+      addAnalogItem("supply_temp_sp", "送风温度设定", "℃", true, "⚙ 设置");
+      addAnalogItem("dew_temp_sp", "露点温度设定", "℃", true, "⚙ 设置");
+      addMotorItem("新风机", "fan_cmd", "fan_freq_sp", "fan_freq_fb", "fan_run", "fan_fault");
+      addAnalogItem("oa_damper_cmd", "新风阀开度", "%", false, "设置");
+      addBoolItem("mode_auto", "控制模式", "自动 PID", "手动覆写", "切换", true);
+    } else if (eqType === "exhaust_scrubber") {
+      addAnalogItem("duct_press_sp", "风管静压设定", "Pa", true, "⚙ 设置");
+      addMotorItem("排风机", "fan_cmd", "fan_freq_sp", "fan_freq_fb", "fan_run", "fan_fault");
+      addBoolItem("circ_pump_cmd", "循环喷淋泵", "运行", "停机", "启停", false);
+      addBoolItem("dosing_cmd", "酸碱加药泵", "投运", "停机", "启停", false);
+      addBoolItem("mode_auto", "控制模式", "自动 PID", "手动覆写", "切换", true);
+    } else if (eqType === "chiller") {
+      addAnalogItem("chw_temp_sp", "冷冻出水设定", "℃", true, "⚙ 设置");
+      addAnalogItem("demand_limit_sp", "需量上限", "%", false, "设置");
+      addMotorItem("冷水主机", "start_stop_cmd", null, null, "run_status", "fault_status");
+      addBoolItem("group_mode", "群控模式", "联控自动", "单机本地", "切换", true);
+    } else if (eqType === "heat_pump") {
+      addAnalogItem("tank_temp_sp", "水箱温度设定", "℃", true, "⚙ 设置");
+      addMotorItem("热泵主机", "start_stop_cmd", null, null, "run_status", "fault_status");
+      addBoolItem("work_mode", "工作模式", "制热优先", "制冷/经济", "切换", false);
+      addBoolItem("pump_cmd", "循环水泵", "运行", "停机", "启停", false);
+    } else if (eqType === "cooling_tower") {
+      addAnalogItem("outlet_temp_sp", "出水温度设定", "℃", true, "⚙ 设置");
+      addMotorItem("冷塔风机", "fan_cmd", "fan_freq_sp", "fan_freq_fb", "fan_run", "fan_fault");
+      addBoolItem("makeup_valve_cmd", "补水电磁阀", "开启", "关闭", "切换", false);
+      addBoolItem("blowdown_valve_cmd", "排污电磁阀", "开启", "关闭", "切换", false);
+    } else if (eqType === "pump_station") {
+      addAnalogItem("press_sp", "管网压差设定", "kPa", true, "⚙ 设置");
+      addMotorItem("变频水泵", "pump_cmd", "freq_sp", "freq_fb", "pump_run", "pump_fault");
+      addBoolItem("lead_lag_mode", "主备联锁", "一用一备", "单泵独立", "切换", false);
+      addBoolItem("auto_rotate", "自动轮换", "已启用", "已关闭", "切换", false);
+    }
+
+    var keys = Object.keys(pts);
+    for (var i = 0; i < keys.length; i++) {
+      var k = keys[i];
+      var pt = pts[k];
+      if (!pt || !pt.is_writable) continue;
+      if (pt.id != null && usedIds[String(pt.id)]) continue;
+      var valStr = pt.data_type === "bool"
+        ? (Number(pt.value || 0) >= 0.5 ? "开 (1)" : "关 (0)")
+        : (fmtPointVal(pt, "--") + (pt.unit ? " " + pt.unit : ""));
+      items.push(
+        '<div class="scada-qb-item">' +
+        '  <span class="scada-qb-label">' + esc(pt.name || k) + "</span>" +
+        '  <span class="scada-qb-val scada-num">' + esc(valStr) + "</span>" +
+        '  <button type="button" class="scada-qb-btn" data-qb-key="' + esc(k) + '">' + (pt.data_type === "bool" ? "切换" : "设置") + "</button>" +
+        "</div>"
+      );
     }
 
     if (items.length === 0) {
@@ -591,12 +646,19 @@
     var host = S.rootEl.querySelector("#sc-canvas-host");
     if (!host) return;
     var dev = data.device || {};
-    var isAhu = dev.template_id === "ahu_v1" || dev.equipment_type === "ahu";
+    var eqType = String(dev.equipment_type || "").toLowerCase();
+    var isAhu = dev.template_id === "ahu_v1" || eqType === "ahu";
     if (isAhu && window.QecsAhuSvg) {
       if (incremental && host.querySelector(".scada-ahu-svg")) {
         window.QecsAhuSvg.update(host, data);
       } else {
         window.QecsAhuSvg.render(host, data, openDrawer);
+      }
+    } else if (window.QecsHvacTemplates && window.QecsHvacTemplates.supports(eqType)) {
+      if (incremental && host.querySelector('.scada-hvac-svg[data-eq-type="' + eqType + '"]')) {
+        window.QecsHvacTemplates.update(host, data);
+      } else {
+        window.QecsHvacTemplates.render(host, data, openDrawer);
       }
     } else {
       renderGenericDevice(data);
@@ -979,9 +1041,18 @@
     return 1.006 * tC + w * (2501 + 1.86 * tC);
   }
 
-  function openPsychrometricModal() {
+  async function openPsychrometricModal() {
     S.modalKind = "psychro";
-    var pts = (S.deviceData && S.deviceData.points) || {};
+    var srcData = S.deviceData;
+    var fallbackDevId = S.activeDeviceId || S.lastDeviceId || S.defaultDeviceId;
+    if ((!srcData || !srcData.points) && fallbackDevId) {
+      try {
+        srcData = await req("/api/scada/device/" + fallbackDevId);
+      } catch (e) {
+        srcData = null;
+      }
+    }
+    var pts = (srcData && srcData.points) || {};
     var tRet = pts.return_temp && pts.return_temp.value != null ? Number(pts.return_temp.value) : 25.2;
     var rhRet = pts.return_rh && pts.return_rh.value != null ? Number(pts.return_rh.value) : 53.0;
     var tSup = pts.supply_temp && pts.supply_temp.value != null ? Number(pts.supply_temp.value) : 21.8;
@@ -1064,21 +1135,21 @@
       '</div>'
     ].join("");
 
-    showModal("空气焓湿图 · Psychrometric Chart (" + ((S.deviceData && S.deviceData.device && S.deviceData.device.name) || "A-AHU-203") + ")", svg, false);
+    showModal("空气焓湿图 · Psychrometric Chart (" + ((srcData && srcData.device && srcData.device.name) || "A-AHU-203") + ")", svg, false);
   }
 
   async function openHistoryTrendModal(minutes) {
     S.modalKind = "history-trend";
     var mins = minutes || 60;
-    var devId = S.activeDeviceId || S.defaultDeviceId;
+    var devId = S.activeDeviceId || S.lastDeviceId || S.defaultDeviceId;
     if (!devId) {
-      showToast("当前无选中设备", true);
+      showToast("当前无可用设备", true);
       return;
     }
     var modal = showModal("多点位历史曲线", '<div style="padding:24px;text-align:center;color:var(--sc-text-dim)">正在加载近 ' + mins + ' 分钟历史数据...</div>', false);
     if (!modal) return;
     try {
-      var pts = (S.deviceData && S.deviceData.points) || {};
+      var pts = (S.deviceData && S.deviceData.device && Number(S.deviceData.device.id) === Number(devId) && S.deviceData.points) || {};
       var preferRoles = ["supply_temp", "supply_rh", "cw_valve_fb", "sf_freq_fb", "hepa_dp"];
       var ids = [];
       for (var i = 0; i < preferRoles.length; i++) {
@@ -1359,18 +1430,452 @@
     }
   }
 
+  /* ---------------- 4-Level View Engine (L0 Site / L1 Floor / L2 Plant / L3 Device) ---------------- */
+  function hideQuickBar() {
+    if (!S.rootEl) return;
+    var qbar = S.rootEl.querySelector("#sc-quick-bar");
+    if (qbar) {
+      qbar.hidden = true;
+      qbar.innerHTML = "";
+    }
+  }
+
+  function appendMapCacheBust(url) {
+    if (!url) return "";
+    var sep = url.indexOf("?") >= 0 ? "&" : "?";
+    return url + sep + "v=" + Date.now();
+  }
+
+  function isChillerPlantEligibleFloor(floorData) {
+    if (!floorData) return false;
+    var fn = String(floorData.floor_no || "").toUpperCase().trim();
+    if (fn === "B1" || fn === "RF") return true;
+    var devs = Array.isArray(floorData.devices) ? floorData.devices : [];
+    for (var i = 0; i < devs.length; i++) {
+      var eq = String((devs[i] && devs[i].equipment_type) || "").toLowerCase();
+      if (eq === "chiller" || eq === "pump_station" || eq === "cooling_tower") return true;
+    }
+    return false;
+  }
+
+  function isChillerPlantDevice(dev) {
+    if (!dev) return false;
+    var eq = String(dev.equipment_type || "").toLowerCase();
+    return eq === "chiller" || eq === "pump_station" || eq === "cooling_tower";
+  }
+
+  function getDefaultFloorForBuilding(code) {
+    var b = findBuilding(code);
+    if (b && b.floors && b.floors.length) {
+      var withDev = b.floors.find(function (f) { return f.devices && f.devices.length > 0; });
+      return withDev ? withDev.floor_no : b.floors[0].floor_no;
+    }
+    return "1F";
+  }
+
+  function renderViewBar() {
+    if (!S.rootEl) return;
+    var crumbEl = S.rootEl.querySelector("#sc-breadcrumb");
+    var actEl = S.rootEl.querySelector("#sc-view-actions");
+    if (!crumbEl || !actEl) return;
+
+    var curB = findBuilding(S.activeBuildingCode);
+    var bName = (curB && curB.name) || (S.activeBuildingCode ? (S.activeBuildingCode + "栋") : "A栋");
+    var fLabel = FLOOR_LABELS[S.activeFloorNo] || S.activeFloorNo || "1F";
+    var crumbs = [];
+
+    if (S.viewMode === "site") {
+      crumbs.push('<span class="scada-crumb-cur">园区总览</span>');
+    } else if (S.viewMode === "floor") {
+      crumbs.push('<button type="button" class="scada-crumb-btn" data-crumb="site">园区总览</button>');
+      crumbs.push('<span class="scada-crumb-sep">&gt;</span>');
+      crumbs.push('<button type="button" class="scada-crumb-btn" data-crumb="building">' + esc(bName) + "</button>");
+      crumbs.push('<span class="scada-crumb-sep">&gt;</span>');
+      crumbs.push('<span class="scada-crumb-cur">' + esc(fLabel) + "</span>");
+    } else if (S.viewMode === "chiller_plant") {
+      crumbs.push('<button type="button" class="scada-crumb-btn" data-crumb="site">园区总览</button>');
+      crumbs.push('<span class="scada-crumb-sep">&gt;</span>');
+      crumbs.push('<button type="button" class="scada-crumb-btn" data-crumb="building">' + esc(bName) + "</button>");
+      crumbs.push('<span class="scada-crumb-sep">&gt;</span>');
+      crumbs.push('<span class="scada-crumb-cur">冷站群控总图 (L2)</span>');
+    } else {
+      var devName = (S.deviceData && S.deviceData.device && S.deviceData.device.name) || ("设备 #" + (S.activeDeviceId || ""));
+      crumbs.push('<button type="button" class="scada-crumb-btn" data-crumb="site">园区总览</button>');
+      crumbs.push('<span class="scada-crumb-sep">&gt;</span>');
+      crumbs.push('<button type="button" class="scada-crumb-btn" data-crumb="building">' + esc(bName) + "</button>");
+      crumbs.push('<span class="scada-crumb-sep">&gt;</span>');
+      crumbs.push('<button type="button" class="scada-crumb-btn" data-crumb="floor">' + esc(fLabel) + "</button>");
+      crumbs.push('<span class="scada-crumb-sep">&gt;</span>');
+      crumbs.push('<span class="scada-crumb-cur">' + esc(devName) + "</span>");
+    }
+    crumbEl.innerHTML = crumbs.join("");
+
+    var canEdit = Number(S.user.level) >= 3;
+    var disabledAttr = canEdit ? "" : ' disabled title="需 L3 工艺工程师及以上权限"';
+    var acts = [];
+
+    if (S.viewMode === "site" || S.viewMode === "floor") {
+      var hasCustomMap = S.viewMode === "site"
+        ? Boolean(S.overviewData && S.overviewData.site_map_url)
+        : Boolean(S.floorData && S.floorData.map_url);
+
+      if (S.editMode) {
+        acts.push('<button type="button" class="scada-action-btn primary" data-va="save-layout">保存布局</button>');
+        acts.push('<button type="button" class="scada-action-btn" data-va="cancel-edit">取消</button>');
+      } else {
+        acts.push('<button type="button" class="scada-action-btn" data-va="upload-map"' + disabledAttr + ">替换底图</button>");
+        if (hasCustomMap) {
+          acts.push('<button type="button" class="scada-action-btn danger" data-va="reset-map"' + disabledAttr + ">恢复默认底图</button>");
+        }
+        acts.push('<button type="button" class="scada-action-btn" data-va="enter-edit"' + disabledAttr + ">编辑布局</button>");
+      }
+
+      if (S.viewMode === "floor" && isChillerPlantEligibleFloor(S.floorData)) {
+        acts.push('<button type="button" class="scada-action-btn accent" data-va="open-chiller-plant">冷站群控总图 (L2)</button>');
+      }
+    } else if (S.viewMode === "device") {
+      if (S.deviceData && isChillerPlantDevice(S.deviceData.device)) {
+        acts.push('<button type="button" class="scada-action-btn accent" data-va="open-chiller-plant">冷站群控总图 (L2)</button>');
+      }
+    } else if (S.viewMode === "chiller_plant") {
+      acts.push('<button type="button" class="scada-action-btn" data-va="back-floor">返回楼层平面图 (L1)</button>');
+    }
+
+    actEl.innerHTML = acts.join("");
+  }
+
+  function renderCurrentMapCanvas() {
+    if (!S.rootEl) return;
+    var host = S.rootEl.querySelector("#sc-canvas-host");
+    if (!host || !window.QecsScadaMaps) return;
+
+    if (S.viewMode === "site" && S.overviewData) {
+      window.QecsScadaMaps.renderSiteOverview(host, S.overviewData, {
+        editMode: S.editMode,
+        onSelectBuilding: function (code) {
+          if (!code) return;
+          openFloorView(code, getDefaultFloorForBuilding(code), false);
+        },
+        onDragBuilding: function (code, nx, ny) {
+          if (!code) return;
+          S.pendingNodeCoords[code] = { pos_x: nx, pos_y: ny };
+          var bList = (S.overviewData && S.overviewData.buildings) || [];
+          for (var i = 0; i < bList.length; i++) {
+            if (bList[i].code === code) {
+              bList[i].pos_x = nx;
+              bList[i].pos_y = ny;
+              break;
+            }
+          }
+        }
+      });
+    } else if (S.viewMode === "floor" && S.floorData) {
+      window.QecsScadaMaps.renderFloorMap(host, S.floorData, {
+        editMode: S.editMode,
+        onSelectDevice: function (devId) {
+          if (devId) selectDevice(devId);
+        },
+        onDragDevice: function (devId, nx, ny) {
+          if (devId == null) return;
+          S.pendingDeviceCoords[String(devId)] = { pos_x: nx, pos_y: ny };
+          var dList = (S.floorData && S.floorData.devices) || [];
+          for (var i = 0; i < dList.length; i++) {
+            if (Number(dList[i].id) === Number(devId)) {
+              dList[i].pos_x = nx;
+              dList[i].pos_y = ny;
+              break;
+            }
+          }
+        },
+        onOpenChillerPlant: function (bCode) {
+          openChillerPlantView(bCode || S.activeBuildingCode, false);
+        }
+      });
+    }
+  }
+
+  async function openSiteOverview(silent, cacheBustMap) {
+    if (!S.mounted) return;
+    if (silent && S.editMode) return;
+    if (!silent) {
+      closeDrawer();
+      S.editMode = false;
+      S.pendingNodeCoords = {};
+      S.pendingDeviceCoords = {};
+      S.viewMode = "site";
+      hideQuickBar();
+    }
+    try {
+      var data = await req("/api/scada/overview");
+      if (!S.mounted || S.viewMode !== "site") return;
+      if (silent && S.editMode) return;
+      if (cacheBustMap && data && data.site_map_url) {
+        data.site_map_url = appendMapCacheBust(data.site_map_url);
+      }
+      S.overviewData = data;
+      renderTopTabs();
+      renderTree();
+      renderViewBar();
+      renderCurrentMapCanvas();
+    } catch (e) {
+      if (!silent) showToast("加载园区总览失败：" + e.message, true);
+    }
+  }
+
+  async function openFloorView(buildingCode, floorNo, silent, cacheBustMap) {
+    if (!S.mounted) return;
+    if (silent && S.editMode) return;
+    var b = findBuilding(buildingCode || S.activeBuildingCode);
+    var fl = findFloor(b, floorNo || S.activeFloorNo);
+    if (!b || !fl) {
+      if (!silent) {
+        S.viewMode = "floor";
+        S.activeBuildingCode = buildingCode || S.activeBuildingCode;
+        S.activeFloorNo = floorNo || S.activeFloorNo;
+        renderTopTabs();
+        renderTree();
+        renderViewBar();
+        renderEmptyFloor((b && b.name) || ((buildingCode || "A") + "栋"), FLOOR_LABELS[floorNo] || floorNo || "");
+      }
+      return;
+    }
+
+    if (!silent) {
+      closeDrawer();
+      S.editMode = false;
+      S.pendingNodeCoords = {};
+      S.pendingDeviceCoords = {};
+      S.viewMode = "floor";
+      hideQuickBar();
+    }
+    S.activeBuildingCode = b.code;
+    S.activeFloorNo = fl.floor_no;
+    S.activeFloorNodeId = fl.id;
+
+    try {
+      var data = await req("/api/scada/floor/" + fl.id);
+      if (!S.mounted || S.viewMode !== "floor" || Number(S.activeFloorNodeId) !== Number(fl.id)) return;
+      if (silent && S.editMode) return;
+      if (cacheBustMap && data && data.map_url) {
+        data.map_url = appendMapCacheBust(data.map_url);
+      }
+      S.floorData = data;
+      renderTopTabs();
+      renderTree();
+      renderViewBar();
+      renderCurrentMapCanvas();
+    } catch (e) {
+      if (!silent) showToast("加载楼层平面图失败：" + e.message, true);
+    }
+  }
+
+  async function openChillerPlantView(buildingCode, silent) {
+    if (!S.mounted) return;
+    var bCode = String(buildingCode || S.activeBuildingCode || "A").toUpperCase();
+    if (!silent) {
+      closeDrawer();
+      S.editMode = false;
+      S.pendingNodeCoords = {};
+      S.pendingDeviceCoords = {};
+      S.viewMode = "chiller_plant";
+      S.activeBuildingCode = bCode;
+      hideQuickBar();
+    }
+    try {
+      var data = await req("/api/scada/system/chiller-plant?building_code=" + encodeURIComponent(bCode));
+      if (!S.mounted || S.viewMode !== "chiller_plant") return;
+      S.chillerPlantData = data;
+      renderTopTabs();
+      renderTree();
+      renderViewBar();
+      var host = S.rootEl && S.rootEl.querySelector("#sc-canvas-host");
+      if (host && window.QecsHvacTemplates) {
+        if (silent && host._qecsHvacMode === "chiller_plant") {
+          window.QecsHvacTemplates.updateChillerPlant(host, data);
+        } else {
+          window.QecsHvacTemplates.renderChillerPlant(host, data, {
+            onSelectDevice: function (devId) {
+              if (devId) selectDevice(devId);
+            }
+          });
+        }
+      }
+    } catch (e) {
+      if (!silent) showToast("加载冷站群控总图失败：" + e.message, true);
+    }
+  }
+
+  function currentMapNodeId() {
+    if (S.viewMode === "site") {
+      return S.overviewData && S.overviewData.site_node_id ? Number(S.overviewData.site_node_id) : null;
+    }
+    if (S.viewMode === "floor") {
+      return (S.floorData && S.floorData.floor_node_id)
+        ? Number(S.floorData.floor_node_id)
+        : (S.activeFloorNodeId ? Number(S.activeFloorNodeId) : null);
+    }
+    return null;
+  }
+
+  async function handleMapFileSelected(file) {
+    if (!file) return;
+    if (Number(S.user.level) < 3) {
+      showToast("需 L3 工艺工程师及以上权限方可替换底图", true);
+      return;
+    }
+    var nodeId = currentMapNodeId();
+    if (!nodeId) {
+      showToast("未找到当前地图对应的节点 ID", true);
+      return;
+    }
+    var reader = new FileReader();
+    reader.onload = async function () {
+      try {
+        var res = String(reader.result || "");
+        var commaIdx = res.indexOf(",");
+        var b64 = commaIdx >= 0 ? res.slice(commaIdx + 1) : res;
+        await req("/api/scada/maps/" + nodeId, {
+          method: "POST",
+          body: { filename: file.name, content_base64: b64 }
+        });
+        showToast("底图已热替换成功");
+        if (S.viewMode === "site") {
+          await openSiteOverview(false, true);
+        } else if (S.viewMode === "floor") {
+          await openFloorView(S.activeBuildingCode, S.activeFloorNo, false, true);
+        }
+      } catch (e) {
+        showToast("上传底图失败：" + e.message, true);
+      }
+    };
+    reader.onerror = function () {
+      showToast("读取本地图片文件失败", true);
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function handleResetMap() {
+    if (Number(S.user.level) < 3) {
+      showToast("需 L3 工艺工程师及以上权限方可恢复底图", true);
+      return;
+    }
+    var nodeId = currentMapNodeId();
+    if (!nodeId) return;
+    try {
+      await req("/api/scada/maps/" + nodeId, { method: "DELETE" });
+      showToast("已恢复默认内置矢量底图");
+      if (S.viewMode === "site") {
+        await openSiteOverview(false, false);
+      } else if (S.viewMode === "floor") {
+        await openFloorView(S.activeBuildingCode, S.activeFloorNo, false, false);
+      }
+    } catch (e) {
+      showToast("恢复默认底图失败：" + e.message, true);
+    }
+  }
+
+  async function handleSaveLayout() {
+    if (Number(S.user.level) < 3) {
+      showToast("需 L3 工艺工程师及以上权限方可保存布局", true);
+      return;
+    }
+    try {
+      if (S.viewMode === "site") {
+        var codes = Object.keys(S.pendingNodeCoords);
+        if (codes.length > 0) {
+          var nodeItems = codes.map(function (c) {
+            return {
+              code: c,
+              pos_x: S.pendingNodeCoords[c].pos_x,
+              pos_y: S.pendingNodeCoords[c].pos_y
+            };
+          });
+          await req("/api/scada/layout/nodes", {
+            method: "PUT",
+            body: { items: nodeItems }
+          });
+          showToast("园区建筑布局已保存");
+        } else {
+          showToast("未检测到位置变更，已退出编辑");
+        }
+        S.editMode = false;
+        S.pendingNodeCoords = {};
+        await openSiteOverview(false, false);
+      } else if (S.viewMode === "floor") {
+        var devIds = Object.keys(S.pendingDeviceCoords);
+        if (devIds.length > 0) {
+          var devItems = devIds.map(function (idStr) {
+            return {
+              device_id: Number(idStr),
+              pos_x: S.pendingDeviceCoords[idStr].pos_x,
+              pos_y: S.pendingDeviceCoords[idStr].pos_y
+            };
+          });
+          await req("/api/scada/layout/devices", {
+            method: "PUT",
+            body: { items: devItems }
+          });
+          showToast("楼层设备布局已保存");
+        } else {
+          showToast("未检测到位置变更，已退出编辑");
+        }
+        S.editMode = false;
+        S.pendingDeviceCoords = {};
+        await openFloorView(S.activeBuildingCode, S.activeFloorNo, false, false);
+      }
+    } catch (e) {
+      showToast("保存布局失败：" + e.message, true);
+    }
+  }
+
+  function handleCancelEdit() {
+    S.editMode = false;
+    S.pendingNodeCoords = {};
+    S.pendingDeviceCoords = {};
+    if (S.viewMode === "site") {
+      openSiteOverview(false, false);
+    } else if (S.viewMode === "floor") {
+      openFloorView(S.activeBuildingCode, S.activeFloorNo, false, false);
+    }
+  }
+
+  function stopViewRefreshTimer() {
+    if (S.viewRefreshTimer) {
+      clearInterval(S.viewRefreshTimer);
+      S.viewRefreshTimer = null;
+    }
+  }
+
+  function startViewRefreshTimer() {
+    stopViewRefreshTimer();
+    S.viewRefreshTimer = setInterval(function () {
+      if (!S.mounted || S.editMode || S.modalKind) return;
+      if (S.viewMode === "site") {
+        openSiteOverview(true, false);
+      } else if (S.viewMode === "floor") {
+        openFloorView(S.activeBuildingCode, S.activeFloorNo, true, false);
+      } else if (S.viewMode === "chiller_plant") {
+        openChillerPlantView(S.activeBuildingCode, true);
+      }
+    }, 4000);
+  }
+
   async function loadDeviceDetail(deviceId, incremental) {
     if (!deviceId) return;
     try {
       var data = await req("/api/scada/device/" + deviceId);
+      if (!S.mounted || S.viewMode !== "device") return;
       S.deviceData = data;
       S.activeDeviceId = Number(deviceId);
+      S.lastDeviceId = Number(deviceId);
       if (data && data.device) {
         if (data.device.building_code) S.activeBuildingCode = data.device.building_code;
         if (data.device.floor_no) S.activeFloorNo = data.device.floor_no;
+        if (data.device.floor_node_id) S.activeFloorNodeId = Number(data.device.floor_node_id);
       }
       renderTopTabs();
       renderTree();
+      renderViewBar();
       renderDeviceCanvas(data, incremental);
     } catch (e) {
       showToast("加载设备数据失败：" + e.message, true);
@@ -1380,7 +1885,12 @@
   function selectDevice(deviceId) {
     if (!deviceId) return;
     closeDrawer();
+    S.editMode = false;
+    S.pendingNodeCoords = {};
+    S.pendingDeviceCoords = {};
+    S.viewMode = "device";
     S.activeDeviceId = Number(deviceId);
+    S.lastDeviceId = Number(deviceId);
     loadDeviceDetail(S.activeDeviceId, false);
     if (S.ws && S.ws.readyState === 1) {
       try {
@@ -1394,20 +1904,7 @@
   }
 
   function selectFloor(buildingCode, floorNo) {
-    closeDrawer();
-    S.activeBuildingCode = buildingCode;
-    S.activeFloorNo = floorNo;
-    var b = findBuilding(buildingCode);
-    var fl = findFloor(b, floorNo);
-    renderTopTabs();
-    renderTree();
-    if (fl && fl.devices && fl.devices.length > 0) {
-      selectDevice(fl.devices[0].id);
-    } else {
-      S.activeDeviceId = null;
-      S.deviceData = null;
-      renderEmptyFloor((b && b.name) || (buildingCode + "栋"), FLOOR_LABELS[floorNo] || floorNo);
-    }
+    openFloorView(buildingCode, floorNo, false, false);
   }
 
   function stopPolling() {
@@ -1422,7 +1919,7 @@
     updateWsBadge("poll");
     S.pollTimer = setInterval(function () {
       if (!S.mounted) return;
-      if (S.activeDeviceId) loadDeviceDetail(S.activeDeviceId, true);
+      if (S.viewMode === "device" && S.activeDeviceId) loadDeviceDetail(S.activeDeviceId, true);
       loadAlarms();
     }, 3000);
   }
@@ -1434,7 +1931,7 @@
       S.unackCount = frame.unack_count || 0;
       renderAlarmTicker();
     }
-    if (S.activeDeviceId && Number(frame.device_id) === Number(S.activeDeviceId) && S.deviceData) {
+    if (S.viewMode === "device" && S.activeDeviceId && Number(frame.device_id) === Number(S.activeDeviceId) && S.deviceData) {
       S.deviceData.points = frame.points || S.deviceData.points;
       renderDeviceCanvas(S.deviceData, true);
     }
@@ -1584,17 +2081,18 @@
     var root = S.rootEl;
     if (!root) return;
 
+    var siteTabBtn = root.querySelector("#sc-site-tab");
+    if (siteTabBtn) {
+      siteTabBtn.addEventListener("click", function () {
+        openSiteOverview(false, false);
+      });
+    }
+
     root.querySelector("#sc-building-tabs").addEventListener("click", function (ev) {
       var btn = ev.target.closest("[data-bcode]");
       if (!btn) return;
       var code = btn.getAttribute("data-bcode");
-      var b = findBuilding(code);
-      var targetFloor = "2F";
-      if (b && b.floors) {
-        var withDev = b.floors.find(function (f) { return f.devices && f.devices.length > 0; });
-        targetFloor = withDev ? withDev.floor_no : (b.floors[0] ? b.floors[0].floor_no : "1F");
-      }
-      selectFloor(code, targetFloor);
+      selectFloor(code, getDefaultFloorForBuilding(code));
     });
 
     root.querySelector("#sc-floor-tabs").addEventListener("click", function (ev) {
@@ -1602,6 +2100,65 @@
       if (!btn) return;
       selectFloor(S.activeBuildingCode, btn.getAttribute("data-fno"));
     });
+
+    root.querySelector("#sc-breadcrumb").addEventListener("click", function (ev) {
+      var btn = ev.target.closest("[data-crumb]");
+      if (!btn) return;
+      var crumb = btn.getAttribute("data-crumb");
+      if (crumb === "site") {
+        openSiteOverview(false, false);
+      } else if (crumb === "building") {
+        openFloorView(S.activeBuildingCode, getDefaultFloorForBuilding(S.activeBuildingCode), false, false);
+      } else if (crumb === "floor") {
+        openFloorView(S.activeBuildingCode, S.activeFloorNo, false, false);
+      }
+    });
+
+    root.querySelector("#sc-view-actions").addEventListener("click", function (ev) {
+      var btn = ev.target.closest("[data-va]");
+      if (!btn || btn.disabled) return;
+      var act = btn.getAttribute("data-va");
+      if (act === "upload-map") {
+        if (Number(S.user.level) < 3) {
+          showToast("需 L3 工艺工程师及以上权限方可替换底图", true);
+          return;
+        }
+        var fileInput = root.querySelector("#sc-map-file-input");
+        if (fileInput) {
+          fileInput.value = "";
+          fileInput.click();
+        }
+      } else if (act === "reset-map") {
+        handleResetMap();
+      } else if (act === "enter-edit") {
+        if (Number(S.user.level) < 3) {
+          showToast("需 L3 工艺工程师及以上权限方可编辑布局", true);
+          return;
+        }
+        S.editMode = true;
+        S.pendingNodeCoords = {};
+        S.pendingDeviceCoords = {};
+        renderViewBar();
+        renderCurrentMapCanvas();
+      } else if (act === "save-layout") {
+        handleSaveLayout();
+      } else if (act === "cancel-edit") {
+        handleCancelEdit();
+      } else if (act === "open-chiller-plant") {
+        openChillerPlantView(S.activeBuildingCode, false);
+      } else if (act === "back-floor") {
+        openFloorView(S.activeBuildingCode, S.activeFloorNo || getDefaultFloorForBuilding(S.activeBuildingCode), false, false);
+      }
+    });
+
+    var mapFileInput = root.querySelector("#sc-map-file-input");
+    if (mapFileInput) {
+      mapFileInput.addEventListener("change", function () {
+        var file = mapFileInput.files && mapFileInput.files[0];
+        mapFileInput.value = "";
+        if (file) handleMapFileSelected(file);
+      });
+    }
 
     root.querySelector("#sc-theme-btn").addEventListener("click", function () {
       S.theme = S.theme === "dark" ? "light" : "dark";
@@ -1647,6 +2204,12 @@
       var flEl = ev.target.closest("[data-tree-f]");
       if (flEl) {
         selectFloor(flEl.getAttribute("data-tree-b"), flEl.getAttribute("data-tree-f"));
+        return;
+      }
+      var bHead = ev.target.closest("[data-tree-b-head]");
+      if (bHead) {
+        var bCode = bHead.getAttribute("data-tree-b-head");
+        selectFloor(bCode, getDefaultFloorForBuilding(bCode));
       }
     });
 
@@ -1710,15 +2273,28 @@
     if (!rootEl) return;
     if (S.mounted && S.rootEl === rootEl) {
       await loadSessionInfo();
-      if (S.activeDeviceId) loadDeviceDetail(S.activeDeviceId, true);
+      if (S.viewMode === "device" && S.activeDeviceId) {
+        loadDeviceDetail(S.activeDeviceId, true);
+      } else if (S.viewMode === "site") {
+        openSiteOverview(true, false);
+      } else if (S.viewMode === "floor") {
+        openFloorView(S.activeBuildingCode, S.activeFloorNo, true, false);
+      } else if (S.viewMode === "chiller_plant") {
+        openChillerPlantView(S.activeBuildingCode, true);
+      }
       var wsOpen = S.ws && S.ws.readyState <= 1;
       var sseOpen = S.sse && S.sse.readyState <= 1;
       if (!wsOpen && !sseOpen) connectWs();
+      if (!S.viewRefreshTimer) startViewRefreshTimer();
       return;
     }
     unmount();
     S.mounted = true;
     S.rootEl = rootEl;
+    S.viewMode = "site";
+    S.editMode = false;
+    S.pendingNodeCoords = {};
+    S.pendingDeviceCoords = {};
     try {
       var saved = window.localStorage.getItem("qecs_scada_theme");
       if (saved === "light" || saved === "dark") S.theme = saved;
@@ -1737,21 +2313,20 @@
 
     await Promise.all([loadSessionInfo(), loadTree(), loadAlarms()]);
     if (!S.mounted) return;
-    if (S.defaultDeviceId) {
-      await loadDeviceDetail(S.defaultDeviceId, false);
-    } else {
-      selectFloor(S.activeBuildingCode, S.activeFloorNo);
-    }
+    await openSiteOverview(false, false);
+    startViewRefreshTimer();
     connectWs();
   }
 
   function unmount() {
     S.mounted = false;
     S.fullscreen = false;
+    S.editMode = false;
     S.transportMode = "none";
     closeWsOnly();
     closeSseOnly();
     stopPolling();
+    stopViewRefreshTimer();
     if (S.onEscKey) {
       window.removeEventListener("keydown", S.onEscKey);
       S.onEscKey = null;

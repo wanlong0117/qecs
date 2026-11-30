@@ -1,32 +1,53 @@
 """SCADA HMI 实时监控 API 与 WebSocket 遥测推送。
 
 路由清单：
-- GET /api/scada/tree                     五栋五层空间树 + 五大专业设备分组 + 默认焦点设备
-- GET /api/scada/device/{device_id}       单设备详情 + 完整语义点位字典 + 近 24 点 Sparklines
-- GET /api/scada/device/{device_id}/history 多点位历史曲线（1~1440 分钟）
-- GET /api/scada/alarms                   实时告警列表与未确认计数
-- GET /api/scada/architecture             通信架构与协议在线状态概览
-- GET /api/scada/stream                   SSE 1.5 秒周期实时推送（零第三方依赖，WS 不可用时无缝承接）
-- WS  /api/ws/telemetry                   1.5 秒周期推送焦点设备快照与最新告警（支持热切设备）
+- GET    /api/scada/tree                     五栋五层空间树 + 五大专业设备分组 + 默认焦点设备
+- GET    /api/scada/overview                 园区 L0 总览（五栋坐标、运行/告警/功率聚合、底图）
+- GET    /api/scada/floor/{floor_node_id}    楼层 L1 详情（楼层底图 + 设备坐标 + 摘要指标）
+- POST   /api/scada/maps/{node_id}           上传/热替换园区或楼层底图（L3+，JSON base64）
+- DELETE /api/scada/maps/{node_id}           删除自定义底图并恢复默认底图（L3+）
+- GET    /api/scada/maps/{filename}          安全读取已上传底图（防目录穿越 + SVG sandbox）
+- PUT    /api/scada/layout/devices           批量保存设备平面图拖拽坐标（L3+）
+- PUT    /api/scada/layout/nodes             保存园区五栋建筑坐标到 scada_view（L3+）
+- GET    /api/scada/system/chiller-plant     L2 冷站群控总图聚合（冰机/水泵/冷却塔 + 整站能效）
+- GET    /api/scada/device/{device_id}       单设备详情 + 完整语义点位字典 + 近 24 点 Sparklines
+- GET    /api/scada/device/{device_id}/history 多点位历史曲线（1~1440 分钟）
+- GET    /api/scada/alarms                   实时告警列表与未确认计数
+- GET    /api/scada/architecture             通信架构与协议在线状态概览
+- GET    /api/scada/stream                   SSE 1.5 秒周期实时推送（零第三方依赖，WS 不可用时无缝承接）
+- WS     /api/ws/telemetry                   1.5 秒周期推送焦点设备快照与最新告警（支持热切设备）
 """
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import json
+import re
 import time
+from pathlib import Path
 from typing import Any, AsyncIterator
 
 from fastapi import APIRouter, Depends, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel
 
 import auth
 import db
-from auth import require_auth
+import settings
+from auth import require_auth, require_level
 from schemas import fail, ok
 
 router = APIRouter(tags=["scada"])
 
 BUILDING_ORDER: tuple[str, ...] = ("A", "B", "C", "D", "F")
+DEFAULT_SITE_NODES: dict[str, dict[str, float]] = {
+    "A": {"pos_x": 22.0, "pos_y": 32.0},
+    "B": {"pos_x": 52.0, "pos_y": 28.0},
+    "C": {"pos_x": 80.0, "pos_y": 32.0},
+    "D": {"pos_x": 34.0, "pos_y": 70.0},
+    "F": {"pos_x": 68.0, "pos_y": 70.0},
+}
 SPARKLINE_ROLES: tuple[str, ...] = (
     "supply_temp",
     "supply_rh",
@@ -34,9 +55,36 @@ SPARKLINE_ROLES: tuple[str, ...] = (
     "sf_freq_fb",
     "room_dp",
     "hepa_dp",
+    "chw_supply_t",
+    "load_pct",
+    "power_kw",
+    "cop",
+    "freq_fb",
+    "diff_press",
+    "flow_rate",
+    "fan_freq_fb",
+    "valve_fb",
+    "dew_temp",
+    "outlet_temp",
+    "tank_temp",
+    "hw_supply_t",
+    "duct_press",
+    "ph_val",
+    "voc_val",
 )
 ONLINE_STALE_SEC: int = 900
 WS_PUSH_INTERVAL_SEC: float = 1.5
+
+MAX_MAP_SIZE_BYTES: int = 5 * 1024 * 1024
+ALLOWED_MAP_EXTS: dict[str, str] = {
+    "svg": "image/svg+xml",
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "webp": "image/webp",
+}
+_SAFE_MAP_FILENAME_RE = re.compile(r"^node_\d+\.(svg|png|jpg|jpeg|webp)$")
+_SVG_DANGEROUS_RE = re.compile(r"<\s*script\b|javascript\s*:|\bon[a-z]+\s*=", re.IGNORECASE)
 
 _DISCIPLINE_KEYS: tuple[str, ...] = (
     "hvac",
@@ -46,13 +94,54 @@ _DISCIPLINE_KEYS: tuple[str, ...] = (
     "electrical",
 )
 
+# 楼层设备卡片摘要指标配置：equipment_type -> ((role, label), ...)
+_SUMMARY_METRIC_SPECS: dict[str, tuple[tuple[str, str], ...]] = {
+    "ahu": (("supply_temp", "送风温度"), ("supply_rh", "送风湿度"), ("sf_freq_fb", "送风频率")),
+    "chiller": (("chw_supply_t", "冷冻出水"), ("load_pct", "负载率"), ("cop", "COP")),
+    "pump_station": (("diff_press", "供回压差"), ("flow_rate", "瞬时流量"), ("freq_fb", "运行频率")),
+    "ah": (("supply_temp", "送风温度"), ("fan_freq_fb", "风机频率"), ("valve_fb", "水阀开度")),
+    "mau": (("supply_temp", "送风温度"), ("dew_temp", "露点温度"), ("fan_freq_fb", "风机频率")),
+    "cooling_tower": (("outlet_temp", "出塔水温"), ("fan_freq_fb", "风机频率"), ("basin_lvl", "水盘液位")),
+    "heat_pump": (("tank_temp", "水箱温度"), ("hw_supply_t", "热水出水"), ("power_kw", "功率")),
+    "exhaust_scrubber": (("duct_press", "风管负压"), ("ph_val", "循环pH"), ("voc_val", "VOC浓度")),
+}
+
+
+class MapUploadIn(BaseModel):
+    filename: str
+    content_base64: str
+
+
+class DeviceLayoutItemIn(BaseModel):
+    device_id: int
+    pos_x: float
+    pos_y: float
+
+
+class DeviceLayoutBatchIn(BaseModel):
+    items: list[DeviceLayoutItemIn]
+
+
+class NodeLayoutItemIn(BaseModel):
+    code: str
+    pos_x: float
+    pos_y: float
+
+
+class NodeLayoutBatchIn(BaseModel):
+    items: list[NodeLayoutItemIn]
+
 
 def _classify_discipline(device: dict[str, Any]) -> str:
     eq = str(device.get("equipment_type") or "").lower()
     name = str(device.get("name") or "")
-    if eq in ("ahu", "fcu", "hvac", "exhaust", "mau", "ffu") or "AHU" in name.upper():
+    if eq in ("ahu", "ah", "fcu", "hvac", "exhaust", "exhaust_scrubber", "mau", "ffu") or "AHU" in name.upper():
         return "hvac"
-    if eq in ("chiller", "cooling_tower", "pump", "chiller_plant") or "冷却塔" in name or "冷机" in name:
+    if (
+        eq in ("chiller", "cooling_tower", "pump", "pump_station", "heat_pump", "chiller_plant")
+        or "冷却塔" in name
+        or "冷机" in name
+    ):
         return "chiller_plant"
     if eq in ("compressor", "boiler", "gas", "power_gas", "cda") or "空压" in name or "注塑" in name:
         return "power_gas"
@@ -520,6 +609,619 @@ def get_scada_architecture() -> Any:
         "total_points": total_points,
         "active_alarms": active_alarms,
         "protocols": sorted(proto_stats.values(), key=lambda x: x["protocol"]),
+    })
+
+
+def _floor_maps_dir() -> Path:
+    return settings.data_dir() / "floor_maps"
+
+
+def _map_url_for_path(map_image_path: Any) -> str:
+    raw = str(map_image_path or "").strip()
+    if raw and _SAFE_MAP_FILENAME_RE.match(raw):
+        return f"/api/scada/maps/{raw}"
+    return ""
+
+
+def _load_site_nodes_layout() -> dict[str, dict[str, float]]:
+    merged: dict[str, dict[str, float]] = {
+        code: {"pos_x": float(pos["pos_x"]), "pos_y": float(pos["pos_y"])}
+        for code, pos in DEFAULT_SITE_NODES.items()
+    }
+    row = db.query_one("SELECT layout_json FROM scada_view WHERE code='site_overview' LIMIT 1")
+    if row is None or not row["layout_json"]:
+        return merged
+    try:
+        parsed = json.loads(str(row["layout_json"]))
+    except (TypeError, ValueError):
+        return merged
+    nodes = parsed.get("nodes") if isinstance(parsed, dict) else None
+    if isinstance(nodes, dict):
+        for code, pos in nodes.items():
+            c = str(code).upper()
+            if c in merged and isinstance(pos, dict):
+                try:
+                    merged[c] = {
+                        "pos_x": max(0.0, min(100.0, float(pos["pos_x"]))),
+                        "pos_y": max(0.0, min(100.0, float(pos["pos_y"]))),
+                    }
+                except (KeyError, TypeError, ValueError):
+                    continue
+    return merged
+
+
+def _device_role_latest_map(device_ids: list[int]) -> dict[int, dict[str, dict[str, Any]]]:
+    if not device_ids:
+        return {}
+    placeholders = ",".join("?" for _ in device_ids)
+    rows = db.query(
+        f"SELECT p.device_id, p.semantic_role, p.unit, p.display_decimals, rl.value "
+        f"FROM point p "
+        f"LEFT JOIN reading_latest rl ON rl.point_id = p.id "
+        f"WHERE p.device_id IN ({placeholders}) AND p.is_enabled = 1 AND p.semantic_role != ''",
+        tuple(device_ids),
+    )
+    out: dict[int, dict[str, dict[str, Any]]] = {}
+    for r in rows:
+        did = int(r["device_id"])
+        role = str(r["semantic_role"])
+        out.setdefault(did, {})[role] = {
+            "value": float(r["value"]) if r["value"] is not None else None,
+            "unit": str(r["unit"] or ""),
+            "decimals": int(r["display_decimals"] if r["display_decimals"] is not None else 1),
+        }
+    return out
+
+
+def _infer_running_and_fault(
+    role_map: dict[str, dict[str, Any]],
+    online: bool,
+) -> tuple[bool, bool]:
+    run_roles = ("run", "sf_run", "fan_run", "pump_1_run", "pump_2_run")
+    fault_roles = ("fault", "sf_fault", "rf_fault", "fan_fault", "freeze_alarm")
+
+    run_vals = [
+        role_map[r]["value"]
+        for r in run_roles
+        if r in role_map and role_map[r]["value"] is not None
+    ]
+    is_running = any(v >= 0.5 for v in run_vals) if run_vals else online
+
+    fault_vals = [
+        role_map[r]["value"]
+        for r in fault_roles
+        if r in role_map and role_map[r]["value"] is not None
+    ]
+    has_fault = any(v >= 0.5 for v in fault_vals)
+    return is_running, has_fault
+
+
+def _validate_map_payload(filename: str, content_base64: str) -> tuple[str, bytes] | tuple[None, str]:
+    clean_name = Path(str(filename or "")).name.strip()
+    if "." not in clean_name:
+        return None, "文件名缺少扩展名"
+    ext = clean_name.rsplit(".", 1)[-1].lower()
+    if ext not in ALLOWED_MAP_EXTS:
+        return None, f"不支持的底图格式 .{ext}，仅允许 svg/png/jpg/jpeg/webp"
+
+    raw_b64 = str(content_base64 or "").strip()
+    if raw_b64.startswith("data:") and "," in raw_b64:
+        raw_b64 = raw_b64.split(",", 1)[1].strip()
+    if not raw_b64:
+        return None, "底图内容不能为空"
+    try:
+        data = base64.b64decode(raw_b64, validate=True)
+    except (binascii.Error, ValueError):
+        return None, "底图 Base64 编码非法"
+
+    if not data:
+        return None, "底图文件内容为空"
+    if len(data) > MAX_MAP_SIZE_BYTES:
+        return None, f"底图体积超过限制（最大 {MAX_MAP_SIZE_BYTES // (1024 * 1024)} MB）"
+
+    if ext == "png":
+        if not data.startswith(b"\x89PNG\r\n\x1a\n"):
+            return None, "PNG 文件头校验失败"
+    elif ext in ("jpg", "jpeg"):
+        if not data.startswith(b"\xff\xd8\xff"):
+            return None, "JPEG 文件头校验失败"
+    elif ext == "webp":
+        if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+            return None, "WebP 文件头校验失败"
+    elif ext == "svg":
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            return None, "SVG 必须为合法 UTF-8 文本"
+        if "<svg" not in text.lower():
+            return None, "文件内容不是有效的 SVG 文档"
+        if _SVG_DANGEROUS_RE.search(text):
+            return None, "SVG 包含不安全脚本或事件属性，已拒绝上传"
+
+    return ext, data
+
+
+@router.get("/api/scada/overview", dependencies=[Depends(require_auth)])
+def get_scada_overview() -> Any:
+    """返回园区 L0 总览：园区底图、五栋厂房百分比坐标与运行/告警/功率聚合。"""
+    now = int(time.time())
+    latest_ts_map = _device_latest_ts_map()
+    alarm_counts = _device_alarm_counts()
+    nodes_layout = _load_site_nodes_layout()
+
+    site_row = db.query_one(
+        "SELECT id, name, map_image_path FROM node "
+        "WHERE building_code='SITE' AND parent_id IS NULL LIMIT 1"
+    )
+    site_node_id = int(site_row["id"]) if site_row is not None else None
+    site_map_url = _map_url_for_path(site_row["map_image_path"]) if site_row is not None else ""
+
+    b_rows = db.query(
+        "SELECT id, name, building_code, sort_order FROM node "
+        "WHERE is_active=1 AND building_code IN ('A','B','C','D','F') AND (floor_no='' OR floor_no IS NULL)"
+    )
+    b_by_code = {str(r["building_code"]): dict(r) for r in b_rows}
+
+    f_rows = db.query(
+        "SELECT id, parent_id, name, building_code, floor_no, map_image_path, sort_order "
+        "FROM node WHERE is_active=1 AND floor_no != '' ORDER BY sort_order ASC, id ASC"
+    )
+    floors_by_parent: dict[int, list[dict[str, Any]]] = {}
+    for r in f_rows:
+        pid = int(r["parent_id"]) if r["parent_id"] is not None else 0
+        floors_by_parent.setdefault(pid, []).append(dict(r))
+
+    dev_rows = db.query(
+        "SELECT id, name, node_id, building_node_id, floor_node_id, protocol, "
+        "       equipment_type, is_enabled, last_ok_at "
+        "FROM device WHERE is_enabled=1 ORDER BY id ASC"
+    )
+    dev_ids = [int(r["id"]) for r in dev_rows]
+    role_latest = _device_role_latest_map(dev_ids)
+
+    devs_by_floor: dict[int, list[dict[str, Any]]] = {}
+    for r in dev_rows:
+        d = dict(r)
+        fid = d.get("floor_node_id") or d.get("node_id")
+        if fid is not None:
+            devs_by_floor.setdefault(int(fid), []).append(d)
+
+    buildings_out: list[dict[str, Any]] = []
+    for code in BUILDING_ORDER:
+        b = b_by_code.get(code)
+        if b is None:
+            continue
+        b_id = int(b["id"])
+        pos = nodes_layout.get(code, DEFAULT_SITE_NODES[code])
+        b_dev_count = 0
+        b_run_count = 0
+        b_alarm_count = 0
+        b_power_kw = 0.0
+        floors_summary: list[dict[str, Any]] = []
+
+        for fl in floors_by_parent.get(b_id, []):
+            f_id = int(fl["id"])
+            f_devs = devs_by_floor.get(f_id, [])
+            f_alarm = 0
+            for d in f_devs:
+                did = int(d["id"])
+                b_dev_count += 1
+                online = _is_device_online(d, latest_ts_map, now)
+                rmap = role_latest.get(did, {})
+                is_run, _ = _infer_running_and_fault(rmap, online)
+                if is_run:
+                    b_run_count += 1
+                a_cnt = alarm_counts.get(did, 0)
+                f_alarm += a_cnt
+                b_alarm_count += a_cnt
+                pwr = rmap.get("power_kw", {}).get("value")
+                if pwr is not None:
+                    b_power_kw += float(pwr)
+            floors_summary.append({
+                "id": f_id,
+                "floor_no": str(fl["floor_no"]),
+                "name": str(fl["name"]),
+                "device_count": len(f_devs),
+                "alarm_count": f_alarm,
+                "map_url": _map_url_for_path(fl.get("map_image_path")),
+            })
+
+        buildings_out.append({
+            "id": b_id,
+            "code": code,
+            "name": str(b["name"]),
+            "pos_x": float(pos["pos_x"]),
+            "pos_y": float(pos["pos_y"]),
+            "device_count": b_dev_count,
+            "running_count": b_run_count,
+            "alarm_count": b_alarm_count,
+            "power_kw": round(b_power_kw, 1),
+            "floors": floors_summary,
+        })
+
+    return ok({
+        "site_node_id": site_node_id,
+        "site_map_url": site_map_url,
+        "buildings": buildings_out,
+    })
+
+
+@router.get("/api/scada/floor/{floor_node_id}", dependencies=[Depends(require_auth)])
+def get_scada_floor(floor_node_id: int) -> Any:
+    """返回指定楼层详情、自定义底图 URL 及该层全部设备坐标与摘要实时指标。"""
+    fl_row = db.query_one(
+        "SELECT id, parent_id, name, building_code, floor_no, map_image_path "
+        "FROM node WHERE id=? LIMIT 1",
+        (int(floor_node_id),),
+    )
+    if fl_row is None:
+        return fail(f"楼层节点 id={floor_node_id} 不存在", 404)
+
+    building_code = str(fl_row["building_code"] or "")
+    building_name = ""
+    if fl_row["parent_id"] is not None:
+        bn = db.query_one(
+            "SELECT name, building_code FROM node WHERE id=? LIMIT 1",
+            (int(fl_row["parent_id"]),),
+        )
+        if bn is not None:
+            building_name = str(bn["name"] or "")
+            if not building_code:
+                building_code = str(bn["building_code"] or "")
+
+    now = int(time.time())
+    latest_ts_map = _device_latest_ts_map()
+    alarm_counts = _device_alarm_counts()
+
+    dev_rows = db.query(
+        "SELECT id, name, equipment_type, template_id, protocol, is_enabled, last_ok_at, pos_x, pos_y "
+        "FROM device "
+        "WHERE is_enabled=1 AND (floor_node_id=? OR (floor_node_id IS NULL AND node_id=?)) "
+        "ORDER BY id ASC",
+        (int(floor_node_id), int(floor_node_id)),
+    )
+    dev_ids = [int(r["id"]) for r in dev_rows]
+    role_latest = _device_role_latest_map(dev_ids)
+
+    devices_out: list[dict[str, Any]] = []
+    for r in dev_rows:
+        d = dict(r)
+        did = int(d["id"])
+        eq_type = str(d.get("equipment_type") or "generic")
+        online = _is_device_online(d, latest_ts_map, now)
+        rmap = role_latest.get(did, {})
+        is_running, has_fault = _infer_running_and_fault(rmap, online)
+
+        metrics: list[dict[str, Any]] = []
+        for role, label in _SUMMARY_METRIC_SPECS.get(eq_type, ()):
+            info = rmap.get(role)
+            if info is None:
+                continue
+            metrics.append({
+                "role": role,
+                "label": label,
+                "value": info["value"],
+                "unit": info["unit"],
+                "decimals": info["decimals"],
+            })
+
+        devices_out.append({
+            "id": did,
+            "name": str(d["name"]),
+            "equipment_type": eq_type,
+            "pos_x": float(d.get("pos_x") or 0.0),
+            "pos_y": float(d.get("pos_y") or 0.0),
+            "is_running": is_running,
+            "has_fault": has_fault,
+            "alarm_count": alarm_counts.get(did, 0),
+            "summary_metrics": metrics,
+        })
+
+    return ok({
+        "floor_node_id": int(fl_row["id"]),
+        "building_code": building_code,
+        "building_name": building_name,
+        "floor_no": str(fl_row["floor_no"] or ""),
+        "floor_name": str(fl_row["name"] or ""),
+        "map_url": _map_url_for_path(fl_row["map_image_path"]),
+        "devices": devices_out,
+    })
+
+
+@router.post("/api/scada/maps/{node_id}")
+def upload_scada_map(
+    node_id: int,
+    payload: MapUploadIn,
+    user: dict[str, Any] = Depends(require_level(3)),
+) -> Any:
+    """上传或热替换园区/楼层底图（需 L3+，JSON Base64 传输，严格校验扩展名/魔数/大小与 SVG XSS）。"""
+    node_row = db.query_one(
+        "SELECT id, name, map_image_path FROM node WHERE id=? LIMIT 1",
+        (int(node_id),),
+    )
+    if node_row is None:
+        return fail(f"节点 id={node_id} 不存在", 404)
+
+    ext_or_none, data_or_err = _validate_map_payload(payload.filename, payload.content_base64)
+    if ext_or_none is None:
+        return fail(str(data_or_err), 400)
+
+    ext = ext_or_none
+    raw_bytes = data_or_err
+    assert isinstance(raw_bytes, bytes)
+
+    maps_dir = _floor_maps_dir()
+    maps_dir.mkdir(parents=True, exist_ok=True)
+
+    stored_name = f"node_{int(node_id)}.{ext}"
+    target_path = maps_dir / stored_name
+
+    # 若之前存过不同扩展名的旧底图，安全清理避免残留
+    old_name = str(node_row["map_image_path"] or "").strip()
+    if old_name and old_name != stored_name and _SAFE_MAP_FILENAME_RE.match(old_name):
+        old_path = maps_dir / old_name
+        try:
+            if old_path.is_file():
+                old_path.unlink()
+        except OSError:
+            pass
+
+    target_path.write_bytes(raw_bytes)
+    db.execute("UPDATE node SET map_image_path=? WHERE id=?", (stored_name, int(node_id)))
+    db.log_event(
+        "info",
+        "api",
+        "SCADA_MAP_UPLOAD",
+        f"节点 {node_id}（{node_row['name']}）更新底图 {stored_name}，操作人 {user.get('username', '')}",
+        ref_id=int(node_id),
+    )
+    return ok({
+        "node_id": int(node_id),
+        "map_url": f"/api/scada/maps/{stored_name}",
+    })
+
+
+@router.delete("/api/scada/maps/{node_id}")
+def delete_scada_map(
+    node_id: int,
+    user: dict[str, Any] = Depends(require_level(3)),
+) -> Any:
+    """删除节点自定义底图并恢复默认内置矢量底图（需 L3+）。"""
+    node_row = db.query_one(
+        "SELECT id, name, map_image_path FROM node WHERE id=? LIMIT 1",
+        (int(node_id),),
+    )
+    if node_row is None:
+        return fail(f"节点 id={node_id} 不存在", 404)
+
+    old_name = str(node_row["map_image_path"] or "").strip()
+    if old_name and _SAFE_MAP_FILENAME_RE.match(old_name):
+        old_path = _floor_maps_dir() / old_name
+        try:
+            if old_path.is_file():
+                old_path.unlink()
+        except OSError:
+            pass
+
+    db.execute("UPDATE node SET map_image_path='' WHERE id=?", (int(node_id),))
+    db.log_event(
+        "info",
+        "api",
+        "SCADA_MAP_DELETE",
+        f"节点 {node_id}（{node_row['name']}）已删除自定义底图，操作人 {user.get('username', '')}",
+        ref_id=int(node_id),
+    )
+    return ok({
+        "node_id": int(node_id),
+        "map_url": "",
+    })
+
+
+@router.get("/api/scada/maps/{filename}", dependencies=[Depends(require_auth)])
+def get_scada_map_file(filename: str) -> Any:
+    """安全读取已上传底图（严格文件名正则防目录穿越，SVG 强制 sandbox 响应头）。"""
+    if not _SAFE_MAP_FILENAME_RE.match(filename):
+        return fail("非法底图文件名", 400)
+    maps_dir = _floor_maps_dir().resolve()
+    target = (maps_dir / filename).resolve()
+    if target.parent != maps_dir or not target.is_file():
+        return fail("底图文件不存在", 404)
+
+    ext = filename.rsplit(".", 1)[-1].lower()
+    media_type = ALLOWED_MAP_EXTS.get(ext, "application/octet-stream")
+    headers: dict[str, str] = {"Cache-Control": "no-cache"}
+    if ext == "svg":
+        headers["Content-Security-Policy"] = "sandbox"
+    return FileResponse(path=target, media_type=media_type, headers=headers)
+
+
+@router.put("/api/scada/layout/devices")
+def update_scada_devices_layout(
+    payload: DeviceLayoutBatchIn,
+    user: dict[str, Any] = Depends(require_level(3)),
+) -> Any:
+    """批量保存平面图上设备的拖拽百分比坐标（0~100，需 L3+）。"""
+    if not payload.items:
+        return fail("坐标列表不能为空", 400)
+    for item in payload.items:
+        if not (0.0 <= item.pos_x <= 100.0 and 0.0 <= item.pos_y <= 100.0):
+            return fail(f"设备 id={item.device_id} 坐标越界，必须在 0~100 之间", 400)
+
+    updated = 0
+    with db.transaction() as conn:
+        for item in payload.items:
+            cur = conn.execute(
+                "UPDATE device SET pos_x=?, pos_y=? WHERE id=?",
+                (round(float(item.pos_x), 2), round(float(item.pos_y), 2), int(item.device_id)),
+            )
+            updated += cur.rowcount
+    db.log_event(
+        "info",
+        "api",
+        "SCADA_LAYOUT_DEVICES",
+        f"批量更新 {updated} 台设备平面图坐标，操作人 {user.get('username', '')}",
+    )
+    return ok({"updated": updated})
+
+
+@router.put("/api/scada/layout/nodes")
+def update_scada_nodes_layout(
+    payload: NodeLayoutBatchIn,
+    user: dict[str, Any] = Depends(require_level(3)),
+) -> Any:
+    """保存园区 L0 总览五栋建筑坐标到 scada_view（code='site_overview'，需 L3+）。"""
+    if not payload.items:
+        return fail("建筑坐标列表不能为空", 400)
+
+    nodes_map = _load_site_nodes_layout()
+    for item in payload.items:
+        code = str(item.code or "").strip().upper()
+        if code not in BUILDING_ORDER:
+            return fail(f"非法楼栋编号: {item.code}", 400)
+        if not (0.0 <= item.pos_x <= 100.0 and 0.0 <= item.pos_y <= 100.0):
+            return fail(f"楼栋 {code} 坐标越界，必须在 0~100 之间", 400)
+        nodes_map[code] = {
+            "pos_x": round(float(item.pos_x), 2),
+            "pos_y": round(float(item.pos_y), 2),
+        }
+
+    layout_json = json.dumps({"nodes": nodes_map}, ensure_ascii=False)
+    site_row = db.query_one(
+        "SELECT id FROM node WHERE building_code='SITE' AND parent_id IS NULL LIMIT 1"
+    )
+    site_id = int(site_row["id"]) if site_row is not None else None
+
+    with db.transaction() as conn:
+        exists = conn.execute(
+            "SELECT id FROM scada_view WHERE code='site_overview' LIMIT 1"
+        ).fetchone()
+        if exists is not None:
+            conn.execute(
+                "UPDATE scada_view SET layout_json=?, updated_at=datetime('now') WHERE id=?",
+                (layout_json, int(exists["id"])),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO scada_view (code, name, view_type, node_id, layout_json, is_demo) "
+                "VALUES ('site_overview', '园区总览', 'site_overview', ?, ?, 0)",
+                (site_id, layout_json),
+            )
+    db.log_event(
+        "info",
+        "api",
+        "SCADA_LAYOUT_NODES",
+        f"更新园区五栋坐标布局，操作人 {user.get('username', '')}",
+    )
+    return ok({"nodes": nodes_map})
+
+
+@router.get("/api/scada/system/chiller-plant", dependencies=[Depends(require_auth)])
+def get_scada_chiller_plant(building_code: str = "A") -> Any:
+    """L2 冷站群控总图聚合接口：按楼栋聚合冰机、水泵换热站、冷却塔实时点位与整站能效。"""
+    b_code = str(building_code or "A").strip().upper() or "A"
+    now = int(time.time())
+    latest_ts_map = _device_latest_ts_map()
+    alarm_counts = _device_alarm_counts()
+
+    rows = db.query(
+        "SELECT d.id, d.name, d.equipment_type, d.template_id, d.protocol, "
+        "       d.is_enabled, d.last_ok_at, d.pos_x, d.pos_y, "
+        "       COALESCE(fn.floor_no, dn.floor_no, '') AS floor_no "
+        "FROM device d "
+        "LEFT JOIN node bn ON bn.id = d.building_node_id "
+        "LEFT JOIN node fn ON fn.id = d.floor_node_id "
+        "LEFT JOIN node dn ON dn.id = d.node_id "
+        "WHERE d.is_enabled = 1 "
+        "  AND d.equipment_type IN ('chiller', 'pump_station', 'cooling_tower') "
+        "  AND COALESCE(bn.building_code, dn.building_code, '') = ? "
+        "ORDER BY d.id ASC",
+        (b_code,),
+    )
+
+    chillers: list[dict[str, Any]] = []
+    pump_stations: list[dict[str, Any]] = []
+    cooling_towers: list[dict[str, Any]] = []
+
+    total_power_kw = 0.0
+    cop_vals: list[float] = []
+    chw_supply_vals: list[float] = []
+    chw_return_vals: list[float] = []
+    cw_supply_vals: list[float] = []
+    cw_return_vals: list[float] = []
+
+    for r in rows:
+        d = dict(r)
+        did = int(d["id"])
+        eq_type = str(d["equipment_type"])
+        pts = _build_device_points_dict(did)
+        entry = {
+            "id": did,
+            "name": str(d["name"]),
+            "equipment_type": eq_type,
+            "floor_no": str(d["floor_no"] or ""),
+            "online": _is_device_online(d, latest_ts_map, now),
+            "alarm_count": alarm_counts.get(did, 0),
+            "points": pts,
+        }
+        pwr = pts.get("power_kw", {}).get("value")
+        if pwr is not None:
+            total_power_kw += float(pwr)
+
+        if eq_type == "chiller":
+            chillers.append(entry)
+            cop_v = pts.get("cop", {}).get("value")
+            if cop_v is not None and float(cop_v) > 0:
+                cop_vals.append(float(cop_v))
+            for role, bucket in (
+                ("chw_supply_t", chw_supply_vals),
+                ("chw_return_t", chw_return_vals),
+                ("cw_supply_t", cw_supply_vals),
+                ("cw_return_t", cw_return_vals),
+            ):
+                v = pts.get(role, {}).get("value")
+                if v is not None:
+                    bucket.append(float(v))
+        elif eq_type == "pump_station":
+            pump_stations.append(entry)
+        elif eq_type == "cooling_tower":
+            cooling_towers.append(entry)
+
+    # 若该栋无冰机，则回退水泵二次侧温与冷却塔进出水温
+    if not chw_supply_vals:
+        for p in pump_stations:
+            v = p["points"].get("sec_supply_t", {}).get("value")
+            if v is not None:
+                chw_supply_vals.append(float(v))
+    if not chw_return_vals:
+        for p in pump_stations:
+            v = p["points"].get("sec_return_t", {}).get("value")
+            if v is not None:
+                chw_return_vals.append(float(v))
+    if not cw_supply_vals:
+        for ct in cooling_towers:
+            v = ct["points"].get("outlet_temp", {}).get("value")
+            if v is not None:
+                cw_supply_vals.append(float(v))
+    if not cw_return_vals:
+        for ct in cooling_towers:
+            v = ct["points"].get("inlet_temp", {}).get("value")
+            if v is not None:
+                cw_return_vals.append(float(v))
+
+    def _avg(vals: list[float], decimals: int = 1) -> float | None:
+        return round(sum(vals) / len(vals), decimals) if vals else None
+
+    return ok({
+        "building_code": b_code,
+        "chillers": chillers,
+        "pump_stations": pump_stations,
+        "cooling_towers": cooling_towers,
+        "total_power_kw": round(total_power_kw, 1),
+        "avg_cop": _avg(cop_vals, 2),
+        "chw_supply_t": _avg(chw_supply_vals, 1),
+        "chw_return_t": _avg(chw_return_vals, 1),
+        "cw_supply_t": _avg(cw_supply_vals, 1),
+        "cw_return_t": _avg(cw_return_vals, 1),
     })
 
 

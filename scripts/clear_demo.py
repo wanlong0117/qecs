@@ -38,7 +38,7 @@ if str(ROOT) not in sys.path:
 import db  # noqa: E402
 import fk_graph  # noqa: E402
 
-_DEMO_TABLES: tuple[str, ...] = ("node", "device", "point", "meter", "alert_rule")
+_DEMO_TABLES: tuple[str, ...] = ("node", "device", "point", "meter", "alert_rule", "scada_view")
 
 
 def _has_column(conn: sqlite3.Connection, table: str, column: str) -> bool:

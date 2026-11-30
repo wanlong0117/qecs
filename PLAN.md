@@ -139,3 +139,9 @@
 - [x] Phase 1.2：SCADA 后端 API + WebSocket `/api/ws/telemetry` + 五栋五层与 `A-AHU-203` 物理联动仿真（78 passed, ruff 通过）。
 - [x] Phase 1.3：现代 ISA-101 SVG 组态引擎（暗色/柔灰双主题）+ `A-AHU-203` 轻 2.5D 标杆画面 + L4 侧滑控制抽屉 + 底部常驻报警状态栏（77 passed, node --check 通过）。
 - [x] Phase 1.4：全量 pytest 回归（789 passed）+ 真实浏览器验收（`A-AHU-203` 画面、SSE 实时推送、L4 侧滑抽屉下发回读 20.5℃、0 JS 报错）。
+
+## 2026-11-30 QECS Phase 2 实施记录（分支 feat/scada-phase2）
+- [x] Phase 2.1：8 类暖通冷热源跨五栋仿真（AH/AHU/MAU/EXH/冰机/热泵/冷却塔/水泵换热站）+ L0 园区/楼层底图上传热替换与拖拽布局 API + L2 冷站群控总图聚合接口（794 passed, ruff 0 error）。
+- [x] Phase 2.2：L0 园区五栋虚拟矢量地图 + 五层内置虚拟底图 + 上传热替换与拖拽微调交互引擎（maps_svg.js + templates_hvac_plant.js 语法与冒烟通过）。
+- [x] Phase 2.3：暖通与冷热源其余 7 类设备轻 2.5D SVG 模板 + L2 冷站总图 + 快捷设定栏与面包屑钻取集成（794 passed, ruff 0 error）。
+- [x] Phase 2.4：全仓 ruff（0 error）+ 全量 pytest（794 passed）+ 真实浏览器端到端点击验收（L0 园区五栋、L1 楼层平面图、L2 冷站群控总图、L3 冰机/冷却塔/热泵/MAU/排风洗涤塔零报错）。

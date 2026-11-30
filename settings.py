@@ -45,6 +45,11 @@ def app_dir() -> Path:
     return Path(sys.executable).resolve().parent if is_frozen() else _SRC_DIR
 
 
+def data_dir() -> Path:
+    """可写数据目录别名（与 `app_dir()` 等价，用于存放 floor_maps 等运行时文件）。"""
+    return app_dir()
+
+
 def resource_dir() -> Path:
     """只读资源目录：frozen = sys._MEIPASS；源码 = 项目根目录。"""
     meipass: Any = getattr(sys, "_MEIPASS", None)
