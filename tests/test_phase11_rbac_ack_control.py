@@ -147,7 +147,8 @@ def test_rbac_user_crud_and_session_info(isolated_db: Any) -> None:
 
 def test_alert_ack_loop_and_refire_reset(isolated_db: Any) -> None:
     """报警 ACK（单条 + 一键确认）、L0 拦截、复发重置 UNACK。"""
-    admin_pw = _prepare_admin(isolated_db)
+    # 只取副作用（改掉默认密码以通过强制改密闸门），返回值本用例不用
+    _prepare_admin(isolated_db)
     now = int(time.time())
     rule_id = db.execute(
         "INSERT INTO alert_rule (rule_type, name, severity, suppress_sec, notify_recovery, is_enabled, created_at, updated_at) "
