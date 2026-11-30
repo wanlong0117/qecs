@@ -118,6 +118,12 @@ hiddenimports = [
     "simulator_s7_addon",
     "archive",
     "fk_graph",
+    # 可选外置 AI 只读助手 Sidecar（外置 ai_runtime 目录不打入主包，仅打入 Python 胶水层）
+    "ai_sidecar",
+    "httpx",
+    "httpcore",
+    "h11",
+    "anyio",
 ]
 hiddenimports.extend(collect_submodules("openpyxl"))
 hiddenimports.extend(collect_submodules("reportlab"))

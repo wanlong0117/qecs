@@ -360,6 +360,57 @@
     <button type="button" class="dlg-btn primary" id="dlgBlockedOk">知道了</button>
   </div>
 </dialog>
+
+<!-- 可选外置 AI 只读助手：登录后且后端探测到 ai_runtime 才展示，车间大屏自动隐藏 -->
+<button id="ai-fab" class="ai-fab board-hide" type="button" hidden aria-haspopup="dialog" aria-controls="ai-drawer">
+  <span id="ai-fab-dot" class="ai-dot" aria-hidden="true"></span>
+  <span data-i18n="ai_btn">AI 只读助手</span>
+</button>
+
+<dialog id="ai-drawer" class="ai-drawer board-hide" aria-labelledby="ai-drawer-title">
+  <header class="ai-drawer-hd">
+    <div class="ai-drawer-title-wrap">
+      <span id="ai-status-dot" class="ai-dot" aria-hidden="true"></span>
+      <h2 id="ai-drawer-title" class="ai-drawer-title" data-i18n="ai_title">QECS 离线助手</h2>
+      <span id="ai-model-tag" class="ai-model-tag" data-i18n="ai_detecting">检测中</span>
+    </div>
+    <div class="ai-hd-actions">
+      <button id="ai-clear-btn" class="ai-icon-btn" type="button" data-i18n="ai_clear" aria-label="清空对话">清空</button>
+      <button id="ai-unload-btn" class="ai-icon-btn" type="button" hidden data-i18n="ai_unload" aria-label="释放模型内存">休眠</button>
+      <button id="ai-close-btn" class="ai-icon-btn" type="button" aria-label="关闭助手面板">✕</button>
+    </div>
+  </header>
+
+  <div class="ai-toolbar">
+    <label class="ai-ctx-toggle" for="ai-ctx-check">
+      <input id="ai-ctx-check" class="ai-ctx-check" type="checkbox" checked>
+      <span data-i18n="ai_with_ctx">附带厂区实时数据</span>
+    </label>
+    <span class="ai-readonly-pill" data-i18n="ai_readonly_badge">只读模式</span>
+  </div>
+
+  <div id="ai-messages" class="ai-messages" aria-live="polite">
+    <div id="ai-empty" class="ai-empty">
+      <p class="ai-empty-title" data-i18n="ai_empty_title">本地离线 AI 助手已就绪（仅限只读分析）</p>
+      <p class="ai-empty-desc" data-i18n="ai_empty_desc">回答仅依据当前系统实时数据快照，严禁下发控制指令。首次提问需加载模型到内存，约需数秒。</p>
+      <div class="ai-presets">
+        <button type="button" class="ai-preset-btn" data-scope="alerts" data-i18n="ai_preset_alerts">总结今日高频告警</button>
+        <button type="button" class="ai-preset-btn" data-scope="energy" data-i18n="ai_preset_energy">对比今昨能耗变化</button>
+        <button type="button" class="ai-preset-btn" data-scope="batches" data-i18n="ai_preset_batches">分析批次单品能耗</button>
+        <button type="button" class="ai-preset-btn" data-scope="devices" data-i18n="ai_preset_devices">排查异常设备链路</button>
+      </div>
+    </div>
+  </div>
+
+  <form id="ai-form" class="ai-form">
+    <label for="ai-input" class="ai-sr-only" data-i18n="ai_input_label">输入排查问题</label>
+    <textarea id="ai-input" class="ai-input" rows="2" maxlength="2000" data-i18n-ph="ai_input_ph" placeholder="输入能耗、告警、设备或批次问题（Shift+Enter 换行，Enter 发送）"></textarea>
+    <div class="ai-form-actions">
+      <button id="ai-stop-btn" class="ai-btn ai-btn-ghost" type="button" hidden data-i18n="ai_stop">停止生成</button>
+      <button id="ai-send-btn" class="ai-btn ai-btn-primary" type="submit" data-i18n="ai_send">发送</button>
+    </div>
+  </form>
+</dialog>
 <script src="app.js"></script>
 </body>
 </html>

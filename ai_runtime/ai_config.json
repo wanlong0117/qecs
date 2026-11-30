@@ -1,0 +1,11 @@
+{
+  "enabled": true,
+  "host": "127.0.0.1",
+  "port": 18081,
+  "model_file": "",
+  "threads": 0,
+  "ctx_size": 4096,
+  "startup_timeout_sec": 30,
+  "request_timeout_sec": 60,
+  "idle_timeout_sec": 600
+}

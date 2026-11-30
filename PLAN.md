@@ -122,3 +122,14 @@
 - 大段探索派子代理；但 print 模式下子代理结果不回流，**本轮别派**，直接自己读指定行区间
 - 每完成一项立刻勾选并写一行验证结果
 - 同一问题最多 3 次且每次换策略；仍不行写 `BLOCKED.md` 并跳到下一项
+
+---
+
+## 阶段 4 · 可选外置 AI 只读助手（Sidecar）完善与集成（2026-11-30）
+
+来源：`qecs-ai-sidecar-addon.zip` 设计模板，针对 QECS v2.0.0-rc7 架构与守卫规范加固落地。
+
+- [x] **S4-1 后端核心模块 `ai_sidecar.py` 与 `ai_runtime/` 模板**：已写 `ai_sidecar.py`（470 行）及 `ai_runtime/{ai_config.json,bin/README.txt,models/README.txt,logs/.gitkeep}`；`ruff check ai_sidecar.py` 与 import 探测通过（`reason=missing_engine`）。
+- [x] **S4-2 主程序、依赖与打包集成**：接入 `main.py` lifespan 与 router、`requirements.txt` 增补 `httpx==0.28.1`、`energy-ems.spec` 增补 hiddenimports、`.gitignore` 忽略二进制与权重、新增 `docs/AI_SIDECAR.md`；`ruff` 与 `test_packaging_spec`/`test_api_v2`/`test_v020_token` 32 passed。
+- [x] **S4-3 看板前端抽屉集成**：已更新 `dashboard/index.html`、`dashboard/app.css`、`dashboard/app.js`（原生非模态 `<dialog>`、全主题 CSS 变量、大屏隐藏、中英 27 对 i18n、多轮对话与上下文开关、Qwen3 `<think>` 折叠、会话登出/401 清理）；`node --check`、`dashboard_units.cjs --units` 与 6 个前端守卫测试套 142 passed。
+- [x] **S4-4 测试、审查与全量验证**：新增 `tests/test_ai_sidecar.py`（12 用例，`ai_sidecar.py` 覆盖率 92%），经 `tokless-reviewer` 审查并修复 `daily.energy_wh` 毫度换算（`MILLI_PER_KWH`）与 `total`/多单位口径、Popen 失败句柄清理、定时空闲回收、前端失败态绿灯与登出清理；全量 `pytest --cov=.` 778 passed（89.81%），`ruff`、`node --check`、`dashboard_units.cjs` 全绿。

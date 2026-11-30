@@ -27,6 +27,8 @@ from uvicorn.config import LOGGING_CONFIG
 import auth
 import db
 from aggregation import aggregator
+from ai_sidecar import ai_router
+from ai_sidecar import sidecar as ai_sidecar
 from alert import alert_engine
 from api_alert import router as alert_router
 from api_auth import router as auth_router
@@ -185,6 +187,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await collector.shutdown()
         if simulator is not None:
             simulator.shutdown()
+        await ai_sidecar.shutdown()
         db.log_event("info", "api", "SHUTDOWN", "energy_ems 服务停止")
 
 
@@ -218,6 +221,7 @@ app.include_router(report_router)
 # 静态挂载本身就能提供它。加一条重复路由只会让「谁在服务这个路径」变得需要猜。
 app.include_router(control_router)
 app.include_router(qms_router)
+app.include_router(ai_router)
 
 
 @app.get("/openapi.json", include_in_schema=False, dependencies=[Depends(require_auth)])

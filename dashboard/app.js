@@ -88,7 +88,34 @@ const I18N = {
     empty_manual_title: "还没有手动录入记录",
     empty_manual_hint: "在上方选择点位、时间和数值并点击「提交」，补录或人工抄表记录就会显示在这里。",
     empty_events_title: "没有符合条件的事件日志",
-    empty_events_hint: "系统运行、采集异常与配置变更会自动写入这里；可放宽上方「级别」或「来源」筛选条件重试。"
+    empty_events_hint: "系统运行、采集异常与配置变更会自动写入这里；可放宽上方「级别」或「来源」筛选条件重试。",
+    ai_btn: "AI 只读助手",
+    ai_title: "QECS 离线助手",
+    ai_detecting: "检测中",
+    ai_clear: "清空",
+    ai_unload: "休眠",
+    ai_with_ctx: "附带厂区实时数据",
+    ai_readonly_badge: "只读模式",
+    ai_empty_title: "本地离线 AI 助手已就绪（仅限只读分析）",
+    ai_empty_desc: "回答仅依据当前系统实时数据快照，严禁下发控制指令。首次提问需加载模型到内存，约需数秒。",
+    ai_preset_alerts: "总结今日高频告警",
+    ai_preset_energy: "对比今昨能耗变化",
+    ai_preset_batches: "分析批次单品能耗",
+    ai_preset_devices: "排查异常设备链路",
+    ai_preset_alerts_prompt: "请根据当前实时数据，总结全厂告警的高频原因与人工排查建议。",
+    ai_preset_energy_prompt: "请对比今天与昨日的全厂能耗及分项用电变化，指出主要差异。",
+    ai_preset_batches_prompt: "请分析近期生产批次的合格率与单品能耗表现。",
+    ai_preset_devices_prompt: "请梳理当前离线或从未连通的设备链路情况，给出排查优先级。",
+    ai_input_label: "输入排查问题",
+    ai_input_ph: "输入能耗、告警、设备或批次问题（Shift+Enter 换行，Enter 发送）",
+    ai_stop: "停止生成",
+    ai_send: "发送",
+    ai_thinking: "正在本地推理...",
+    ai_think_label: "思考过程",
+    ai_empty_reply: "（未返回有效内容）",
+    ai_stopped: "已手动停止",
+    ai_unloaded: "已释放本地模型内存",
+    ai_req_fail: "请求失败"
   },
   en: {
     app_title: "QECS · Quality & Energy Control System", logout_btn: "Logout", tab_login: "Login", tab_dashboard: "Dashboard",
@@ -159,7 +186,34 @@ const I18N = {
     empty_manual_title: "No manual entries yet",
     empty_manual_hint: "Select a point, timestamp, and value above and click Submit to record your first manual reading.",
     empty_events_title: "No matching events",
-    empty_events_hint: "System activity, collection errors, and config changes appear here; widen the Level or Source filter to see more."
+    empty_events_hint: "System activity, collection errors, and config changes appear here; widen the Level or Source filter to see more.",
+    ai_btn: "AI Read-Only",
+    ai_title: "QECS Offline Assistant",
+    ai_detecting: "Detecting",
+    ai_clear: "Clear",
+    ai_unload: "Sleep",
+    ai_with_ctx: "Attach live plant snapshot",
+    ai_readonly_badge: "Read-only",
+    ai_empty_title: "Offline AI assistant ready (read-only analysis)",
+    ai_empty_desc: "Answers rely strictly on live plant snapshots and never send control commands. First prompt loads the model into memory.",
+    ai_preset_alerts: "Top alerts today",
+    ai_preset_energy: "Today vs yesterday energy",
+    ai_preset_batches: "Batch unit energy & yield",
+    ai_preset_devices: "Offline device triage",
+    ai_preset_alerts_prompt: "Summarize the most frequent plant alerts from the live snapshot and suggest manual inspection steps.",
+    ai_preset_energy_prompt: "Compare today and yesterday energy consumption by purpose and highlight major changes.",
+    ai_preset_batches_prompt: "Analyze recent production batches for yield rate and unit energy consumption.",
+    ai_preset_devices_prompt: "List offline or never-connected devices from the live snapshot and prioritize troubleshooting.",
+    ai_input_label: "Ask a diagnostic question",
+    ai_input_ph: "Ask about energy, alerts, devices, or batches (Shift+Enter newline, Enter send)",
+    ai_stop: "Stop",
+    ai_send: "Send",
+    ai_thinking: "Running local inference...",
+    ai_think_label: "Reasoning",
+    ai_empty_reply: "(No response content returned)",
+    ai_stopped: "Stopped by user",
+    ai_unloaded: "Local model unloaded from memory",
+    ai_req_fail: "Request failed"
   }
 };
 const state = { lang: "zh", authed: false, mode: "simulate", mustChangePassword: false,
@@ -364,6 +418,7 @@ async function api(path, options) {
       $("logoutBtn").style.display = "none";
       $("loginCard").hidden = false;
       $("pwChangeCard").hidden = true;
+      resetAiDrawer();
       switchTab("login");
       toast(t("session_expired"), true);
     }
@@ -888,6 +943,7 @@ async function loadSession() {
   renderModeBadge();
   $("logoutBtn").style.display = state.authed ? "" : "none";
   if (state.authed && state.mustChangePassword) {
+    resetAiDrawer();
     switchTab("login");
     showPasswordChange();
     return;
@@ -900,7 +956,9 @@ async function loadSession() {
     const route = parseRoute();
     switchTab(route.tab || "dashboard", { fromRoute: true });
     if (route.tab === "workbench") wbTab(route.sub || wbCurrent, { fromRoute: true });
+    refreshAiStatus();
   } else {
+    resetAiDrawer();
     switchTab("login");
   }
 }
@@ -1814,6 +1872,406 @@ async function loadEvents() {
    不证明调用时参数对。在把桩子改忠实之前，本文这一整类 bug 在测试层是构造性不可见的，
    当时唯一的防线确实只有写法本身。
    对应守卫：`tests/test_v020_dashboard_b4.py::test_no_bare_event_handler_references`。 */
+/* ===== 可选外置 AI 只读助手抽屉 =====
+   使用原生非模态 <dialog>（show()/close()）保持背后看板可操作；
+   未登录、强制改密、未探测到 ai_runtime 或处于车间大屏模式时自动隐藏。 */
+const aiState = { installed: false, running: false, abortCtrl: null, history: [], bound: false };
+
+function _aiOpenDrawer() {
+  const drawer = $("ai-drawer");
+  const fab = $("ai-fab");
+  if (!drawer || !fab) return;
+  if (typeof drawer.show === "function") {
+    if (!drawer.open) drawer.show();
+  } else {
+    drawer.setAttribute("open", "");
+  }
+  fab.hidden = true;
+  const input = $("ai-input");
+  if (input && typeof input.focus === "function") input.focus();
+  refreshAiStatus();
+}
+
+function _aiCloseDrawer(returnFocus) {
+  const drawer = $("ai-drawer");
+  const fab = $("ai-fab");
+  if (drawer) {
+    if (typeof drawer.close === "function" && drawer.open) drawer.close();
+    else drawer.removeAttribute("open");
+  }
+  if (fab && aiState.installed && state.authed && !state.mustChangePassword) {
+    fab.hidden = false;
+    if (returnFocus && typeof fab.focus === "function") fab.focus();
+  }
+}
+
+function _aiSetStatusVisual(running, busy) {
+  const dots = [$("ai-status-dot"), $("ai-fab-dot")];
+  dots.forEach((dot) => {
+    if (!dot || !dot.classList) return;
+    dot.classList.toggle("is-busy", Boolean(busy));
+    dot.classList.toggle("is-ready", Boolean(running) && !busy);
+  });
+  const unloadBtn = $("ai-unload-btn");
+  if (unloadBtn) unloadBtn.hidden = !running || Boolean(busy);
+}
+
+function resetAiDrawer() {
+  if (aiState.abortCtrl) {
+    try { aiState.abortCtrl.abort(); } catch (e) {}
+    aiState.abortCtrl = null;
+  }
+  aiState.installed = false;
+  aiState.running = false;
+  aiState.history = [];
+  const messagesEl = $("ai-messages");
+  const emptyEl = $("ai-empty");
+  if (messagesEl && messagesEl.children) {
+    Array.from(messagesEl.children).forEach((child) => {
+      if (child !== emptyEl) messagesEl.removeChild(child);
+    });
+  }
+  if (emptyEl) emptyEl.hidden = false;
+  const drawer = $("ai-drawer");
+  if (drawer) {
+    if (typeof drawer.close === "function" && drawer.open) drawer.close();
+    else drawer.removeAttribute("open");
+  }
+  const fab = $("ai-fab");
+  if (fab) fab.hidden = true;
+  _aiSetStatusVisual(false, false);
+}
+
+async function refreshAiStatus() {
+  const fab = $("ai-fab");
+  const drawer = $("ai-drawer");
+  const modelTag = $("ai-model-tag");
+  if (!fab || !drawer) return;
+  if (!state.authed || state.mustChangePassword) {
+    resetAiDrawer();
+    return;
+  }
+  try {
+    const res = await fetch("/api/ai/status", { credentials: "same-origin" });
+    if (!res.ok) {
+      fab.hidden = true;
+      return;
+    }
+    const envelope = await res.json();
+    const data = envelope && envelope.ok ? envelope.data : null;
+    if (!data || !data.installed) {
+      aiState.installed = false;
+      aiState.running = false;
+      fab.hidden = true;
+      if (typeof drawer.close === "function" && drawer.open) drawer.close();
+      return;
+    }
+    aiState.installed = true;
+    aiState.running = Boolean(data.running);
+    if (!drawer.open) fab.hidden = false;
+    if (modelTag) modelTag.textContent = data.model || "local-gguf";
+    _aiSetStatusVisual(aiState.running, Boolean(data.busy) || Boolean(aiState.abortCtrl));
+  } catch (e) {
+    aiState.installed = false;
+    fab.hidden = true;
+  }
+}
+
+function _aiClearMessages() {
+  if (aiState.abortCtrl) return;
+  aiState.history = [];
+  const messagesEl = $("ai-messages");
+  const emptyEl = $("ai-empty");
+  if (!messagesEl) return;
+  Array.from(messagesEl.children).forEach((child) => {
+    if (child !== emptyEl) messagesEl.removeChild(child);
+  });
+  if (emptyEl) emptyEl.hidden = false;
+}
+
+function _aiAppendMessage(role, text) {
+  const messagesEl = $("ai-messages");
+  const emptyEl = $("ai-empty");
+  if (!messagesEl) return null;
+  if (emptyEl) emptyEl.hidden = true;
+  const div = document.createElement("div");
+  div.className = role === "user" ? "ai-msg ai-msg-user" : "ai-msg ai-msg-bot";
+  div.textContent = text;
+  messagesEl.appendChild(div);
+  messagesEl.scrollTop = messagesEl.scrollHeight;
+  return div;
+}
+
+function _aiSplitThink(raw) {
+  const start = raw.indexOf("<think>");
+  if (start === -1) return { think: "", answer: raw };
+  const end = raw.indexOf("</think>", start + 7);
+  if (end === -1) {
+    return {
+      think: raw.slice(start + 7).trim(),
+      answer: raw.slice(0, start).trim(),
+    };
+  }
+  const think = raw.slice(start + 7, end).trim();
+  const answer = (raw.slice(0, start) + raw.slice(end + 8)).trim();
+  return { think, answer };
+}
+
+function _aiRenderBotText(botEl, rawText) {
+  if (!botEl) return;
+  const parts = _aiSplitThink(rawText);
+  if (!parts.think) {
+    botEl.textContent = parts.answer;
+    return;
+  }
+  botEl.textContent = "";
+  const details = document.createElement("details");
+  details.className = "ai-think";
+  const summary = document.createElement("summary");
+  summary.className = "ai-think-summary";
+  summary.textContent = t("ai_think_label");
+  const thinkBody = document.createElement("div");
+  thinkBody.className = "ai-think-body";
+  thinkBody.textContent = parts.think;
+  details.appendChild(summary);
+  details.appendChild(thinkBody);
+  botEl.appendChild(details);
+  if (parts.answer) {
+    const ans = document.createElement("div");
+    ans.className = "ai-answer-body";
+    ans.textContent = parts.answer;
+    botEl.appendChild(ans);
+  }
+}
+
+function _aiSetBusy(busy) {
+  const sendBtn = $("ai-send-btn");
+  const input = $("ai-input");
+  const stopBtn = $("ai-stop-btn");
+  const clearBtn = $("ai-clear-btn");
+  if (sendBtn) sendBtn.disabled = busy;
+  if (input) input.disabled = busy;
+  if (stopBtn) stopBtn.hidden = !busy;
+  if (clearBtn) clearBtn.disabled = busy;
+  _aiSetStatusVisual(aiState.running, busy);
+}
+
+async function _aiSendPrompt(promptText, scope) {
+  const text = String(promptText || "").trim();
+  if (!text || aiState.abortCtrl) return;
+
+  const messagesEl = $("ai-messages");
+  const ctxCheck = $("ai-ctx-check");
+  const includeCtx = ctxCheck ? Boolean(ctxCheck.checked) : true;
+  const historyPayload = aiState.history.slice(-6);
+
+  _aiAppendMessage("user", text);
+  const botEl = _aiAppendMessage("bot", t("ai_thinking"));
+  let rawReply = "";
+  let firstToken = true;
+  let hadError = false;
+
+  aiState.abortCtrl = typeof AbortController === "function" ? new AbortController() : null;
+  _aiSetBusy(true);
+
+  try {
+    const res = await fetch("/api/ai/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      signal: aiState.abortCtrl ? aiState.abortCtrl.signal : undefined,
+      body: JSON.stringify({
+        prompt: text,
+        history: historyPayload,
+        include_context: includeCtx,
+        context_scope: includeCtx ? (scope || "auto") : "none",
+        max_tokens: 512,
+      }),
+    });
+
+    if (res.status === 401 && state.authed) {
+      resetAiDrawer();
+      state.authed = false;
+      state.mustChangePassword = false;
+      $("logoutBtn").style.display = "none";
+      $("loginCard").hidden = false;
+      $("pwChangeCard").hidden = true;
+      switchTab("login");
+      toast(t("session_expired"), true);
+      return;
+    }
+
+    if (!res.ok || !res.body) {
+      hadError = true;
+      let errMsg = res.statusText || "";
+      try {
+        const errJson = await res.json();
+        errMsg = (errJson && (errJson.error || errJson.detail)) || errMsg;
+      } catch (e) {
+        try { errMsg = await res.text(); } catch (e2) {}
+      }
+      if (botEl) {
+        botEl.classList.add("ai-msg-err");
+        botEl.textContent = `${t("ai_req_fail")} (${res.status}): ${errMsg}`;
+      }
+      return;
+    }
+
+    aiState.running = true;
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder("utf-8");
+    let buffer = "";
+
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      buffer += decoder.decode(chunk.value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed.startsWith("data:")) continue;
+        const payload = trimmed.slice(5).trim();
+        if (!payload || payload === "[DONE]") continue;
+        try {
+          const parsed = JSON.parse(payload);
+          if (parsed && parsed.error) {
+            hadError = true;
+            if (botEl) {
+              botEl.classList.add("ai-msg-err");
+              botEl.textContent = `${t("ai_req_fail")}: ${parsed.error}`;
+            }
+            continue;
+          }
+          const delta = parsed && parsed.choices && parsed.choices[0] && parsed.choices[0].delta
+            ? (parsed.choices[0].delta.content || "")
+            : "";
+          if (delta) {
+            firstToken = false;
+            rawReply += delta;
+            _aiRenderBotText(botEl, rawReply);
+            if (messagesEl) messagesEl.scrollTop = messagesEl.scrollHeight;
+          }
+        } catch (e) {
+          /* 忽略不完整分片 */
+        }
+      }
+    }
+
+    if (firstToken && !hadError && botEl) {
+      botEl.textContent = t("ai_empty_reply");
+    } else if (!hadError && rawReply) {
+      const cleanAnswer = _aiSplitThink(rawReply).answer || rawReply;
+      aiState.history.push({ role: "user", content: text.slice(0, 2000) });
+      aiState.history.push({ role: "assistant", content: cleanAnswer.slice(0, 2000) });
+      if (aiState.history.length > 6) aiState.history = aiState.history.slice(-6);
+    }
+  } catch (err) {
+    hadError = true;
+    if (botEl) {
+      if (err && err.name === "AbortError") {
+        botEl.textContent = (rawReply ? _aiSplitThink(rawReply).answer + "\n" : "") + `[${t("ai_stopped")}]`;
+      } else {
+        botEl.classList.add("ai-msg-err");
+        botEl.textContent = `${t("ai_req_fail")}: ${err && err.message ? err.message : String(err)}`;
+      }
+    }
+  } finally {
+    aiState.abortCtrl = null;
+    _aiSetBusy(false);
+    const drawer = $("ai-drawer");
+    const input = $("ai-input");
+    if (drawer && drawer.open && input && typeof input.focus === "function") input.focus();
+  }
+}
+
+function initAiDrawer() {
+  if (aiState.bound) return;
+  const fab = $("ai-fab");
+  const drawer = $("ai-drawer");
+  const closeBtn = $("ai-close-btn");
+  const clearBtn = $("ai-clear-btn");
+  const unloadBtn = $("ai-unload-btn");
+  const form = $("ai-form");
+  const input = $("ai-input");
+  const stopBtn = $("ai-stop-btn");
+  if (!fab || !drawer || !fab.addEventListener) return;
+  aiState.bound = true;
+
+  fab.addEventListener("click", () => _aiOpenDrawer());
+  if (closeBtn && closeBtn.addEventListener) {
+    closeBtn.addEventListener("click", () => _aiCloseDrawer(true));
+  }
+  if (clearBtn && clearBtn.addEventListener) {
+    clearBtn.addEventListener("click", () => _aiClearMessages());
+  }
+  if (unloadBtn && unloadBtn.addEventListener) {
+    unloadBtn.addEventListener("click", async () => {
+      if (aiState.abortCtrl) return;
+      try {
+        await api("/api/ai/stop", { method: "POST" });
+        aiState.running = false;
+        _aiSetStatusVisual(false, false);
+        toast(t("ai_unloaded"));
+      } catch (e) {
+        toast(e.message || t("failed"), true);
+      }
+    });
+  }
+  if (stopBtn && stopBtn.addEventListener) {
+    stopBtn.addEventListener("click", () => {
+      if (aiState.abortCtrl) aiState.abortCtrl.abort();
+    });
+  }
+  if (form && form.addEventListener) {
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      if (!input) return;
+      const val = input.value;
+      input.value = "";
+      _aiSendPrompt(val, "auto");
+    });
+  }
+  if (input && input.addEventListener) {
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        if (form && typeof form.requestSubmit === "function") form.requestSubmit();
+        else {
+          const val = input.value;
+          input.value = "";
+          _aiSendPrompt(val, "auto");
+        }
+      }
+    });
+  }
+  if (drawer.addEventListener) {
+    drawer.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        _aiCloseDrawer(true);
+      }
+    });
+  }
+  if (drawer.querySelectorAll) {
+    drawer.querySelectorAll(".ai-preset-btn").forEach((btn) => {
+      if (!btn.addEventListener) return;
+      btn.addEventListener("click", () => {
+        const scope = (btn.dataset && btn.dataset.scope) || "auto";
+        const keyMap = {
+          alerts: "ai_preset_alerts_prompt",
+          energy: "ai_preset_energy_prompt",
+          batches: "ai_preset_batches_prompt",
+          devices: "ai_preset_devices_prompt",
+        };
+        const promptKey = keyMap[scope] || "ai_preset_alerts_prompt";
+        _aiSendPrompt(t(promptKey), scope);
+      });
+    });
+  }
+}
+
 function bind() {
   /* 当前生效的主题：显式属性优先，否则问系统。
      不读 CSS 变量——那是"结果"，会把自己写过的值读回来，切换就永远停在原地。 */
@@ -1850,6 +2308,7 @@ function bind() {
     // 会在登录页顶部留一个「退出登录」，看着像没退干净
     state.authed = false; state.mustChangePassword = false;
     stopAutoRefresh();  // 退出登录必须停表：否则看板接口会带着已失效的会话继续打
+    resetAiDrawer();
     $("logoutBtn").style.display = "none";
     switchTab("login");
   };
@@ -1892,6 +2351,7 @@ function bind() {
   $("wbAlertsRefresh").onclick = () => wbLoadAlerts();
   $("wbWrite").onclick = () => wbWrite();
   $("wbCreateBatch").onclick = () => wbCreateBatch();
+  initAiDrawer();
   /* 切回前台立刻补拉一次（不等下一个 30 秒）。
      不补的话用户切回来看到的是最多 30 秒前的数据却以为是最新的——"最后更新 N 秒前"
      那行小字是唯一提示，而没人会去读它。 */

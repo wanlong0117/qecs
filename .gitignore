@@ -30,3 +30,15 @@ backups/
 # 而 THIRD_PARTY_NOTICES 与 README 都写着「二进制不入仓库」——文案与仓库状态会互相打脸。
 scripts/windows/WinSW.exe
 scripts/windows/*.exe.part
+
+# 可选外置 AI 助手运行时二进制、模型权重与日志不入仓库（仅保留配置模板与 README）
+/ai_runtime/bin/*.exe
+/ai_runtime/bin/*.dll
+/ai_runtime/bin/*.dylib
+/ai_runtime/bin/*.so*
+/ai_runtime/bin/llama-server
+/ai_runtime/models/*.gguf
+/ai_runtime/models/*.bin
+/ai_runtime/models/*.part
+/ai_runtime/logs/*.log
+/ai_runtime/logs/*.log.*
