@@ -24,7 +24,7 @@ for _stream in (sys.stdout, sys.stderr):
 
 ROOT = Path(__file__).resolve().parent.parent
 
-HEADER = """QECS {tag} · 质量与能源管控系统 · Win11 x64 onedir 完整包（MIT 许可）
+HEADER = """QECS {tag} · 质量与能源管控系统 · Win11 x64 onedir 完整包（Apache-2.0 许可）
 
 解压后双击 energy_ems.exe 启动（可执行文件名沿用 energy-ems 基线，未随产品改名，
 因为 `install-service.bat` / `upgrade-service.bat` / README_DEPLOY 里有一串路径引用它，
@@ -49,7 +49,7 @@ INSTALL = """
 
 ## 包内许可
 
-`licenses/LICENSE`（MIT）与 `licenses/THIRD_PARTY_NOTICES.md`（第三方组件声明）
+`licenses/LICENSE`（Apache-2.0）、`licenses/NOTICE` 与 `licenses/THIRD_PARTY_NOTICES.md`（第三方组件声明）
 随二进制一同分发；再分发时请保留。
 """
 

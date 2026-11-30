@@ -72,7 +72,7 @@ node scripts/verify_layout_375.mjs    # 需要本机有 Chrome；也可用 EMS_C
 - [ ] 新增/修改行为有测试覆盖
 - [ ] 未提交敏感文件（`config.json`、`energy.db`、密钥）
 - [ ] 文档已同步（README / CHANGELOG，必要时 SECURITY）
-- [ ] 没有复制 AGPL 项目的代码（本项目为 MIT，需保持许可干净）
+- [ ] 没有复制 AGPL 项目的代码（本项目为 Apache-2.0，需保持许可干净）
 
 ## 报告问题
 
@@ -82,4 +82,6 @@ node scripts/verify_layout_375.mjs    # 需要本机有 Chrome；也可用 EMS_C
 
 ## 许可
 
-提交即表示你同意以 [MIT](LICENSE) 授权你的贡献。
+提交即表示你同意以 [Apache License 2.0](LICENSE) 授权你的贡献（Apache §5 亦规定：除非明确声明，
+面向本项目提交的贡献默认按本许可条款授权）。与 MIT 不同，Apache-2.0 自带这条默认贡献授权，
+不需要 CLA 就能让新贡献的许可归属保持干净。

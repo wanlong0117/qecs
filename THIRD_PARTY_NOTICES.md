@@ -1,9 +1,9 @@
 # 第三方依赖与许可 / Third-Party Notices
 
-本项目自身以 [MIT 许可证](LICENSE) 分发。运行与构建依赖以下开源组件，各组件版权归其作者所有，遵循各自许可证。
+本项目自身以 [Apache License 2.0](LICENSE) 分发。运行与构建依赖以下开源组件，各组件版权归其作者所有，遵循各自许可证。
 
 > Windows 二进制包（`energy-ems-*.zip`）会把这文件与 `LICENSE` 一起放在 `licenses/` 目录内，
-> 与协议要求一致：**任何再分发都必须保留本文件与 MIT 许可文本**。
+> 与协议要求一致：**任何再分发都必须保留本文件、`LICENSE` 与 `NOTICE`**。
 
 ## 直接依赖
 
@@ -24,7 +24,7 @@
 
 ## LGPL-3.0 动态链接库合规声明（Snap7）
 
-> **这一节为什么必须存在**：本项目整体以 MIT 分发，但 `snap7.dll` 是 **LGPL-3.0**。
+> **这一节为什么必须存在**：本项目整体以 Apache-2.0 分发，但 `snap7.dll` 是 **LGPL-3.0**。
 > LGPL 允许"动态链接 + 可自由替换"的用法，代价是**必须随分发保留本声明并给出源码获取途径**。
 > 缺了这一节，分发二进制包就是许可证违规——而它在 CI 上是不会报错的。
 
@@ -36,8 +36,8 @@
    `_internal/snap7/snap7.dll`。
 2. **对应源码获取**：Snap7 的完整开源代码及 LGPL-3.0 许可全文可从其官方仓库获取：
    <https://sourceforge.net/projects/snap7/>。
-3. **主项目许可独立性**：在严格保持动态链接且保留本声明文件的前提下，本项目自身源码继续以
-   MIT 许可证分发。
+3. **主项目许可独立性**：在严格保持动态链接且保留本声明文件的前提下，本项目自身源码以
+   Apache-2.0 许可证分发（Apache-2.0 与 LGPL-3.0 兼容，两者不构成衍生作品）。
 
 > 补充：若现场不需要 S7 功能，可以不安装 `python-snap7`、也可以删除 `snap7.dll`。
 > 此时 `siemens_s7.ensure_snap7_loaded()` 会抛 `S7Error` 并给出一条 pip 命令，
@@ -77,7 +77,7 @@ PyInstaller 产物内置以下运行时组件，同样需要在使用者文档�
 - 本项目**未复制** MyEMS、OpenEMS、Emoncms 等 AGPL 项目的源代码；功能设计为独立实现。
 - PDF 导出使用 ReportLab 内置 `STSong-Light` CID 字体，未内嵌任何商业字体文件。
 - PyInstaller 的 bootloader exception 明确允许将打包产物以任意许可证分发；
-  本项目产物按 MIT 分发。
-- MIT / BSD-3 均要求「保留版权声明与免责声明」，因此二进制包内的 `licenses/` 目录不可删除。
+  本项目产物按 Apache-2.0 分发。
+- Apache-2.0 / MIT / BSD-3 均要求「保留版权声明与许可声明」，因此二进制包内的 `licenses/` 目录不可删除。
 
 如发现遗漏或错误，请提交 issue 或邮件联系维护者。
