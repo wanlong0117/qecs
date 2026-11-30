@@ -87,6 +87,7 @@ async def execute_control(
     point_id: int,
     value: float,
     operator: str = "admin",
+    user_level: int = 4,
 ) -> dict[str, Any]:
     """执行五步安全控制闭环并返回最终审计记录。"""
     dev_row = await asyncio.to_thread(db.query_one, "SELECT * FROM device WHERE id=?", (int(device_id),))
@@ -101,6 +102,26 @@ async def execute_control(
     device = dict(dev_row)
     point = dict(pt_row)
     target_val = validate_control_request(device, point, value)
+
+    # 权限级别闸：校验 user_level >= point.min_write_level（默认 2，admin 为 4 自动放行）
+    raw_min_level = point.get("min_write_level")
+    min_write_level: int = 2 if raw_min_level is None else int(raw_min_level)
+    if int(user_level) < min_write_level:
+        raise PermissionError(
+            f"权限不足：该点位写入需要级别 L{min_write_level} 及以上（当前为 L{int(user_level)}）"
+        )
+
+    # 本地/远程模式联锁闸：若配置了 mode_point_id 且其最新值为 0（Local），禁止远程写入
+    mode_pid = point.get("mode_point_id")
+    if mode_pid is not None and int(mode_pid) > 0:
+        mode_row = await asyncio.to_thread(
+            db.query_one,
+            "SELECT value FROM reading_latest WHERE point_id=?",
+            (int(mode_pid),),
+        )
+        if mode_row is not None and int(round(float(mode_row["value"]))) == 0:
+            raise ValueError("设备当前处于现场本地模式，禁止远程写入")
+
     target_addr = format_s7_address(point) if device.get("protocol") == "siemens_s7" else f"REG:{point['reg_offset']}"
     cmd_uuid = uuid.uuid4().hex
     now = int(time.time())
@@ -132,9 +153,10 @@ async def execute_control(
 
         config = await asyncio.to_thread(auth.load_config)
         data_mode = str(config.get("data_mode", "simulate")).lower()
+        is_sim_write = data_mode == "simulate" or device.get("protocol") in ("manual", "simulate")
 
         try:
-            if data_mode == "simulate" or device.get("protocol") == "manual":
+            if is_sim_write:
                 await asyncio.sleep(0.1)
                 readback_val = target_val
                 status = "SUCCESS"
@@ -178,6 +200,17 @@ async def execute_control(
                     "SET readback_value=?, status=?, error_msg=?, verified_at=? WHERE id=?",
                     (readback_val, status, error_msg, verified_at, log_id),
                 )
+                if is_sim_write and status == "SUCCESS":
+                    conn.execute(
+                        "INSERT OR REPLACE INTO reading (point_id, ts, value, quality) VALUES (?,?,?,0)",
+                        (int(point_id), verified_at, target_val),
+                    )
+                    conn.execute(
+                        "INSERT INTO reading_latest (point_id, ts, value, quality) VALUES (?,?,?,0) "
+                        "ON CONFLICT(point_id) DO UPDATE SET "
+                        "ts=MAX(excluded.ts, reading_latest.ts), value=excluded.value, quality=excluded.quality",
+                        (int(point_id), verified_at, target_val),
+                    )
                 level = "info" if status == "SUCCESS" else "error"
                 db.log_event_on(
                     conn, level, "user", f"CONTROL_{status}",

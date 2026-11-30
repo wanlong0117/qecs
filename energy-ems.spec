@@ -28,6 +28,10 @@ datas = [
     # 漏了它的表现是「/api/control 正常、点进工作台 404」，
     # 而 404 会被误当成权限问题查半天。
     ("dashboard/qecs.html", "dashboard"),
+    # ISA-101 现代 HMI / SCADA 组态前端资源
+    ("dashboard/scada/scada.css", "dashboard/scada"),
+    ("dashboard/scada/ahu_svg.js", "dashboard/scada"),
+    ("dashboard/scada/scada.js", "dashboard/scada"),
     # /docs 的 Swagger UI 资源：纯内网工控机打不开 CDN，必须随包分发。
     # 目录结构要与 StaticFiles(directory=resource_dir()/dashboard) 的挂载点一致，
     # 即运行时 URL /vendor/swagger-ui/*.js 对应 _internal/dashboard/vendor/swagger-ui/*.js。
@@ -115,7 +119,9 @@ hiddenimports = [
     "api_control",
     "qms",
     "api_qms",
+    "api_scada",
     "simulator_s7_addon",
+    "simulator_scada_addon",
     "archive",
     "fk_graph",
     # 可选外置 AI 只读助手 Sidecar（外置 ai_runtime 目录不打入主包，仅打入 Python 胶水层）

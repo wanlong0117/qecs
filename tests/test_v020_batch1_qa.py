@@ -42,6 +42,8 @@ V11_TABLES: tuple[str, ...] = ("alert_rule", "alert_state", "api_token", "retent
 #: QECS 2.0 在 v13/v14 新增的两张表。单独一个常量而不是并进 V11_TABLES：
 #: 那张清单是「v11 建了哪 4 张」的历史事实，混进后加的会让「v11 到底建了什么」说不清。
 QECS_TABLES: tuple[str, ...] = ("control_command_log", "qms_batch")
+#: v15（SCADA HMI）新增的两张表：多级权限用户表、组态视图表（同时在 node/device/point/alert_state 补列）。
+V15_TABLES: tuple[str, ...] = ("user_account", "scada_view")
 
 
 # ======================================================================
@@ -208,7 +210,7 @@ def test_real_v0110_database_upgrades_to_v11_without_losing_rows(isolated_db, tm
 
         applied: int = migrations.apply_migrations(conn)
 
-        # QECS 2.0 起迁移链到 v14：老库从 0 一路补齐 14 条。
+        # QECS 2.0 + SCADA HMI 迁移链到 v15：老库从 0 一路补齐 15 条。
         assert applied == migrations.SCHEMA_VERSION, (
             f"老库应从 0 一路迁到 {migrations.SCHEMA_VERSION}，实际应用 {applied} 条"
         )
@@ -216,8 +218,9 @@ def test_real_v0110_database_upgrades_to_v11_without_losing_rows(isolated_db, tm
         names_after = _table_names(conn)
         assert set(V11_TABLES) <= names_after, f"缺表：{set(V11_TABLES) - names_after}"
         assert set(QECS_TABLES) <= names_after, f"缺 QECS 表：{set(QECS_TABLES) - names_after}"
-        assert len(names_after) == 20, (
-            f"应为 13 老表 + 4 张 v11 表 + 2 张 QECS 表 + schema_version，实际 {sorted(names_after)}"
+        assert set(V15_TABLES) <= names_after, f"缺 v15 表：{set(V15_TABLES) - names_after}"
+        assert len(names_after) == 22, (
+            f"应为 13 老表 + 4 张 v11 表 + 2 张 QECS 表 + 2 张 v15 表 + schema_version，实际 {sorted(names_after)}"
         )
 
         for table, count in before.items():
@@ -377,7 +380,7 @@ def test_apply_migrations_is_idempotent_and_survives_version_row_loss(isolated_d
     assert set(QECS_TABLES) <= _table_names(connection)
 
 
-def test_init_db_on_empty_file_reaches_v14_with_19_business_tables(tmp_path, monkeypatch) -> None:
+def test_init_db_on_empty_file_reaches_v15_with_21_business_tables(tmp_path, monkeypatch) -> None:
     """空库路径：没有 schema_version、没有任何表，init_db() 一次建全。
 
     `db._conn` 由本用例**手动**置空与复原，不用 `monkeypatch.setattr(db, "_conn", ...)`：
@@ -394,9 +397,10 @@ def test_init_db_on_empty_file_reaches_v14_with_19_business_tables(tmp_path, mon
         connection = db.get_conn()
         names = _table_names(connection)
         assert migrations.current_version(connection) == migrations.SCHEMA_VERSION
-        assert len(names) == 20, f"19 张业务表 + schema_version，实际 {sorted(names)}"
+        assert len(names) == 22, f"21 张业务表 + schema_version，实际 {sorted(names)}"
         assert set(V11_TABLES) <= names
         assert set(QECS_TABLES) <= names
+        assert set(V15_TABLES) <= names
     finally:
         if db._conn is not None:
             db._conn.close()

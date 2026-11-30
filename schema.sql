@@ -1,4 +1,4 @@
--- QECS 2.0 · 能量与质量管控系统 · 19 张业务表（schema_version = 14）
+-- QECS 2.0 · 能量与质量管控系统 · 21 张业务表（schema_version = 15）
 -- 前身是「自研能耗管理系统 · 17 张业务表（替代 MyEMS 6.10.0）」，
 -- QECS 2.0 在其上增加：device/point 的西门子 S7 寻址与可写控制字段（v12）、
 -- control_command_log（v13）、qms_batch（v14）。前 17 张表的语义**一字未改**。
@@ -15,14 +15,20 @@ PRAGMA busy_timeout = 5000;
 
 -- ============ 1. 空间节点（栋/楼层/产线/机房） ============
 CREATE TABLE IF NOT EXISTS node (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  name        TEXT    NOT NULL,
-  parent_id   INTEGER REFERENCES node(id),
-  kind        TEXT    NOT NULL DEFAULT 'area',  -- area|line|room|device_area
-  sort_order  INTEGER NOT NULL DEFAULT 0,
-  is_active   INTEGER NOT NULL DEFAULT 1,
-  is_demo     INTEGER NOT NULL DEFAULT 0,       -- 1=模拟器预置数据（live 模式不参与结算/报表）
-  remark      TEXT
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  name           TEXT    NOT NULL,
+  parent_id      INTEGER REFERENCES node(id),
+  kind           TEXT    NOT NULL DEFAULT 'area',  -- area|line|room|device_area
+  sort_order     INTEGER NOT NULL DEFAULT 0,
+  is_active      INTEGER NOT NULL DEFAULT 1,
+  is_demo        INTEGER NOT NULL DEFAULT 0,       -- 1=模拟器预置数据（live 模式不参与结算/报表）
+  remark         TEXT,
+  -- ---- SCADA HMI（v15 迁移对应同名列） ----
+  building_code  TEXT    NOT NULL DEFAULT '',
+  floor_no       TEXT    NOT NULL DEFAULT '',
+  map_image_path TEXT    NOT NULL DEFAULT '',
+  map_width      INTEGER NOT NULL DEFAULT 1200,
+  map_height     INTEGER NOT NULL DEFAULT 700
 );
 CREATE INDEX IF NOT EXISTS idx_node_parent ON node(parent_id);
 
@@ -48,7 +54,15 @@ CREATE TABLE IF NOT EXISTS device (
   s7_cpu_type     TEXT    NOT NULL DEFAULT 'S71200', -- S71200|S7300|S7400|S71500，决定 TSAP 推导
   s7_rack         INTEGER NOT NULL DEFAULT 0,        -- 机架号（S7-300/400 用，1200/1500 恒 0）
   s7_slot         INTEGER NOT NULL DEFAULT 1,        -- 槽号（1200/1500 通常 1）
-  is_controllable INTEGER NOT NULL DEFAULT 0         -- 1=允许远程写入；默认 0，写控制必须显式开启
+  is_controllable INTEGER NOT NULL DEFAULT 0,        -- 1=允许远程写入；默认 0，写控制必须显式开启
+  -- ---- SCADA HMI（v15 迁移对应同名列） ----
+  equipment_type   TEXT    NOT NULL DEFAULT 'generic',
+  building_node_id INTEGER,
+  floor_node_id    INTEGER,
+  template_id      TEXT    NOT NULL DEFAULT '',
+  pos_x            REAL    NOT NULL DEFAULT 0,
+  pos_y            REAL    NOT NULL DEFAULT 0,
+  options_json     TEXT    NOT NULL DEFAULT '{}'
 );
 
 -- ============ 3. 点位（JSON 拆成结构化列，核心改动） ============
@@ -83,6 +97,12 @@ CREATE TABLE IF NOT EXISTS point (
   is_writable  INTEGER NOT NULL DEFAULT 0,     -- 1=允许写入；默认为 0，写控制必须显式开启
   write_min_val REAL,                          -- 写入安全下限；NULL=不限制下限
   write_max_val REAL,                          -- 写入安全上限；NULL=不限制上限
+  -- ---- SCADA HMI 与控制分级（v15 迁移对应同名列） ----
+  semantic_role       TEXT    NOT NULL DEFAULT '',
+  display_decimals    INTEGER NOT NULL DEFAULT 1,
+  mode_point_id       INTEGER,
+  min_write_level     INTEGER NOT NULL DEFAULT 2,
+  is_critical_control INTEGER NOT NULL DEFAULT 0,
   -- 唯一性必须把 S7 的三列算进去：同一个 DB 字节上的 8 个 bool 点位共用
   -- (device_id, slave_id, func_code, reg_offset)，只有 bit_offset 能区分它们。
   -- 若沿用旧的四列唯一约束，第二条 bool 点位插入就会撞 UNIQUE —— 多 bool 同字节直接不可用。
@@ -261,6 +281,11 @@ CREATE TABLE IF NOT EXISTS alert_state (
   last_value      TEXT,                           -- 触发时的现场快照（人话，给通知正文用）
   notify_fail_count INTEGER NOT NULL DEFAULT 0,
   updated_at      INTEGER NOT NULL,
+  -- ---- 告警确认闭环（v15 迁移对应同名列） ----
+  ack_status      TEXT    NOT NULL DEFAULT 'UNACK',
+  ack_by          TEXT    NOT NULL DEFAULT '',
+  ack_at          TEXT    NOT NULL DEFAULT '',
+  ack_note        TEXT    NOT NULL DEFAULT '',
   UNIQUE (rule_id, target_key)
 );
 CREATE INDEX IF NOT EXISTS idx_alert_state_state ON alert_state(state, updated_at);
@@ -342,3 +367,28 @@ CREATE TABLE IF NOT EXISTS qms_batch (
 );
 -- 按时间窗查（「这周哪些批次」）与按时间窗关联能耗，所以建 (start_ts, end_ts)。
 CREATE INDEX IF NOT EXISTS idx_qms_batch_time ON qms_batch(start_ts, end_ts);
+
+-- ============ 20. 多级权限用户账号（v15） ============
+CREATE TABLE IF NOT EXISTS user_account (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  username      TEXT    NOT NULL UNIQUE,
+  password_hash TEXT    NOT NULL,
+  display_name  TEXT    NOT NULL DEFAULT '',
+  level         INTEGER NOT NULL DEFAULT 0,
+  is_enabled    INTEGER NOT NULL DEFAULT 1,
+  created_at    TEXT    NOT NULL DEFAULT (datetime('now')),
+  updated_at    TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+-- ============ 21. SCADA 组态视图（v15） ============
+CREATE TABLE IF NOT EXISTS scada_view (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  code        TEXT    NOT NULL UNIQUE,
+  name        TEXT    NOT NULL,
+  view_type   TEXT    NOT NULL DEFAULT 'floor_plan',
+  node_id     INTEGER,
+  device_id   INTEGER,
+  layout_json TEXT    NOT NULL DEFAULT '{}',
+  is_demo     INTEGER NOT NULL DEFAULT 0,
+  updated_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+);

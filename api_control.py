@@ -6,9 +6,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, ConfigDict
 
+import auth
 import db
 from auth import require_auth
 from control import execute_control, purge_command_logs
@@ -26,14 +27,18 @@ class ControlWriteIn(BaseModel):
 
 
 @router.post("/write")
-async def write_point(body: ControlWriteIn) -> Any:
+async def write_point(body: ControlWriteIn, request: Request) -> Any:
     """下发西门子 PLC 远程控制指令（含权限/上下限校验、并发锁与回读确认）。"""
+    session_info = auth.current_session_info(request)
+    real_operator: str = str(session_info.get("username") or "admin")
+    user_level: int = int(session_info.get("level", 0))
     try:
         result = await execute_control(
             device_id=body.device_id,
             point_id=body.point_id,
             value=body.value,
-            operator=body.operator.strip() or "admin",
+            operator=real_operator,
+            user_level=user_level,
         )
         if result["status"] != "SUCCESS":
             return fail(result.get("error_msg") or f"控制失败 ({result['status']})", 400)

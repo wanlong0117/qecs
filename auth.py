@@ -67,6 +67,8 @@ class ConfigError(RuntimeError):
 
 # token -> 过期时间戳
 _sessions: dict[str, float] = {}
+# token -> {"username": str, "level": int}（与 _sessions 同步维护，保持 _sessions 值为 float 以兼容既有测试）
+_session_meta: dict[str, dict[str, Any]] = {}
 # 内存状态锁：登录/登出/校验都在 AnyIO 线程池里的同步路由上跑，多个请求会真的并发
 # 操作这两个 dict。CPython 的 dict 单次操作是原子的，但「读-改-写」不是：
 # 并发 login 时 token 写入与 _prune_sessions 的遍历删除交错，可能让刚发的会话被清掉。
@@ -311,6 +313,7 @@ def change_password(old_password: str, new_password: str) -> JSONResponse:
     save_config(config)
     with _state_lock:
         _sessions.clear()
+        _session_meta.clear()
     log_event("warn", "user", "PASSWORD_CHANGED", "管理员密码已修改，所有会话失效")
     resp = JSONResponse({"ok": True})
     resp.delete_cookie(COOKIE_NAME)
@@ -408,6 +411,10 @@ def _prune_sessions(now: float) -> None:
         for token, expire_at in list(_sessions.items()):
             if expire_at < now:
                 _sessions.pop(token, None)
+                _session_meta.pop(token, None)
+        for token in list(_session_meta.keys()):
+            if token not in _sessions:
+                _session_meta.pop(token, None)
         for key, state in list(_fail_state.items()):
             until: float = float(state.get("until", 0.0))
             if until >= now:
@@ -419,43 +426,75 @@ def _prune_sessions(now: float) -> None:
                 _fail_state.pop(key, None)
 
 
-def login(password: str, response: Response, client: str = "") -> JSONResponse:
-    """校验固定密码，成功则签发 token 并写入 httponly cookie。"""
+def login(password: str, response: Response, client: str = "", username: str = "") -> JSONResponse:
+    """校验密码（支持默认 admin 及 user_account 多用户），成功签发 token 并写入 httponly cookie。"""
     if is_login_locked(client):
         log_event("warn", "api", "LOGIN_LOCKED_REJECT", f"锁定期间拒绝登录，来源 {_client_key(client)}")
         return JSONResponse(
             {"ok": False, "error": f"登录失败次数过多，请 {int(LOGIN_LOCK_SEC)} 秒后再试"},
             status_code=429,
         )
-    try:
-        password_ok: bool = verify_login_password(password)
-    except ConfigError:
-        # 配置损坏时拒绝登录，绝不用公开默认密码兜底
-        return JSONResponse(
-            {"ok": False, "error": "服务器配置文件损坏，请联系管理员修复 config.json"},
-            status_code=503,
+    uname: str = (username or "").strip()
+    if not uname or uname == "admin":
+        try:
+            password_ok: bool = verify_login_password(password)
+        except ConfigError:
+            # 配置损坏时拒绝登录，绝不用公开默认密码兜底
+            return JSONResponse(
+                {"ok": False, "error": "服务器配置文件损坏，请联系管理员修复 config.json"},
+                status_code=503,
+            )
+        if not password_ok:
+            _record_login_failure(client)
+            log_event("warn", "api", "LOGIN_FAIL", "登录密码错误")
+            return JSONResponse({"ok": False, "error": "密码错误"}, status_code=401)
+        _clear_login_failures(client)
+        try:
+            _upgrade_plaintext_password(password)
+        except ConfigError:
+            return JSONResponse(
+                {"ok": False, "error": "服务器配置文件损坏，请联系管理员修复 config.json"},
+                status_code=503,
+            )
+        token = secrets.token_hex(32)
+        with _state_lock:
+            _sessions[token] = time.time() + SESSION_TTL
+            _session_meta[token] = {"username": "admin", "level": 4}
+        resp = JSONResponse({"ok": True, "must_change_password": must_change_password()})
+        resp.set_cookie(
+            COOKIE_NAME, token, max_age=SESSION_TTL,
+            httponly=True, samesite="lax", secure=SESSION_COOKIE_SECURE,
         )
-    if not password_ok:
+        log_event("info", "api", "LOGIN", "登录成功")
+        return resp
+
+    # 普通多级账号：从 user_account 表校验
+    row = query_one(
+        "SELECT id, username, password_hash, level FROM user_account "
+        "WHERE username=? AND is_enabled=1",
+        (uname,),
+    )
+    if row is None or not verify_password(password, str(row["password_hash"] or "")):
         _record_login_failure(client)
-        log_event("warn", "api", "LOGIN_FAIL", "登录密码错误")
-        return JSONResponse({"ok": False, "error": "密码错误"}, status_code=401)
+        log_event("warn", "api", "LOGIN_FAIL", f"用户 {uname} 登录失败")
+        return JSONResponse({"ok": False, "error": "用户名或密码错误"}, status_code=401)
     _clear_login_failures(client)
-    try:
-        _upgrade_plaintext_password(password)
-    except ConfigError:
-        return JSONResponse(
-            {"ok": False, "error": "服务器配置文件损坏，请联系管理员修复 config.json"},
-            status_code=503,
-        )
+    user_level: int = int(row["level"])
     token = secrets.token_hex(32)
     with _state_lock:
         _sessions[token] = time.time() + SESSION_TTL
-    resp = JSONResponse({"ok": True, "must_change_password": must_change_password()})
+        _session_meta[token] = {"username": uname, "level": user_level}
+    resp = JSONResponse({
+        "ok": True,
+        "must_change_password": False,
+        "username": uname,
+        "level": user_level,
+    })
     resp.set_cookie(
         COOKIE_NAME, token, max_age=SESSION_TTL,
         httponly=True, samesite="lax", secure=SESSION_COOKIE_SECURE,
     )
-    log_event("info", "api", "LOGIN", "登录成功")
+    log_event("info", "api", "LOGIN", f"用户 {uname} 登录成功（L{user_level}）")
     return resp
 
 
@@ -465,9 +504,19 @@ def logout(request: Request) -> JSONResponse:
     if token:
         with _state_lock:
             _sessions.pop(token, None)
+            _session_meta.pop(token, None)
     resp = JSONResponse({"ok": True})
     resp.delete_cookie(COOKIE_NAME)
     return resp
+
+
+def revoke_user_sessions(username: str) -> None:
+    """吊销指定用户名的所有内存会话（删除或禁用用户时调用）。"""
+    with _state_lock:
+        for tok, meta in list(_session_meta.items()):
+            if meta.get("username") == username:
+                _sessions.pop(tok, None)
+                _session_meta.pop(tok, None)
 
 
 def current_user(request: Request) -> bool:
@@ -481,8 +530,36 @@ def current_user(request: Request) -> bool:
         exp: float | None = _sessions.get(token)
         if not exp or exp < now:
             _sessions.pop(token, None)
+            _session_meta.pop(token, None)
             return False
     return True
+
+
+def current_session_info(request: Request) -> dict[str, Any]:
+    """返回当前请求的身份信息：{"username": str, "level": int, "via": "session"|"token"|"none"}。"""
+    plain: str = bearer_token(request)
+    if plain:
+        record = verify_token(plain)
+        if record is not None:
+            return {"username": "token", "level": 0, "via": "token"}
+        return {"username": "", "level": 0, "via": "none"}
+    token: str | None = request.cookies.get(COOKIE_NAME)
+    if not token:
+        return {"username": "", "level": 0, "via": "none"}
+    now: float = time.time()
+    _prune_sessions(now)
+    with _state_lock:
+        exp: float | None = _sessions.get(token)
+        if not exp or exp < now:
+            _sessions.pop(token, None)
+            _session_meta.pop(token, None)
+            return {"username": "", "level": 0, "via": "none"}
+        meta = _session_meta.get(token) or {"username": "admin", "level": 4}
+        return {
+            "username": str(meta.get("username", "admin")),
+            "level": int(meta.get("level", 4)),
+            "via": "session",
+        }
 
 
 # ==================================================================
@@ -691,6 +768,23 @@ def require_auth(request: Request) -> bool:
         raise HTTPException(status_code=401, detail="未登录或会话已过期")
     _password_gate(request)
     return True
+
+
+def require_level(min_level: int):
+    """FastAPI 依赖工厂：校验已登录且权限级别 >= min_level（未登录 401，级别不足 403）。"""
+    required: int = int(min_level)
+
+    def _dependency(request: Request) -> dict[str, Any]:
+        require_auth(request)
+        info = current_session_info(request)
+        if int(info["level"]) < required:
+            raise HTTPException(
+                status_code=403,
+                detail=f"权限不足：该操作需要级别 L{required} 及以上（当前为 L{info['level']}）",
+            )
+        return info
+
+    return _dependency
 
 
 async def token_guard(request: Request, call_next: Any) -> Any:

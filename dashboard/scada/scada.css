@@ -1,0 +1,1130 @@
+/* ==========================================================================
+   QECS Modern ISA-101 High-Performance HMI / SCADA Stylesheet
+   Default: Modern Slate Dark | Optional: [data-scada-theme="light"] ISA-101 Gray
+   ========================================================================== */
+
+.scada-shell {
+  --sc-bg: #0B1220;
+  --sc-panel: #162235;
+  --sc-panel-2: #1E293B;
+  --sc-panel-hover: #26354C;
+  --sc-border: #334155;
+  --sc-border-strong: #475569;
+  --sc-text: #F8FAFC;
+  --scada-text: #F8FAFC;
+  --sc-text-sub: #CBD5E1;
+  --sc-text-dim: #94A3B8;
+  --sc-cyan: #38BDF8;
+  --sc-cyan-soft: rgba(56, 189, 248, 0.18);
+  --sc-green: #4ADE80;
+  --sc-green-soft: rgba(74, 222, 128, 0.18);
+  --sc-slate: #94A3B8;
+  --sc-amber: #FBBF24;
+  --sc-amber-soft: rgba(251, 191, 36, 0.20);
+  --sc-red: #F87171;
+  --sc-red-solid: #EF4444;
+  --sc-red-soft: rgba(239, 68, 68, 0.20);
+  --sc-duct-top: #1E293B;
+  --sc-duct-front: #0F172A;
+  --sc-duct-side: #162235;
+  --sc-duct-stroke: #64748B;
+  --sc-card-svg: #162235;
+  --sc-shadow: 0 12px 32px rgba(2, 6, 23, 0.65);
+
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - 96px);
+  min-height: 640px;
+  background: var(--sc-bg);
+  color: var(--scada-text);
+  border: 1px solid var(--sc-border);
+  border-radius: 10px;
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
+  position: relative;
+}
+
+.scada-shell[data-scada-theme="light"] {
+  --sc-bg: #E2E8F0;
+  --sc-panel: #F8FAFC;
+  --sc-panel-2: #F1F5F9;
+  --sc-panel-hover: #E2E8F0;
+  --sc-border: #CBD5E1;
+  --sc-border-strong: #94A3B8;
+  --sc-text: #0F172A;
+  --scada-text: #0F172A;
+  --sc-text-sub: #334155;
+  --sc-text-dim: #475569;
+  --sc-cyan: #0284C7;
+  --sc-cyan-soft: rgba(2, 132, 199, 0.12);
+  --sc-green: #16A34A;
+  --sc-green-soft: rgba(22, 163, 74, 0.14);
+  --sc-slate: #64748B;
+  --sc-amber: #D97706;
+  --sc-amber-soft: rgba(217, 119, 6, 0.14);
+  --sc-red: #DC2626;
+  --sc-red-solid: #DC2626;
+  --sc-red-soft: rgba(220, 38, 38, 0.13);
+  --sc-duct-top: #E2E8F0;
+  --sc-duct-front: #F1F5F9;
+  --sc-duct-side: #CBD5E1;
+  --sc-duct-stroke: #64748B;
+  --sc-card-svg: #FFFFFF;
+  --sc-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+}
+
+.scada-shell.scada-fullscreen {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 950;
+  border-radius: 0;
+  border: none;
+}
+
+.scada-shell *,
+.scada-shell *::before,
+.scada-shell *::after {
+  box-sizing: border-box;
+}
+
+.scada-num {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* ---------------- Zone 1: Top Global Bar ---------------- */
+.scada-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  background: var(--sc-panel);
+  border-bottom: 1px solid var(--sc-border);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.scada-nav-groups {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.scada-seg {
+  display: inline-flex;
+  align-items: center;
+  background: var(--sc-panel-2);
+  border: 1px solid var(--sc-border);
+  border-radius: 7px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.scada-shell .scada-seg-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--sc-text-sub);
+  padding: 4px 10px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  height: auto;
+  line-height: 1.4;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  white-space: nowrap;
+}
+
+.scada-shell .scada-seg-btn:hover {
+  color: var(--scada-text);
+  background: var(--sc-panel-hover);
+  border-color: var(--sc-border-strong);
+}
+
+.scada-shell .scada-seg-btn.active {
+  background: var(--sc-cyan-soft);
+  color: var(--sc-cyan);
+  border-color: rgba(56, 189, 248, 0.65);
+}
+
+.scada-badge-cnt {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--sc-red-solid);
+  color: #FFFFFF;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.scada-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.scada-shell .scada-tool-btn {
+  appearance: none;
+  border: 1px solid var(--sc-border-strong);
+  background: var(--sc-panel-2);
+  color: var(--scada-text);
+  padding: 5px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  height: auto;
+  line-height: 1.35;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+}
+
+.scada-shell .scada-tool-btn:hover:not(:disabled) {
+  background: var(--sc-panel-hover);
+  border-color: var(--sc-cyan);
+  color: var(--sc-cyan);
+}
+
+.scada-shell .scada-tool-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.scada-shell .scada-tool-btn.primary {
+  background: var(--sc-cyan);
+  color: #0B1220;
+  border-color: var(--sc-cyan);
+  font-weight: 700;
+}
+
+.scada-shell .scada-tool-btn.primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  background: var(--sc-cyan);
+  border-color: var(--sc-cyan);
+  color: #0B1220;
+}
+
+.scada-shell .scada-tool-btn.danger {
+  background: var(--sc-red-soft);
+  color: var(--sc-red);
+  border-color: rgba(248, 113, 113, 0.55);
+}
+
+.scada-ws-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--sc-panel-2);
+  border: 1px solid var(--sc-border-strong);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--sc-text-sub);
+}
+
+.scada-ws-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--sc-slate);
+}
+
+.scada-ws-pill.live {
+  color: var(--sc-green);
+  border-color: rgba(74, 222, 128, 0.55);
+}
+.scada-ws-pill.live .scada-ws-dot {
+  background: var(--sc-green);
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.75);
+}
+.scada-ws-pill.poll {
+  color: var(--sc-amber);
+  border-color: rgba(251, 191, 36, 0.55);
+}
+.scada-ws-pill.poll .scada-ws-dot {
+  background: var(--sc-amber);
+}
+.scada-ws-pill.down {
+  color: var(--sc-red);
+  border-color: rgba(248, 113, 113, 0.55);
+}
+.scada-ws-pill.down .scada-ws-dot {
+  background: var(--sc-red);
+}
+
+.scada-clock {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--sc-text);
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--sc-panel-2);
+  border: 1px solid var(--sc-border);
+  min-width: 146px;
+  text-align: center;
+}
+
+/* ---------------- Zone 2: Middle Workspace (Tree + Canvas + Drawer) ---------------- */
+.scada-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+
+.scada-sidebar {
+  width: 248px;
+  flex-shrink: 0;
+  background: var(--sc-panel);
+  border-right: 1px solid var(--sc-border);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  transition: width 0.2s ease;
+}
+
+.scada-sidebar.collapsed {
+  width: 38px;
+}
+
+.scada-sidebar-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px;
+  border-bottom: 1px solid var(--sc-border);
+  gap: 6px;
+}
+
+.scada-sidebar.collapsed .scada-tree-tabs,
+.scada-sidebar.collapsed .scada-tree-list {
+  display: none;
+}
+
+.scada-tree-tabs {
+  display: flex;
+  flex: 1;
+  background: var(--sc-panel-2);
+  border: 1px solid var(--sc-border);
+  border-radius: 6px;
+  padding: 2px;
+  gap: 2px;
+}
+
+.scada-shell .scada-tree-tab {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--sc-text-sub);
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.scada-shell .scada-tree-tab.active {
+  background: var(--sc-cyan-soft);
+  color: var(--sc-cyan);
+}
+
+.scada-shell .scada-collapse-btn {
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--sc-border-strong);
+  background: var(--sc-panel-2);
+  color: var(--scada-text);
+  border-radius: 5px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.scada-shell .scada-collapse-btn:hover {
+  color: var(--sc-cyan);
+  border-color: var(--sc-cyan);
+}
+
+.scada-tree-list {
+  flex: 1;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.scada-tree-group {
+  margin-bottom: 10px;
+}
+
+.scada-tree-group-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--sc-text-sub);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 4px 6px;
+}
+
+.scada-tree-floor-label {
+  font-size: 11.5px;
+  color: var(--sc-text-sub);
+  padding: 3px 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  cursor: pointer;
+  border-radius: 5px;
+}
+
+.scada-tree-floor-label:hover {
+  background: var(--sc-panel-hover);
+  color: var(--scada-text);
+}
+
+.scada-tree-floor-label.active {
+  color: var(--sc-cyan);
+  font-weight: 600;
+}
+
+.scada-shell .scada-tree-dev {
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--scada-text);
+  padding: 6px 8px 6px 16px;
+  border-radius: 6px;
+  margin-top: 2px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.scada-shell .scada-tree-dev:hover {
+  background: var(--sc-panel-hover);
+  border-color: var(--sc-border);
+}
+
+.scada-shell .scada-tree-dev.active {
+  background: var(--sc-cyan-soft);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: var(--sc-cyan);
+  font-weight: 600;
+}
+
+.scada-dev-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--sc-slate);
+}
+.scada-dev-dot.online { background: var(--sc-green); }
+.scada-dev-dot.alarm { background: var(--sc-red); }
+
+/* ---------------- Center SVG Canvas ---------------- */
+.scada-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  background: var(--sc-bg);
+  overflow: hidden;
+}
+
+.scada-stage-scroll {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.scada-svg-host {
+  width: 100%;
+  max-width: 1240px;
+}
+
+.scada-ahu-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  user-select: none;
+}
+
+/* Interactive SVG Control Targets */
+.scada-ctrl-hit {
+  cursor: pointer;
+  pointer-events: all;
+  outline: none;
+  transition: filter 0.15s ease, opacity 0.15s ease;
+}
+
+.scada-ctrl-hit * {
+  pointer-events: all;
+}
+
+.scada-ctrl-hit:hover,
+.scada-ctrl-hit:focus-visible {
+  filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.78));
+}
+
+.scada-ctrl-hit:hover .scada-ctrl-box,
+.scada-ctrl-hit:focus-visible .scada-ctrl-box {
+  stroke: var(--sc-cyan);
+  stroke-width: 2.2;
+}
+
+/* SVG Animations */
+@keyframes scada-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes scada-flow {
+  from { stroke-dashoffset: 36; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes scada-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+.scada-impeller {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.scada-impeller[data-running="1"] {
+  animation: scada-spin 1.4s linear infinite;
+}
+
+.scada-flow-line {
+  stroke-dasharray: 8 10;
+  opacity: 0.25;
+}
+
+.scada-flow-line[data-active="1"] {
+  opacity: 0.92;
+  animation: scada-flow 1.1s linear infinite;
+}
+
+/* Empty Floor Placeholder */
+.scada-empty-floor {
+  width: 100%;
+  max-width: 760px;
+  margin: auto;
+  padding: 36px 28px;
+  background: var(--sc-panel);
+  border: 1px dashed var(--sc-border-strong);
+  border-radius: 12px;
+  text-align: center;
+}
+
+.scada-empty-floor h3 {
+  margin: 0 0 8px;
+  font-size: 18px;
+  color: var(--sc-text);
+}
+
+.scada-empty-floor p {
+  margin: 0 0 18px;
+  color: var(--sc-text-dim);
+}
+
+/* Generic Device Point Grid */
+.scada-generic-wrap {
+  width: 100%;
+  max-width: 1120px;
+}
+
+.scada-generic-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+  padding: 12px 16px;
+  background: var(--sc-panel);
+  border: 1px solid var(--sc-border);
+  border-radius: 8px;
+}
+
+.scada-generic-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.scada-pt-card {
+  background: var(--sc-panel);
+  border: 1px solid var(--sc-border);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scada-pt-card.writable {
+  cursor: pointer;
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.scada-pt-card.writable:hover {
+  border-color: var(--sc-cyan);
+  background: var(--sc-panel-hover);
+}
+
+/* ---------------- L4 Right Slide-Out Control Drawer (Faceplate) ---------------- */
+.scada-shell .scada-drawer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 360px;
+  max-width: 92vw;
+  background: #1E293B;
+  color: #F8FAFC;
+  border-left: 2px solid #38BDF8;
+  box-shadow: -8px 0 32px rgba(2, 6, 23, 0.75);
+  transform: translateX(104%);
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.22s ease;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+}
+
+.scada-shell[data-scada-theme="light"] .scada-drawer {
+  background: var(--sc-panel);
+  color: var(--sc-text);
+  border-left: 2px solid var(--sc-cyan);
+}
+
+.scada-shell .scada-drawer.open {
+  transform: translateX(0);
+  visibility: visible;
+  pointer-events: auto;
+}
+
+.scada-drawer-hd {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--sc-border);
+  background: var(--sc-panel);
+}
+
+.scada-drawer-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--scada-text);
+  margin: 0;
+}
+
+.scada-drawer-sub {
+  font-size: 11px;
+  color: var(--sc-text-dim);
+  margin-top: 3px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.scada-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scada-fp-metric {
+  background: var(--sc-panel);
+  border: 1px solid var(--sc-border-strong);
+  border-radius: 8px;
+  padding: 12px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+.scada-fp-val {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--sc-cyan);
+  font-variant-numeric: tabular-nums;
+}
+
+.scada-fp-meta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.scada-fp-kv {
+  background: var(--sc-panel);
+  border: 1px solid var(--sc-border);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+
+.scada-fp-kv .k {
+  font-size: 11px;
+  color: var(--sc-text-sub);
+}
+
+.scada-fp-kv .v {
+  font-size: 13px;
+  font-weight: 700;
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.scada-fp-alert {
+  padding: 10px 12px;
+  border-radius: 7px;
+  font-size: 12px;
+  line-height: 1.45;
+  border: 1px solid transparent;
+}
+
+.scada-fp-alert.warn {
+  background: var(--sc-amber-soft);
+  border-color: rgba(251, 191, 36, 0.55);
+  color: var(--sc-amber);
+}
+
+.scada-fp-alert.danger {
+  background: var(--sc-red-soft);
+  border-color: rgba(248, 113, 113, 0.55);
+  color: var(--sc-red);
+}
+
+.scada-fp-alert.ok {
+  background: var(--sc-green-soft);
+  border-color: rgba(74, 222, 128, 0.55);
+  color: var(--sc-green);
+}
+
+.scada-fp-bool-group {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.scada-shell .scada-fp-bool-btn {
+  padding: 12px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--sc-border-strong);
+  background: var(--sc-panel);
+  color: var(--scada-text);
+  font-size: 13px;
+  font-weight: 700;
+  height: auto;
+  cursor: pointer;
+}
+
+.scada-shell .scada-fp-bool-btn.selected {
+  background: var(--sc-cyan-soft);
+  border-color: var(--sc-cyan);
+  color: var(--sc-cyan);
+}
+
+.scada-shell .scada-fp-input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--sc-border-strong);
+  background: var(--sc-bg);
+  color: var(--scada-text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.scada-shell .scada-fp-range {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  accent-color: var(--sc-cyan);
+  cursor: pointer;
+}
+
+.scada-shell .scada-fp-confirm {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--scada-text);
+  cursor: pointer;
+}
+
+.scada-shell .scada-fp-chk {
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: 0;
+  accent-color: var(--sc-cyan);
+  flex-shrink: 0;
+}
+
+.scada-drawer-ft {
+  padding: 12px 16px;
+  border-top: 1px solid var(--sc-border);
+  background: var(--sc-panel);
+  display: flex;
+  gap: 8px;
+}
+
+.scada-drawer-ft .scada-tool-btn {
+  flex: 1;
+  justify-content: center;
+  padding: 8px 12px;
+}
+
+/* ---------------- Zone 3: Permanent Bottom Industrial Status Bar ---------------- */
+.scada-statusbar {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 10px;
+  height: 112px;
+  flex-shrink: 0;
+  background: var(--sc-panel);
+  border-top: 1px solid var(--sc-border-strong);
+  padding: 6px 10px;
+}
+
+.scada-alarm-ticker {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--sc-bg);
+  border: 1px solid var(--sc-border);
+  border-radius: 6px;
+}
+
+.scada-shell .scada-alarm-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  border-spacing: 0;
+  font-size: 11.5px;
+}
+
+.scada-shell .scada-alarm-table th,
+.scada-shell .scada-alarm-table td {
+  padding: 4px 6px;
+  text-align: left;
+  border-bottom: 1px solid rgba(100, 116, 139, 0.28);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--scada-text);
+  vertical-align: middle;
+}
+
+.scada-shell .scada-alarm-table th {
+  position: sticky;
+  top: 0;
+  background: var(--sc-panel-2);
+  color: var(--sc-text-sub);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  z-index: 2;
+}
+
+.scada-shell .scada-alarm-table th:nth-child(1),
+.scada-shell .scada-alarm-table td:nth-child(1) { width: 115px; }
+.scada-shell .scada-alarm-table th:nth-child(2),
+.scada-shell .scada-alarm-table td:nth-child(2) { width: 75px; }
+.scada-shell .scada-alarm-table th:nth-child(3),
+.scada-shell .scada-alarm-table td:nth-child(3) { width: 95px; }
+.scada-shell .scada-alarm-table th:nth-child(4),
+.scada-shell .scada-alarm-table td:nth-child(4) { width: 30%; }
+.scada-shell .scada-alarm-table th:nth-child(5),
+.scada-shell .scada-alarm-table td:nth-child(5) { width: 24%; }
+.scada-shell .scada-alarm-table th:nth-child(6),
+.scada-shell .scada-alarm-table td:nth-child(6) { width: 70px; }
+.scada-shell .scada-alarm-table th:nth-child(7),
+.scada-shell .scada-alarm-table td:nth-child(7) { width: 56px; }
+
+.scada-shell .scada-alarm-table td:first-child {
+  color: var(--sc-text-sub);
+}
+
+.scada-shell .scada-alarm-table tbody tr {
+  cursor: pointer;
+}
+
+.scada-shell .scada-alarm-table tbody tr:hover td {
+  background: var(--sc-panel-hover);
+  color: var(--scada-text);
+}
+
+.scada-ack-pill {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.scada-ack-pill.unack {
+  background: var(--sc-red-solid);
+  color: #FFFFFF;
+  animation: scada-blink 1.1s ease-in-out infinite;
+}
+
+.scada-ack-pill.ack {
+  background: var(--sc-green-soft);
+  color: var(--sc-green);
+  border: 1px solid rgba(74, 222, 128, 0.45);
+}
+
+.scada-shell .scada-ack-mini {
+  border: 1px solid var(--sc-border-strong);
+  background: var(--sc-panel-2);
+  color: var(--scada-text);
+  border-radius: 4px;
+  padding: 2px 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  height: auto;
+  cursor: pointer;
+}
+
+.scada-shell .scada-ack-mini:hover:not(:disabled) {
+  border-color: var(--sc-cyan);
+  color: var(--sc-cyan);
+}
+
+.scada-shell .scada-ack-mini:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.scada-status-tools {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.scada-tool-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(84px, auto));
+  gap: 5px;
+}
+
+.scada-shell .scada-tool-grid .scada-tool-btn {
+  justify-content: center;
+  padding: 5px 8px;
+  font-size: 11.5px;
+  color: var(--scada-text);
+  background: var(--sc-panel-2);
+  border-color: var(--sc-border-strong);
+}
+
+.scada-shell .scada-user-badge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--sc-border-strong);
+  background: var(--sc-panel-2);
+  color: var(--scada-text);
+  height: auto;
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.scada-shell .scada-user-badge:hover {
+  border-color: var(--sc-cyan);
+  color: var(--sc-cyan);
+}
+
+.scada-level-chip {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--sc-cyan-soft);
+  color: var(--sc-cyan);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+/* ---------------- Modal Dialogs ---------------- */
+.scada-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.65);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.scada-modal {
+  width: 780px;
+  max-width: 96%;
+  max-height: 88%;
+  background: var(--sc-panel);
+  border: 1px solid var(--sc-border-strong);
+  border-radius: 10px;
+  box-shadow: var(--sc-shadow);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.scada-modal.compact {
+  width: 440px;
+}
+
+.scada-modal-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: var(--sc-panel-2);
+  border-bottom: 1px solid var(--sc-border);
+}
+
+.scada-modal-hd h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--sc-text);
+}
+
+.scada-modal-body {
+  padding: 14px 16px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.scada-demo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.scada-arch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.scada-arch-card {
+  background: var(--sc-panel-2);
+  border: 1px solid var(--sc-border);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.scada-arch-card .k {
+  font-size: 11px;
+  color: var(--sc-text-dim);
+}
+
+.scada-arch-card .v {
+  font-size: 18px;
+  font-weight: 700;
+  margin-top: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.scada-toast {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 80;
+  padding: 8px 14px;
+  border-radius: 7px;
+  background: var(--sc-panel);
+  border: 1px solid var(--sc-cyan);
+  color: var(--sc-text);
+  box-shadow: var(--sc-shadow);
+  font-size: 12.5px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.scada-toast.err {
+  border-color: var(--sc-red);
+  color: var(--sc-red);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scada-impeller[data-running="1"],
+  .scada-flow-line[data-active="1"],
+  .scada-ack-pill.unack {
+    animation: none;
+  }
+  .scada-drawer,
+  .scada-sidebar {
+    transition: none;
+  }
+}
+
+@media (max-width: 960px) {
+  .scada-statusbar {
+    flex-direction: column;
+    height: auto;
+    max-height: 220px;
+  }
+  .scada-sidebar {
+    width: 196px;
+  }
+}

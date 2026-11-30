@@ -9,12 +9,17 @@ import types
 from contextlib import contextmanager
 from pathlib import Path
 
+from migrations import _v15_scada_hmi
 from migrations_qecs_v12_v14 import QECS_MIGRATIONS
 from siemens_s7 import S7TimeoutError, decode_s7_bytes, encode_s7_value, merge_s7_blocks
 
 
-def test_qecs_v12_to_v14_migration_matches_schema_on_top_of_ems020():
-    """验证在 EMS v0.2.0 (v11, 17张表) 基础上执行 v12~v14 迁移后，与全新 schema.sql (19张表) 100% 一致。"""
+def test_qecs_v12_to_v15_migration_matches_schema_on_top_of_ems020():
+    """验证在 EMS v0.2.0 (v11, 17张表) 基础上执行 v12~v15 迁移后，与全新 schema.sql (21张表) 100% 一致。
+
+    v12~v14 扩展 device/point S7 与控制列并新增 control_command_log/qms_batch；
+    v15（SCADA HMI）扩展 node/device/point/alert_state 新列并新增 user_account/scada_view。
+    """
     schema_file = Path(__file__).resolve().parent.parent / "schema.sql"
     conn_new = sqlite3.connect(":memory:")
     conn_new.executescript(schema_file.read_text(encoding="utf-8"))
@@ -35,8 +40,17 @@ def test_qecs_v12_to_v14_migration_matches_schema_on_top_of_ems020():
     )
     for _, _, fn in QECS_MIGRATIONS:
         fn(conn_old)
+    _v15_scada_hmi(conn_old)
 
-    for tbl in ("device", "point", "control_command_log", "qms_batch"):
+    for tbl in (
+        "node",
+        "device",
+        "point",
+        "control_command_log",
+        "qms_batch",
+        "user_account",
+        "scada_view",
+    ):
         cols_new = [r[1] for r in conn_new.execute(f"PRAGMA table_info({tbl})").fetchall()]
         cols_old = [r[1] for r in conn_old.execute(f"PRAGMA table_info({tbl})").fetchall()]
         assert cols_new == cols_old, f"表 {tbl} 列定义不一致: {cols_new} != {cols_old}"

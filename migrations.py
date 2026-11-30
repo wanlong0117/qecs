@@ -97,14 +97,19 @@ CREATE TABLE {name} (
 )""",
     "node": """
 CREATE TABLE {name} (
-  id          INTEGER PRIMARY KEY AUTOINCREMENT,
-  name        TEXT    NOT NULL,
-  parent_id   INTEGER REFERENCES node(id),
-  kind        TEXT    NOT NULL DEFAULT 'area',
-  sort_order  INTEGER NOT NULL DEFAULT 0,
-  is_active   INTEGER NOT NULL DEFAULT 1,
-  is_demo     INTEGER NOT NULL DEFAULT 0,
-  remark      TEXT
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  name           TEXT    NOT NULL,
+  parent_id      INTEGER REFERENCES node(id),
+  kind           TEXT    NOT NULL DEFAULT 'area',
+  sort_order     INTEGER NOT NULL DEFAULT 0,
+  is_active      INTEGER NOT NULL DEFAULT 1,
+  is_demo        INTEGER NOT NULL DEFAULT 0,
+  remark         TEXT,
+  building_code  TEXT    NOT NULL DEFAULT '',
+  floor_no       TEXT    NOT NULL DEFAULT '',
+  map_image_path TEXT    NOT NULL DEFAULT '',
+  map_width      INTEGER NOT NULL DEFAULT 1200,
+  map_height     INTEGER NOT NULL DEFAULT 700
 )""",
     "device": """
 CREATE TABLE {name} (
@@ -126,7 +131,14 @@ CREATE TABLE {name} (
   s7_cpu_type     TEXT    NOT NULL DEFAULT 'S71200',
   s7_rack         INTEGER NOT NULL DEFAULT 0,
   s7_slot         INTEGER NOT NULL DEFAULT 1,
-  is_controllable INTEGER NOT NULL DEFAULT 0
+  is_controllable INTEGER NOT NULL DEFAULT 0,
+  equipment_type   TEXT    NOT NULL DEFAULT 'generic',
+  building_node_id INTEGER,
+  floor_node_id    INTEGER,
+  template_id      TEXT    NOT NULL DEFAULT '',
+  pos_x            REAL    NOT NULL DEFAULT 0,
+  pos_y            REAL    NOT NULL DEFAULT 0,
+  options_json     TEXT    NOT NULL DEFAULT '{{}}'
 )""",
     "point": """
 CREATE TABLE {name} (
@@ -154,6 +166,11 @@ CREATE TABLE {name} (
   is_writable  INTEGER NOT NULL DEFAULT 0,
   write_min_val REAL,
   write_max_val REAL,
+  semantic_role       TEXT    NOT NULL DEFAULT '',
+  display_decimals    INTEGER NOT NULL DEFAULT 1,
+  mode_point_id       INTEGER,
+  min_write_level     INTEGER NOT NULL DEFAULT 2,
+  is_critical_control INTEGER NOT NULL DEFAULT 0,
   UNIQUE(device_id, slave_id, func_code, reg_offset, area_code, db_number, bit_offset)
 )""",
     "meter": """
@@ -192,7 +209,10 @@ _REBUILD_INDEXES: tuple[str, ...] = (
 # 新建库不同，用 SELECT * 会把 remark 和 is_demo 对调。
 _REBUILD_COLUMNS: dict[str, tuple[str, ...]] = {
     "energy_category": ("id", "name", "unit"),
-    "node": ("id", "name", "parent_id", "kind", "sort_order", "is_active", "is_demo", "remark"),
+    "node": (
+        "id", "name", "parent_id", "kind", "sort_order", "is_active", "is_demo", "remark",
+        "building_code", "floor_no", "map_image_path", "map_width", "map_height",
+    ),
     "device": (
         "id", "name", "node_id", "protocol", "host", "port", "parity", "timeout_ms",
         "retry", "poll_interval", "is_enabled", "is_demo", "last_ok_at", "last_error",
@@ -200,12 +220,17 @@ _REBUILD_COLUMNS: dict[str, tuple[str, ...]] = {
         # QECS 2.0（v12）：S7 寻址与可写控制。列进重建清单是必须的——
         # v7 重建时只搬运这里列出的列，漏掉就等于把这几列丢掉。
         "s7_cpu_type", "s7_rack", "s7_slot", "is_controllable",
+        # SCADA HMI（v15）
+        "equipment_type", "building_node_id", "floor_node_id", "template_id",
+        "pos_x", "pos_y", "options_json",
     ),
     "point": (
         "id", "name", "device_id", "slave_id", "func_code", "reg_offset", "reg_count",
         "data_type", "byte_order", "scale", "offset_const", "min_val", "max_val", "unit",
         "point_role", "is_enabled", "is_demo", "remark",
         "area_code", "db_number", "bit_offset", "is_writable", "write_min_val", "write_max_val",
+        # SCADA HMI 与控制分级（v15）
+        "semantic_role", "display_decimals", "mode_point_id", "min_write_level", "is_critical_control",
     ),
     "meter": (
         "id", "name", "node_id", "category_id", "purpose", "is_counted", "daily_8am",
@@ -333,6 +358,10 @@ CREATE TABLE IF NOT EXISTS alert_state (
   last_value      TEXT,
   notify_fail_count INTEGER NOT NULL DEFAULT 0,
   updated_at      INTEGER NOT NULL,
+  ack_status      TEXT    NOT NULL DEFAULT 'UNACK',
+  ack_by          TEXT    NOT NULL DEFAULT '',
+  ack_at          TEXT    NOT NULL DEFAULT '',
+  ack_note        TEXT    NOT NULL DEFAULT '',
   UNIQUE (rule_id, target_key)
 )""",
     "CREATE INDEX IF NOT EXISTS idx_alert_state_state ON alert_state(state, updated_at)",
@@ -524,6 +553,65 @@ def _v14_qms_batch(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+_V15_DDL: tuple[str, ...] = (
+    """
+CREATE TABLE IF NOT EXISTS user_account (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  username      TEXT    NOT NULL UNIQUE,
+  password_hash TEXT    NOT NULL,
+  display_name  TEXT    NOT NULL DEFAULT '',
+  level         INTEGER NOT NULL DEFAULT 0,
+  is_enabled    INTEGER NOT NULL DEFAULT 1,
+  created_at    TEXT    NOT NULL DEFAULT (datetime('now')),
+  updated_at    TEXT    NOT NULL DEFAULT (datetime('now'))
+)""",
+    """
+CREATE TABLE IF NOT EXISTS scada_view (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  code        TEXT    NOT NULL UNIQUE,
+  name        TEXT    NOT NULL,
+  view_type   TEXT    NOT NULL DEFAULT 'floor_plan',
+  node_id     INTEGER,
+  device_id   INTEGER,
+  layout_json TEXT    NOT NULL DEFAULT '{}',
+  is_demo     INTEGER NOT NULL DEFAULT 0,
+  updated_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+)""",
+)
+
+
+def _v15_scada_hmi(conn: sqlite3.Connection) -> None:
+    """v15：SCADA HMI 字段扩展、多级权限用户表、组态视图表与告警确认字段（幂等）。"""
+    _add_column(conn, "node", "building_code", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "node", "floor_no", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "node", "sort_order", "INTEGER NOT NULL DEFAULT 0")
+    _add_column(conn, "node", "map_image_path", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "node", "map_width", "INTEGER NOT NULL DEFAULT 1200")
+    _add_column(conn, "node", "map_height", "INTEGER NOT NULL DEFAULT 700")
+
+    _add_column(conn, "device", "equipment_type", "TEXT NOT NULL DEFAULT 'generic'")
+    _add_column(conn, "device", "building_node_id", "INTEGER")
+    _add_column(conn, "device", "floor_node_id", "INTEGER")
+    _add_column(conn, "device", "template_id", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "device", "pos_x", "REAL NOT NULL DEFAULT 0")
+    _add_column(conn, "device", "pos_y", "REAL NOT NULL DEFAULT 0")
+    _add_column(conn, "device", "options_json", "TEXT NOT NULL DEFAULT '{}'")
+
+    _add_column(conn, "point", "semantic_role", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "point", "display_decimals", "INTEGER NOT NULL DEFAULT 1")
+    _add_column(conn, "point", "mode_point_id", "INTEGER")
+    _add_column(conn, "point", "min_write_level", "INTEGER NOT NULL DEFAULT 2")
+    _add_column(conn, "point", "is_critical_control", "INTEGER NOT NULL DEFAULT 0")
+
+    _add_column(conn, "alert_state", "ack_status", "TEXT NOT NULL DEFAULT 'UNACK'")
+    _add_column(conn, "alert_state", "ack_by", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "alert_state", "ack_at", "TEXT NOT NULL DEFAULT ''")
+    _add_column(conn, "alert_state", "ack_note", "TEXT NOT NULL DEFAULT ''")
+
+    for statement in _V15_DDL:
+        conn.execute(statement)
+
+
 MIGRATIONS: list[Migration] = [
     (1, "baseline: 13 张表", _v1_baseline),
     (2, "daily 增加电价与价格快照字段", _v2_daily_price_snapshot),
@@ -539,6 +627,7 @@ MIGRATIONS: list[Migration] = [
     (12, "QECS: device/point 扩展西门子 S7 与可写控制字段（含 point 唯一约束重建）", _v12_siemens_s7_and_control),
     (13, "QECS: 新增远程控制指令审计表 control_command_log", _v13_control_command_log),
     (14, "QECS: 新增生产批次质量追溯表 qms_batch", _v14_qms_batch),
+    (15, "SCADA HMI: 空间/设备/点位/告警ACK扩展与用户/组态视图表", _v15_scada_hmi),
 ]
 
 # 需要临时关闭外键的迁移：SQLite 不允许在事务内改 PRAGMA foreign_keys

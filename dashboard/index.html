@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>QECS · 质量与能源管控系统</title>
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="scada/scada.css">
 </head>
 <body>
 <div class="app">
@@ -24,6 +25,10 @@
       <button type="button" class="nav-link" data-tab="workbench">
         <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v6M12 15v6M3 12h6M15 12h6"/><rect x="9" y="9" width="6" height="6" rx="1"/></svg>
         <span data-i18n="tab_workbench">控制工作台</span>
+      </button>
+      <button type="button" class="nav-link" data-tab="scada">
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M7 20h10M12 16v4"/><path d="M7 11l3-3 3 2 4-4"/></svg>
+        <span data-i18n="tab_scada">工艺组态</span>
       </button>
     </nav>
     <div class="sidebar-foot">
@@ -327,6 +332,10 @@
       </div>
     </div>
   </section>
+  <!-- ===== 工艺组态（ISA-101 现代 HMI / SCADA）===== -->
+  <section class="tab" id="tab-scada">
+    <div id="scada-root"></div>
+  </section>
 </main>
   </div>
 </div>
@@ -411,6 +420,8 @@
     </div>
   </form>
 </dialog>
+<script type="text/javascript" src="scada/ahu_svg.js"></script>
+<script type="text/javascript" src="scada/scada.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

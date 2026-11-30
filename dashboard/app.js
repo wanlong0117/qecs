@@ -24,7 +24,7 @@ const I18N = {
   zh: {
     app_title: "QECS · 质量与能源管控系统", logout_btn: "退出登录", tab_login: "登录", tab_dashboard: "看板",
     tab_config: "配置", tab_report: "报表", tab_manual: "手动录入", tab_events: "事件日志",
-    tab_workbench: "控制工作台",
+    tab_workbench: "控制工作台", tab_scada: "工艺组态",
     login_title: "登录", password: "密码", login_btn: "登录", login_fail: "登录失败",
     dash_overview: "实时概览", refresh: "刷新", node_filter: "节点", purpose_filter: "用途",
     kpi_points: "最新点位", kpi_energy: "今日电量(kWh)", kpi_cost: "今日电费(元)", kpi_update: "最新时间",
@@ -120,7 +120,7 @@ const I18N = {
   en: {
     app_title: "QECS · Quality & Energy Control System", logout_btn: "Logout", tab_login: "Login", tab_dashboard: "Dashboard",
     tab_config: "Config", tab_report: "Reports", tab_manual: "Manual Entry", tab_events: "Event Log",
-    tab_workbench: "Control Workbench",
+    tab_workbench: "Control Workbench", tab_scada: "Process SCADA",
     login_title: "Login", password: "Password", login_btn: "Sign in", login_fail: "Login failed",
     dash_overview: "Live Overview", refresh: "Refresh", node_filter: "Node", purpose_filter: "Purpose",
     kpi_points: "Latest Points", kpi_energy: "Energy Today (kWh)", kpi_cost: "Cost Today (CNY)", kpi_update: "Last Update",
@@ -529,7 +529,7 @@ function renderModeBadge() {
    不是导航。堆进历史会让后退键要按十几次才退出系统；更麻烦的是配置页有未保存表单，
    后退回到它可能让人以为改动还在。hashchange 仍然监听——用户手改地址、
    点书签、或从外部链接进来都要生效。 */
-const ROUTE_TABS = ["dashboard", "config", "report", "manual", "events", "workbench"];
+const ROUTE_TABS = ["dashboard", "config", "report", "manual", "events", "workbench", "scada"];
 const ROUTE_SUBS = ["control", "qms", "alert"];
 
 function parseRoute() {
@@ -593,6 +593,13 @@ function switchTab(name, opts) {
   /* 工作台：每次切进来都重拉当前子页签。控制记录与告警状态会被别处改动，
      留缓存会让人照着过期的审计记录判断现场状态。 */
   if (name === "workbench") wbEnter();
+  if (name === "scada") {
+    if (window.QecsScada && window.QecsScada.mount) {
+      window.QecsScada.mount($("scada-root"), { lang: state.lang });
+    }
+  } else if (window.QecsScada && window.QecsScada.unmount) {
+    window.QecsScada.unmount();
+  }
 }
 
 /* ===== 控制工作台（原 dashboard/qecs.html 并入）=====

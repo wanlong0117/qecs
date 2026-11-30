@@ -133,3 +133,9 @@
 - [x] **S4-2 主程序、依赖与打包集成**：接入 `main.py` lifespan 与 router、`requirements.txt` 增补 `httpx==0.28.1`、`energy-ems.spec` 增补 hiddenimports、`.gitignore` 忽略二进制与权重、新增 `docs/AI_SIDECAR.md`；`ruff` 与 `test_packaging_spec`/`test_api_v2`/`test_v020_token` 32 passed。
 - [x] **S4-3 看板前端抽屉集成**：已更新 `dashboard/index.html`、`dashboard/app.css`、`dashboard/app.js`（原生非模态 `<dialog>`、全主题 CSS 变量、大屏隐藏、中英 27 对 i18n、多轮对话与上下文开关、Qwen3 `<think>` 折叠、会话登出/401 清理）；`node --check`、`dashboard_units.cjs --units` 与 6 个前端守卫测试套 142 passed。
 - [x] **S4-4 测试、审查与全量验证**：新增 `tests/test_ai_sidecar.py`（12 用例，`ai_sidecar.py` 覆盖率 92%），经 `tokless-reviewer` 审查并修复 `daily.energy_wh` 毫度换算（`MILLI_PER_KWH`）与 `total`/多单位口径、Popen 失败句柄清理、定时空闲回收、前端失败态绿灯与登出清理；全量 `pytest --cov=.` 778 passed（89.81%），`ruff`、`node --check`、`dashboard_units.cjs` 全绿。
+
+## 2026-11-30 QECS Phase 1 实施记录（v4 规划定稿，分支 feat/scada-hmi）
+- [x] Phase 1.1：Schema v15 增量升级、Level 0~4 五级权限与用户管理、报警 ACK 闭环、control.py 权限安全闸（12 个测试文件 149 passed）。
+- [x] Phase 1.2：SCADA 后端 API + WebSocket `/api/ws/telemetry` + 五栋五层与 `A-AHU-203` 物理联动仿真（78 passed, ruff 通过）。
+- [x] Phase 1.3：现代 ISA-101 SVG 组态引擎（暗色/柔灰双主题）+ `A-AHU-203` 轻 2.5D 标杆画面 + L4 侧滑控制抽屉 + 底部常驻报警状态栏（77 passed, node --check 通过）。
+- [x] Phase 1.4：全量 pytest 回归（789 passed）+ 真实浏览器验收（`A-AHU-203` 画面、SSE 实时推送、L4 侧滑抽屉下发回读 20.5℃、0 JS 报错）。

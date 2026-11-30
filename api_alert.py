@@ -12,11 +12,13 @@
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import sqlite3
 import time
 from typing import Any, Callable
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Body, Depends
+from pydantic import BaseModel, ConfigDict
 
 import db
 import settings as _settings
@@ -27,7 +29,7 @@ from alert import (
     AlertMessage,
     alert_engine,
 )
-from auth import require_auth
+from auth import require_auth, require_level
 from schemas import AlertRuleIn, fail, ok, validate_alert_rule
 
 router = APIRouter(prefix="/api/alert", tags=["alert"], dependencies=[Depends(require_auth)])
@@ -301,7 +303,14 @@ def list_state() -> Any:
             "WHERE s.state IN (?, ?) ORDER BY s.updated_at DESC LIMIT ?",
             (STATE_FIRING, STATE_RESOLVED, int(_settings.ALERT_STATE_HISTORY_ROWS)),
         )
-        items: list[dict[str, Any]] = [dict(row) for row in rows]
+        items: list[dict[str, Any]] = []
+        for row in rows:
+            item = dict(row)
+            item.setdefault("ack_status", "UNACK")
+            item.setdefault("ack_by", "")
+            item.setdefault("ack_at", "")
+            item.setdefault("ack_note", "")
+            items.append(item)
         return {
             "items": items,
             "firing": sum(1 for item in items if item.get("state") == STATE_FIRING),
@@ -361,6 +370,92 @@ async def send_test() -> Any:
         return ok(body)
     db.log_event("info", "api", "ALERT_CHANNEL_TEST", f"告警通道测试成功（{notifier.template.name}）")
     return ok(body)
+
+
+class AlertAckIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    state_id: int | None = None
+    rule_id: int | None = None
+    target_key: str | None = None
+    ack_note: str = ""
+    note: str = ""
+
+
+class AlertAckAllIn(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    ack_note: str = ""
+    note: str = ""
+
+
+@router.post("/ack")
+def ack_alert(
+    body: AlertAckIn,
+    session_info: dict[str, Any] = Depends(require_level(1)),
+) -> Any:
+    """POST /api/alert/ack：确认单条告警（需 L1 及以上），支持 state_id 或 rule_id+target_key。"""
+
+    def action() -> dict[str, Any]:
+        if body.state_id is not None:
+            row = db.query_one("SELECT * FROM alert_state WHERE id=?", (int(body.state_id),))
+        elif body.rule_id is not None and body.target_key is not None:
+            row = db.query_one(
+                "SELECT * FROM alert_state WHERE rule_id=? AND target_key=?",
+                (int(body.rule_id), str(body.target_key)),
+            )
+        else:
+            raise ValueError("请提供 state_id 或 rule_id 与 target_key")
+        if row is None:
+            raise LookupError("告警状态记录不存在")
+
+        sid: int = int(row["id"])
+        ack_by: str = str(session_info.get("username") or "admin")
+        ack_at: str = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        ack_note: str = (body.ack_note or body.note or "").strip()
+        now: int = int(time.time())
+        db.execute(
+            "UPDATE alert_state SET ack_status='ACK', ack_by=?, ack_at=?, ack_note=?, updated_at=? "
+            "WHERE id=?",
+            (ack_by, ack_at, ack_note, now, sid),
+        )
+        db.log_event(
+            "info", "api", "ALERT_ACK",
+            f"用户 {ack_by} 确认告警 state_id={sid}（rule={row['rule_id']}, target={row['target_key']}）"
+            + (f"：{ack_note}" if ack_note else ""),
+            ref_id=sid,
+        )
+        updated = db.query_one("SELECT * FROM alert_state WHERE id=?", (sid,))
+        return dict(updated) if updated is not None else {}
+
+    return _run(action)
+
+
+@router.post("/ack-all")
+def ack_all_alerts(
+    body: AlertAckAllIn | None = Body(default=None),
+    session_info: dict[str, Any] = Depends(require_level(1)),
+) -> Any:
+    """POST /api/alert/ack-all：一键确认所有 firing 且 UNACK 的告警（需 L1 及以上）。"""
+
+    def action() -> dict[str, Any]:
+        ack_by: str = str(session_info.get("username") or "admin")
+        ack_at: str = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        ack_note: str = ((body.ack_note or body.note) if body else "").strip()
+        now: int = int(time.time())
+        with db.transaction() as conn:
+            cur = conn.execute(
+                "UPDATE alert_state SET ack_status='ACK', ack_by=?, ack_at=?, ack_note=?, updated_at=? "
+                "WHERE state=? AND ack_status='UNACK'",
+                (ack_by, ack_at, ack_note, now, STATE_FIRING),
+            )
+            acked: int = int(cur.rowcount)
+        db.log_event(
+            "info", "api", "ALERT_ACK_ALL",
+            f"用户 {ack_by} 一键确认 {acked} 条进行中告警"
+            + (f"：{ack_note}" if ack_note else ""),
+        )
+        return {"acked": acked, "ack_by": ack_by, "ack_at": ack_at}
+
+    return _run(action)
 
 
 __all__ = ["router"]

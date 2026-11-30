@@ -905,11 +905,12 @@ class AlertEngine:
         last_notified_at: Any = row.get("last_notified_at")
 
         if state != STATE_FIRING:
-            # resolved → firing（窗口内复发）：重新起一轮，折叠计数归零
+            # normal/resolved → firing（复发或新触发）：重新起一轮，折叠计数归零并重置 ACK 状态
             db.execute(
                 "UPDATE alert_state SET state='firing', first_fired_at=?, last_fired_at=?,"
                 " last_notified_at=?, resolved_at=NULL, fire_count=?, suppressed_count=0,"
-                " last_value=?, updated_at=? WHERE id=?",
+                " last_value=?, updated_at=?,"
+                " ack_status='UNACK', ack_by='', ack_at='', ack_note='' WHERE id=?",
                 (now, now, now, fire_count + 1, value_text, now, int(row["id"])),
             )
             return self._message(rule, target_key, title, value_text, now, is_recovery=False)
@@ -1033,7 +1034,8 @@ class AlertEngine:
         cursor = db.execute(
             "UPDATE alert_state SET state='normal', first_fired_at=NULL, last_fired_at=NULL,"
             " last_notified_at=NULL, resolved_at=NULL, fire_count=0, suppressed_count=0,"
-            " notify_fail_count=0, updated_at=? WHERE rule_id=?",
+            " notify_fail_count=0, ack_status='UNACK', ack_by='', ack_at='', ack_note='',"
+            " updated_at=? WHERE rule_id=?",
             (int(time.time()), int(rule_id)),
         )
         return int(cursor)

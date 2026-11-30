@@ -298,6 +298,21 @@ class _BaseIn(BaseModel):
 
 class LoginIn(_BaseIn):
     password: str
+    username: str = ""
+
+
+class UserCreateIn(_BaseIn):
+    username: str
+    password: str
+    display_name: str = ""
+    level: int = 0
+
+
+class UserUpdateIn(_BaseIn):
+    display_name: str | None = None
+    level: int | None = None
+    is_enabled: int | None = None
+    password: str | None = None
 
 
 class PasswordIn(_BaseIn):

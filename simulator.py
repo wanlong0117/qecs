@@ -73,6 +73,8 @@ class Simulator:
         self.current_points: list[int] = []
         self.valve_points: list[int] = []
         self.manual_points: list[int] = []
+        self._s7_ctx: dict[str, Any] | None = None
+        self._scada_ctx: dict[str, Any] | None = None
 
     # ---------- 基线预置 ----------
     def _ensure_node(self, name: str) -> int:
@@ -231,6 +233,14 @@ class Simulator:
             # 而 service 起不来的代价是看板整站不可用。记一条事件，让它在事件页可见。
             self._s7_ctx = None
             db.log_event("warn", "api", "S7_BASELINE_SKIP", f"S7 演示基线未建立: {exc}")
+        try:
+            from simulator_scada_addon import ensure_scada_baseline
+
+            with db.transaction() as scada_conn:
+                self._scada_ctx = ensure_scada_baseline(scada_conn, self._rng)
+        except Exception as exc:  # noqa: BLE001
+            self._scada_ctx = None
+            db.log_event("warn", "api", "SCADA_BASELINE_SKIP", f"SCADA 演示基线未建立: {exc}")
         db.log_event(
             "info", "api", "BASELINE_READY",
             f"模拟基线就绪：电表 100 / 电极点 {len(self.conductivity_points) * 3} "
@@ -370,6 +380,14 @@ class Simulator:
                 tick_s7_simulation(self._s7_ctx, self._rng, ts)
             except Exception as exc:  # noqa: BLE001
                 db.log_event("warn", "api", "S7_TICK_SKIP", f"S7 模拟 tick 失败: {exc}")
+        if getattr(self, "_scada_ctx", None):
+            try:
+                from simulator_scada_addon import tick_scada_simulation
+
+                scada_ts = ts + 1 if ts_override is not None else ts
+                tick_scada_simulation(self._scada_ctx, self._rng, scada_ts)
+            except Exception as exc:  # noqa: BLE001
+                db.log_event("warn", "api", "SCADA_TICK_SKIP", f"SCADA 模拟 tick 失败: {exc}")
         self._tick_no += 1
         self._last_ts = ts
 

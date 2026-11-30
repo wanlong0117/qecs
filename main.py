@@ -38,6 +38,7 @@ from api_data import router as data_router
 from api_health import router as health_router
 from api_qms import router as qms_router
 from api_report import router as report_router
+from api_scada import router as scada_router
 from api_token import router as token_router
 from auth import ConfigError, require_auth
 from collector import collector
@@ -221,6 +222,7 @@ app.include_router(report_router)
 # 静态挂载本身就能提供它。加一条重复路由只会让「谁在服务这个路径」变得需要猜。
 app.include_router(control_router)
 app.include_router(qms_router)
+app.include_router(scada_router)
 app.include_router(ai_router)
 
 
