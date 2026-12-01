@@ -549,3 +549,10 @@ tasklist /fi "imagename eq energy_ems.exe"
 > **宿主被杀 → 孤儿占着 exe 和 8000 → 升级读到 STOPPED 就去覆盖被锁的 exe → E33。**
 > 三个现象（服务 Stopped、healthz 200、升级 E33）看着毫不相关，根因是同一个。
 
+
+
+## 离线运维与排障补充
+
+- **杀毒软件白名单**：`energy_ems.exe` 与外置 `ai_runtime\bin\llama-server.exe` 均未做商业代码签名，在部分 Windows 10/11 环境下可能触发 Defender 或第三方杀软误报，请将安装目录加入白名单。
+- **历史数据归档**：长期运行后可使用随包脚本清理 90 天前读数并回收空间：`python scripts/archive_db.py --db energy.db --days 90 --vacuum`。
+- **升级前校验**：使用 `scripts\windows\upgrade-service.bat` 升级时，系统会自动将旧版 `energy.db` 与 `config.json` 备份至带时间戳目录；若升级后异常，可将备份目录文件拷回并执行 `energy-ems-service.exe start` 回滚。

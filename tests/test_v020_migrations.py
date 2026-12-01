@@ -65,7 +65,7 @@ def test_fresh_database_reaches_latest_with_v11_four_tables(isolated_db):
     assert migrations.current_version(db.get_conn()) == migrations.SCHEMA_VERSION
     # 显式钉住版本号：上面那条只证明「跑到了自己声称的最新」，
     # 这条证明「最新就是 16」。加版本时它会有意地红一次，那是有用的摩擦。
-    assert migrations.SCHEMA_VERSION == 16
+    assert migrations.SCHEMA_VERSION == 17
     assert set(V11_TABLES) <= _table_names()
     assert set(V11_INDEXES) <= _index_names()
     # 幂等：重复 init 不会重复登记版本

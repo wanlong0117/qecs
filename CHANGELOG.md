@@ -2,6 +2,64 @@
 
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0/lang/zh-CN/)。
 
+## [2.3.0] - 2026-12-01（预发布 / pre-release，`rc3`）
+
+> ⚠️ **这是预发布版**（`rc3`），不是正式发版。
+>
+> 本版包含 **Schema v16 → v17 迁移**（新增 `tariff_policy` 分时电价表，总业务表 22 → 23），
+> 新增**分时电价与能源成本核算 API**、**飞书 / 通用 Webhook 告警通道**、**AI 只读助手快捷指令**、
+> **历史读数归档脚本**。
+> 沿用 2.2.0 的 Apache-2.0 授权（随包 `licenses/LICENSE` + `NOTICE` + `THIRD_PARTY_NOTICES.md`）。
+> macOS 本地全仓自动化验证已通过（816 passed），Windows 11 真机验收仍**待执行**。
+
+### 新增
+
+1. **分时电价与能源成本核算（`schema.sql`、`migrations.py`、`api_report.py`）**
+   - Schema v17 新增 `tariff_policy` 表（`energy_type` / `period_name` / `start_hhmm` / `end_hhmm` / `unit_price` / `currency` / `is_active`），
+     支持按能源类型（电/水/气）分别维护单价策略，单价以**元**为单位。
+   - 迁移时预置 8 条工商业典型分时电价：尖峰 1.25、高峰 0.98、平段 0.65、低谷 0.32 元/kWh。
+   - `GET /api/report/tariffs` 查询策略、`PUT /api/report/tariffs` 批量替换。
+   - `GET /api/report/cost-summary?days=N` 按 `hourly` 逐小时电量乘对应时段单价核算，
+     返回分时段用电量/成本分解，而不是「日总量 × 单一电价」——否则峰平谷形同虚设。
+     `hourly.hour_start` 是 UTC 整点，已换算为现场本地小时再匹配时段（东八区差 8 小时）。
+
+2. **飞书与通用 Webhook 告警通道（`alert.py`、`settings.py`）**
+   - `ALERT_CHANNELS` 由 `wecom / dingtalk` 扩展为四通道，新增 `feishu`（支持 HMAC-SHA256 签名）与 `webhook`（通用 JSON，HTTP 2xx 即成功）。
+   - 飞书按 `code == 0` 判定成功，5xx/429 归为可重试，4xx 归为不可重试。
+
+3. **AI 只读助手快捷指令（`ai_sidecar.py`）**
+   - `GET /api/ai/presets` 返回内置预设（能耗日报、批次单耗对比）。
+   - `POST /api/ai/quick-insight` 一键触发预设只读分析，沿用既有 `context_scope` 边界。
+
+4. **历史读数归档脚本（`scripts/archive_db.py`）**
+   - `python scripts/archive_db.py --db energy.db --days 90 --vacuum`：把 N 天前的 `reading` 切到归档库并从主库删除，可选 `VACUUM` 回收空间。
+   - 支持 `--dry-run` 只统计不落盘，避免误删。
+
+### 修复（本次应用上游补丁时发现，均已修正）
+
+- `api_report.py` 新代码调用了不存在的 `db.query_all()` 与 `db.tx()`，实际应为
+  `db.query()` 与 `db.transaction()`——按原样运行会直接 `AttributeError`，两个新接口全部 500。
+- `cost_summary` 查询了 `hourly` 表不存在的 `bucket_ts` / `consumption_wh` 列，
+  真实列为 `hour_start` / `energy_wh`，原样运行报 `no such column: bucket_ts`。
+- `cost_summary` 直接把 UTC 小时当时段匹配依据，东八区下会把尖峰算成低谷（电费差 4 倍）。
+- `tests/test_v020_batch1_qa.py` 中另一处表数断言漏改（仍为 23），迁移到 v17 后必然失败。
+- 上游自带测试把断言写成 `status_code in (200, 401)`，401 在进入 handler 前就返回，
+  因而 `db.query_all` / `bucket_ts` 两处硬错误完全没被拦住。已改为**直接调用 handler** 并断言真实返回值，
+  另加一条「本地小时 vs UTC」的时段匹配用例（经变异测试验证：改回任一 bug 该测试即失败）。
+
+### 已知问题
+
+- `tariff_policy`（元/时段，支持多种能源）与既有的 `tariff` 表（分/整点区间，仅电）
+  **并行存在两套电价数据源**：`daily.cost_cent` 仍由 `tariff.py` 读旧表结算，
+  而 `cost-summary` 读新表。两边价格不一致时，日报成本与成本核算页会对不上。
+  后续需二选一：把 `tariff_policy` 接入 `aggregation` 结算，或合并掉旧表。
+
+### 自动化验证数据（macOS 本地）
+
+- 全仓 Lint（`.venv/bin/ruff check .`）：0 error（All checks passed）
+- 全量单元测试（`.venv/bin/python -m pytest -q`）：816 passed, 0 failed
+- 新增 `tests/test_v230_features.py`：归档脚本、Schema v17 迁移、飞书/通用 Webhook、AI 预设、成本核算
+
 ## [2.2.0] - 2026-12-01（预发布 / pre-release，`rc2`）
 
 > ⚠️ **这是预发布版**（`rc2`），不是正式发版。

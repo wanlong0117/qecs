@@ -931,3 +931,41 @@ async def ai_chat_stream(req: ChatRequest) -> StreamingResponse:
             "X-Accel-Buffering": "no",
         },
     )
+
+
+QUICK_PRESETS: dict[str, dict[str, str]] = {
+    "daily_report": {
+        "title": "生成昨日能耗与告警日报",
+        "scope": "all",
+        "prompt": "请根据当前厂区只读实时快照，整理一份简明扼要的昨日能耗与当前告警日报（含异常点位、离线设备与优先排查建议）。",
+    },
+    "batch_compare": {
+        "title": "对比同产品历史批次单耗异常",
+        "scope": "batches",
+        "prompt": "请分析近期生产批次的单位能耗与良率波动情况，指出单耗偏高的批次并给出只读排查建议。",
+    },
+}
+
+
+class QuickInsightRequest(BaseModel):
+    preset: Literal["daily_report", "batch_compare"]
+    max_tokens: int = Field(default=768, ge=64, le=2048)
+
+
+@ai_router.get("/presets")
+async def list_ai_presets() -> dict[str, Any]:
+    """返回 AI 只读助手内置的一键分析快捷指令列表。"""
+    return ok({"presets": [{"id": k, **v} for k, v in QUICK_PRESETS.items()]})
+
+
+@ai_router.post("/quick-insight")
+async def ai_quick_insight(req: QuickInsightRequest) -> StreamingResponse:
+    """一键触发预设只读分析问答（日报生成 / 批次单耗对比）。"""
+    preset_cfg = QUICK_PRESETS[req.preset]
+    chat_req = ChatRequest(
+        prompt=preset_cfg["prompt"],
+        include_context=True,
+        context_scope=preset_cfg["scope"],  # type: ignore[arg-type]
+        max_tokens=req.max_tokens,
+    )
+    return await ai_chat_stream(chat_req)

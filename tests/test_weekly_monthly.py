@@ -123,5 +123,5 @@ def test_weekly_monthly_do_not_create_materialized_tables(isolated_db):
     # v13/v14（QECS 2.0）新增 control_command_log/qms_batch 两张，
     # v15（SCADA HMI）新增 user_account/scada_view 两张，
     # v16（SCADA Phase 4）新增 floor_schedule 一张
-    assert len(tables_after - {"schema_version"}) == 22
+    assert len(tables_after - {"schema_version"}) == 23
     assert not {"weekly", "monthly", "weekly_summary"} & tables_after

@@ -638,6 +638,43 @@ def _v16_floor_schedule(conn: sqlite3.Connection) -> None:
         conn.execute(statement)
 
 
+
+def _v17_tariff_policy(conn: sqlite3.Connection) -> None:
+    """v17: 新增分时电价与能源单价策略表 tariff_policy，并预置默认工商业分时电价。"""
+    conn.execute(
+        """
+        CREATE TABLE IF NOT EXISTS tariff_policy (
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            energy_type TEXT    NOT NULL DEFAULT 'electricity',
+            period_name TEXT    NOT NULL,
+            start_hhmm  TEXT    NOT NULL,
+            end_hhmm    TEXT    NOT NULL,
+            unit_price  REAL    NOT NULL CHECK (unit_price >= 0),
+            currency    TEXT    NOT NULL DEFAULT 'CNY',
+            is_active   INTEGER NOT NULL DEFAULT 1,
+            updated_at  TEXT    NOT NULL DEFAULT (datetime('now'))
+        )
+        """
+    )
+    cnt = conn.execute("SELECT COUNT(*) FROM tariff_policy").fetchone()[0]
+    if cnt == 0:
+        defaults = [
+            ("electricity", "尖峰", "10:00", "12:00", 1.25),
+            ("electricity", "高峰", "08:00", "10:00", 0.98),
+            ("electricity", "高峰", "13:00", "17:00", 0.98),
+            ("electricity", "高峰", "18:00", "21:00", 0.98),
+            ("electricity", "平段", "12:00", "13:00", 0.65),
+            ("electricity", "平段", "17:00", "18:00", 0.65),
+            ("electricity", "平段", "21:00", "22:00", 0.65),
+            ("electricity", "低谷", "22:00", "08:00", 0.32),
+        ]
+        conn.executemany(
+            "INSERT INTO tariff_policy (energy_type, period_name, start_hhmm, end_hhmm, unit_price) "
+            "VALUES (?, ?, ?, ?, ?)",
+            defaults,
+        )
+
+
 MIGRATIONS: list[Migration] = [
     (1, "baseline: 13 张表", _v1_baseline),
     (2, "daily 增加电价与价格快照字段", _v2_daily_price_snapshot),
@@ -655,6 +692,7 @@ MIGRATIONS: list[Migration] = [
     (14, "QECS: 新增生产批次质量追溯表 qms_batch", _v14_qms_batch),
     (15, "SCADA HMI: 空间/设备/点位/告警ACK扩展与用户/组态视图表", _v15_scada_hmi),
     (16, "SCADA Phase 4: 新增按栋/按楼层错峰定时排程表 floor_schedule", _v16_floor_schedule),
+    (17, "TOU 分时电价与能源成本核算表 tariff_policy", _v17_tariff_policy),
 ]
 
 # 需要临时关闭外键的迁移：SQLite 不允许在事务内改 PRAGMA foreign_keys

@@ -15,7 +15,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
-from pydantic import ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 import auth
 import db
@@ -25,7 +25,7 @@ from auth import require_auth
 from manual import manual_service
 from reports import KIND_TITLES, report_service
 from schemas import ManualIn, ModeIn, fail, ok
-from settings import MILLI_PER_KWH, SECONDS_PER_DAY
+from settings import MILLI_PER_KWH, SECONDS_PER_DAY, local_hour
 
 router = APIRouter(prefix="/api", tags=["report"], dependencies=[Depends(require_auth)])
 
@@ -562,3 +562,101 @@ def switch_mode(body: ModeIn) -> Any:
         return fail(str(exc), 400)
     except Exception as exc:
         return _internal("MODE_SWITCH_FAIL", "切换数据模式", exc)
+
+
+class TariffRuleIn(BaseModel):
+    energy_type: str = Field(default="electricity", min_length=1, max_length=32)
+    period_name: str = Field(..., min_length=1, max_length=32)
+    start_hhmm: str = Field(..., pattern=r"^\d{2}:\d{2}$")
+    end_hhmm: str = Field(..., pattern=r"^\d{2}:\d{2}$")
+    unit_price: float = Field(..., ge=0.0)
+    currency: str = Field(default="CNY", min_length=1, max_length=8)
+
+
+class TariffBatchIn(BaseModel):
+    rules: list[TariffRuleIn] = Field(..., min_length=1, max_length=64)
+
+
+def _match_tariff(hhmm: str, rules: list[dict[str, Any]]) -> dict[str, Any] | None:
+    for r in rules:
+        s, e = str(r["start_hhmm"]), str(r["end_hhmm"])
+        if s <= e:
+            if s <= hhmm < e:
+                return r
+        else:
+            if hhmm >= s or hhmm < e:
+                return r
+    return None
+
+
+@router.get("/report/tariffs")
+def list_tariffs(energy_type: str = "electricity") -> Any:
+    """GET /api/report/tariffs：查询分时电价/能源单价策略。"""
+    rows = db.query(
+        "SELECT id, energy_type, period_name, start_hhmm, end_hhmm, unit_price, currency, is_active "
+        "FROM tariff_policy WHERE energy_type=? AND is_active=1 ORDER BY start_hhmm, id",
+        (energy_type,),
+    )
+    return ok({"energy_type": energy_type, "rules": [dict(r) for r in rows]})
+
+
+@router.put("/report/tariffs")
+def replace_tariffs(body: TariffBatchIn) -> Any:
+    """PUT /api/report/tariffs：批量更新分时电价策略。"""
+    with db.transaction() as conn:
+        energy_types = {r.energy_type for r in body.rules}
+        for et in energy_types:
+            conn.execute("DELETE FROM tariff_policy WHERE energy_type=?", (et,))
+        for r in body.rules:
+            conn.execute(
+                "INSERT INTO tariff_policy (energy_type, period_name, start_hhmm, end_hhmm, unit_price, currency) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (r.energy_type, r.period_name, r.start_hhmm, r.end_hhmm, float(r.unit_price), r.currency),
+            )
+    return ok({"updated": len(body.rules)})
+
+
+@router.get("/report/cost-summary")
+def cost_summary(days: int = Query(default=1, ge=1, le=90)) -> Any:
+    """GET /api/report/cost-summary：按尖/峰/平/谷分时电价核算近期用电量与电费成本。"""
+    rules = [
+        dict(r)
+        for r in db.query(
+            "SELECT period_name, start_hhmm, end_hhmm, unit_price, currency "
+            "FROM tariff_policy WHERE energy_type='electricity' AND is_active=1"
+        )
+    ]
+    cutoff = int(time.time()) - days * SECONDS_PER_DAY
+    # hourly 的真实列是 hour_start(UTC 整点) / energy_wh(毫度)，不是 bucket_ts/consumption_wh。
+    # 同一整点可能有多块表，按小时汇总后再逐小时匹配时段，避免「日总量乘单一单价」。
+    rows = db.query(
+        "SELECT hour_start, SUM(energy_wh) AS total_wh FROM hourly "
+        "WHERE hour_start >= ? GROUP BY hour_start ORDER BY hour_start",
+        (cutoff,),
+    )
+    breakdown: dict[str, dict[str, float]] = {}
+    total_kwh = 0.0
+    total_cost = 0.0
+    currency = rules[0]["currency"] if rules else "CNY"
+    for row in rows:
+        kwh = max(0.0, float(row["total_wh"] or 0.0)) / MILLI_PER_KWH
+        # hour_start 是 UTC 整点，必须换算成现场本地小时再匹配时段，
+        # 否则东八区会把「尖峰 10:00-12:00」错当成 UTC 10:00 去比（差 8 小时）。
+        hhmm = f"{local_hour(int(row['hour_start'])):02d}:00"
+        matched = _match_tariff(hhmm, rules)
+        period = str(matched["period_name"]) if matched else "平段"
+        price = float(matched["unit_price"]) if matched else 0.65
+        cost = kwh * price
+        total_kwh += kwh
+        total_cost += cost
+        bucket = breakdown.setdefault(period, {"kwh": 0.0, "cost": 0.0, "unit_price": price})
+        bucket["kwh"] = round(bucket["kwh"] + kwh, 3)
+        bucket["cost"] = round(bucket["cost"] + cost, 2)
+
+    return ok({
+        "days": days,
+        "currency": currency,
+        "total_kwh": round(total_kwh, 3),
+        "total_cost": round(total_cost, 2),
+        "breakdown": breakdown,
+    })

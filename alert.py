@@ -302,12 +302,87 @@ def _check_errcode(
     return False, True, f"errcode={code} {message}".strip()
 
 
+
+
+class FeishuTemplate(ChannelTemplate):
+    name = "feishu"
+    """飞书群机器人自定义 Webhook（可选 HMAC-SHA256 签名）。"""
+
+    def __init__(self, secret: str = "") -> None:
+        self.secret: str = (secret or "").strip()
+
+    def build_url(self, base_url: str) -> str:
+        return base_url
+
+    def build_payload(self, message: AlertMessage) -> dict[str, Any]:
+        text = self._render_markdown(message)
+        body: dict[str, Any] = {
+            "msg_type": "text",
+            "content": {"text": text},
+        }
+        if self.secret:
+            ts = str(int(time.time()))
+            string_to_sign = f"{ts}\n{self.secret}"
+            hmac_code = hmac.new(
+                string_to_sign.encode("utf-8"), digestmod=hashlib.sha256
+            ).digest()
+            body["timestamp"] = ts
+            body["sign"] = base64.b64encode(hmac_code).decode("utf-8")
+        return body
+
+    def parse_response(self, status: int, body_bytes: bytes) -> tuple[bool, bool, str]:
+        if status >= 500 or status == 429:
+            return False, True, f"HTTP {status}"
+        if status >= 400:
+            return False, False, f"HTTP {status}"
+        try:
+            payload = json.loads(body_bytes.decode("utf-8", errors="replace"))
+        except Exception:
+            return False, True, "飞书响应非 JSON"
+        code = payload.get("code", payload.get("StatusCode", 0))
+        if int(code or 0) == 0:
+            return True, False, ""
+        return False, False, str(payload.get("msg", f"code={code}"))
+
+
+class GenericWebhookTemplate(ChannelTemplate):
+    name = "webhook"
+    """通用 JSON Webhook（兼容自建 MES/OA/Webhook 接收端，HTTP 2xx 即视为成功）。"""
+
+    def build_url(self, base_url: str) -> str:
+        return base_url
+
+    def build_payload(self, message: AlertMessage) -> dict[str, Any]:
+        return {
+            "event": "qecs_alert",
+            "rule_type": message.rule_type,
+            "severity": message.severity,
+            "title": message.title,
+            "detail": message.detail,
+            "target": message.target_key,
+            "markdown": self._render_markdown(message),
+            "ts": int(time.time()),
+        }
+
+    def parse_response(self, status: int, body_bytes: bytes) -> tuple[bool, bool, str]:
+        if 200 <= status < 300:
+            return True, False, ""
+        if status >= 500 or status == 429:
+            return False, True, f"HTTP {status}"
+        return False, False, f"HTTP {status}"
+
+
 def build_notifier() -> "Notifier":
-    """按环境变量造发送器（缺省 wecom，未配置 webhook 时也能造出来，只是不发送）。"""
+    """按环境变量造发送器（支持 wecom / dingtalk / feishu / webhook）。"""
     channel: str = _settings.ALERT_CHANNEL if _settings.ALERT_CHANNEL in _settings.ALERT_CHANNELS else "wecom"
-    template: ChannelTemplate = (
-        DingtalkTemplate(_settings.ALERT_SECRET) if channel == "dingtalk" else WecomTemplate()
-    )
+    if channel == "dingtalk":
+        template: ChannelTemplate = DingtalkTemplate(_settings.ALERT_SECRET)
+    elif channel == "feishu":
+        template = FeishuTemplate(_settings.ALERT_SECRET)
+    elif channel == "webhook":
+        template = GenericWebhookTemplate()
+    else:
+        template = WecomTemplate()
     return Notifier(template, _settings.ALERT_WEBHOOK)
 
 

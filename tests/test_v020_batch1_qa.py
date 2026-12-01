@@ -222,8 +222,8 @@ def test_real_v0110_database_upgrades_to_v11_without_losing_rows(isolated_db, tm
         assert set(QECS_TABLES) <= names_after, f"缺 QECS 表：{set(QECS_TABLES) - names_after}"
         assert set(V15_TABLES) <= names_after, f"缺 v15 表：{set(V15_TABLES) - names_after}"
         assert set(V16_TABLES) <= names_after, f"缺 v16 表：{set(V16_TABLES) - names_after}"
-        assert len(names_after) == 23, (
-            f"应为 13 老表 + 4 张 v11 表 + 2 张 QECS 表 + 2 张 v15 表 + 1 张 v16 表 + schema_version，实际 {sorted(names_after)}"
+        assert len(names_after) == 24, (
+            f"应为 13 老表 + 4 张 v11 表 + 2 张 QECS 表 + 2 张 v15 表 + 1 张 v16 表 + 1 张 v17 表 + schema_version，实际 {sorted(names_after)}"
         )
 
         for table, count in before.items():
@@ -400,7 +400,7 @@ def test_init_db_on_empty_file_reaches_v15_with_21_business_tables(tmp_path, mon
         connection = db.get_conn()
         names = _table_names(connection)
         assert migrations.current_version(connection) == migrations.SCHEMA_VERSION
-        assert len(names) == 23, f"22 张业务表 + schema_version，实际 {sorted(names)}"
+        assert len(names) == 24, f"22 张业务表 + schema_version，实际 {sorted(names)}"
         assert set(V11_TABLES) <= names
         assert set(QECS_TABLES) <= names
         assert set(V15_TABLES) <= names

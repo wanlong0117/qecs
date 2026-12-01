@@ -18,6 +18,7 @@ EXPECTED_TABLES = {
     "user_account", "scada_view",
     # v16（SCADA Phase 4）：按栋/按楼层错峰定时排程表
     "floor_schedule",
+    "tariff_policy",
 }
 VERSION_TABLE = "schema_version"
 
@@ -33,7 +34,7 @@ def test_init_db_is_idempotent_and_creates_tables(isolated_db):
     # Assert：22 张业务表 + 迁移版本表
     names = {row["name"] for row in rows}
     assert names == EXPECTED_TABLES | {VERSION_TABLE}
-    assert len(names) == 23
+    assert len(names) == 24
 
 
 def test_migrations_record_latest_version_once(isolated_db):

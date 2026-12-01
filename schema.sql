@@ -1,4 +1,4 @@
--- QECS 2.0 · 能量与质量管控系统 · 22 张业务表（schema_version = 16）
+-- QECS 2.0 · 能量与质量管控系统 · 23 张业务表（schema_version = 17）
 -- 前身是「自研能耗管理系统 · 17 张业务表（替代 MyEMS 6.10.0）」，
 -- QECS 2.0 在其上增加：device/point 的西门子 S7 寻址与可写控制字段（v12）、
 -- control_command_log（v13）、qms_batch（v14）。前 17 张表的语义**一字未改**。
@@ -409,4 +409,17 @@ CREATE TABLE IF NOT EXISTS floor_schedule (
   last_result     TEXT    NOT NULL DEFAULT '',
   created_by      TEXT    NOT NULL DEFAULT '',
   updated_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+-- ============ 23. 分时电价与能源单价策略（v17） ============
+CREATE TABLE IF NOT EXISTS tariff_policy (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  energy_type TEXT    NOT NULL DEFAULT 'electricity',
+  period_name TEXT    NOT NULL,
+  start_hhmm  TEXT    NOT NULL,
+  end_hhmm    TEXT    NOT NULL,
+  unit_price  REAL    NOT NULL CHECK (unit_price >= 0),
+  currency    TEXT    NOT NULL DEFAULT 'CNY',
+  is_active   INTEGER NOT NULL DEFAULT 1,
+  updated_at  TEXT    NOT NULL DEFAULT (datetime('now'))
 );
