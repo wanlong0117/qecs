@@ -43,8 +43,8 @@ def _login_client(username: str, password: str) -> TestClient:
 def test_v16_migration_floor_schedule_table(isolated_db: Any) -> None:
     """v16 迁移幂等建表，floor_schedule 字段与默认值符合规格。"""
     conn = db.get_conn()
-    assert migrations.SCHEMA_VERSION == 17
-    assert migrations.current_version(conn) == 17
+    assert migrations.SCHEMA_VERSION == 18
+    assert migrations.current_version(conn) == 18
 
     cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(floor_schedule)").fetchall()}
     assert {
@@ -65,9 +65,9 @@ def test_v16_migration_floor_schedule_table(isolated_db: Any) -> None:
     } <= cols
 
     # 幂等重跑 v16
-    db.execute("DELETE FROM schema_version WHERE version=17")
-    assert migrations.apply_migrations(conn) == 1
-    assert migrations.current_version(conn) == 17
+    db.execute("DELETE FROM schema_version WHERE version>=17")
+    assert migrations.apply_migrations(conn) == 2
+    assert migrations.current_version(conn) == 18
 
 
 def test_points_template_and_export_csv(isolated_db: Any) -> None:

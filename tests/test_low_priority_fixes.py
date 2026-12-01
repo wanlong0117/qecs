@@ -110,7 +110,7 @@ def test_reprice_of_final_day_is_logged(ready_db):
     fill_hourly(meter, day_start, energy_wh=MILLI_PER_KWH)
     aggregator.settle_day(day_start)
 
-    db.execute("UPDATE tariff SET price_cent=100 WHERE id=?", (tariff_id,))
+    db.execute("UPDATE tariff_policy SET unit_price=1.0 WHERE id=?", (tariff_id,))
     aggregator.settle_day(day_start)
 
     row = db.query_one("SELECT cost_cent, price_cent FROM daily WHERE meter_id=?", (meter,))

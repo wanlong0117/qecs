@@ -144,7 +144,8 @@ def test_crud_for_all_seven_config_resources(ready_db):
             assert link["role"] == "power"
             assert len(_envelope(await client.get("/api/config/meter_point"))["data"]) == 1
 
-            # tariff
+            # tariff：先接管电价配置，避免 v17 预置的 8 条默认规则混进列表断言。
+            db.execute("DELETE FROM tariff_policy WHERE energy_type='electricity'")
             tariff = _envelope(await client.post("/api/config/tariff", json={
                 "name": "平价", "price_cent": 80, "is_default": 1,
             }))["data"]

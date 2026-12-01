@@ -91,6 +91,11 @@ def add_reading(point_id: int, ts: int, value: float, quality: int = 0) -> None:
     )
 
 
+# 每个测试库第一次设置电价时接管配置：清掉 v17 预置的 8 条默认规则，
+# 否则它们的时段会盖住测试显式指定的峰/平规则（全天规则更不会被匹配到）。
+_TARIFF_TAKEN_OVER: set[str] = set()
+
+
 def create_tariff(
     price_cent: int = 80,
     is_default: int = 1,
@@ -98,10 +103,22 @@ def create_tariff(
     start_hour: int | None = None,
     end_hour: int | None = None,
 ) -> int:
+    key = str(getattr(db, "DB_PATH", ""))
+    if key not in _TARIFF_TAKEN_OVER:
+        db.execute("DELETE FROM tariff_policy WHERE energy_type='electricity'")
+        _TARIFF_TAKEN_OVER.add(key)
+    # 分 -> 元；None 小时归一为 00:00，配合 start==end 表示全天。
     return int(db.execute(
-        "INSERT INTO tariff (name, price_cent, start_hour, end_hour, is_default) "
-        "VALUES (?,?,?,?,?)",
-        (name, price_cent, start_hour, end_hour, is_default),
+        "INSERT INTO tariff_policy "
+        "(energy_type, period_name, start_hhmm, end_hhmm, unit_price, currency, is_active) "
+        "VALUES ('electricity', ?, ?, ?, ?, 'CNY', ?)",
+        (
+            name,
+            f"{start_hour or 0:02d}:00",
+            f"{end_hour or 0:02d}:00",
+            float(price_cent) / 100.0,
+            1,  # 旧 is_default 只表示「是否兜底」，不表示停用；新表恒启用。
+        ),
     ))
 
 

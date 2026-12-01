@@ -2,6 +2,53 @@
 
 本项目遵循 [语义化版本](https://semver.org/spec/v2.0.0/lang/zh-CN/)。
 
+## [2.3.1] - 2026-12-01（预发布 / pre-release）
+
+> 本版把电价收敛到**单一真相源 `tariff_policy`**，修复 2.3.0 里日报成本与成本核算页
+> 可能因两套电价表而产生静默不一致的问题。属数据口径修复，不涉及新功能。
+
+### 修复
+
+1. **结算链路改读 `tariff_policy`（`tariff.py`、`aggregation.py`）**
+   - `tariff.py` 不再读旧 `tariff` 表（分/kWh + 整数小时区间），改为读 `tariff_policy`
+     （元/kWh + HH:MM 时段）；对外 `CostResult` / `cost_for_hourly` / `flat_cost` /
+     `price_at` 契约不变，日结算无需改动。
+   - 时段模型升到 HH:MM，**支持 `22:00→08:00` 跨午夜低谷**（旧整数区间表达不了）。
+   - 全天规则（`start_hhmm == end_hhmm`）作为兜底价排在分时规则之后匹配，
+     不再因为按 `00:00` 排序抢先覆盖所有小时。
+   - 未覆盖时段不再猜价，单列 `uncovered_hours`，与成本核算页一致。
+
+2. **成本核算与结算共用一套算法（`api_report.py`）**
+   - `/api/report/tariffs` 与 `/api/report/cost-summary` 统一经 `tariff.load_tariffs()`
+     取规则、经 `tariff.matches_hhmm()` 匹配时段；删除原来各自实现的一套匹配逻辑。
+   - 未覆盖时段由臆造的 0.65 元改为 0 并单列「未覆盖」桶。
+
+3. **配置入口写新表（`api_config.py`）**
+   - `/api/config/tariff` 仍保持旧字段契约（`name` / `price_cent` / `start_hour` /
+     `end_hour` / `is_default`），前端与既有调用方不用改；内部做双向字段映射写入
+     `tariff_policy`。旧契约里 `start_hour=end_hour=None` 仍表示全天兜底。
+   - 此前 UI 改价写旧表、结算读新表，是双数据源的直接来源。
+
+4. **Schema v18 迁移与显式迁移脚本（`migrations.py`、`scripts/migrate_tariff_legacy.py`）**
+   - v18 把旧 `tariff` 表标记为退役（**表保留不删**，避免断升级路径与回滚核对）。
+   - 只在新表完全为空时自动迁入旧规则，避免覆盖现场已通过 `/api/report/tariffs`
+     配好的分时电价；其余情况用脚本 `--dry-run` / `--apply` / `--replace` 显式迁移。
+   - 单位换算分→元、整数小时→HH:MM 一并处理。
+
+### 兼容性
+
+- 旧表 `tariff` 的 DDL 保留在 `schema.sql`，表清单断言不变；代码层不再读写。
+- `daily.tariff_snapshot` 的 `segments` 保留 `start_hour`/`end_hour` 供旧快照读者使用，
+  新增 `start_hhmm`/`end_hhmm`/`crosses_midnight` 与 `source: "tariff_policy"`。
+- 测试辅助 `create_tariff()` 改写真表，首次调用时接管电价配置（清掉 v17 预置默认规则）。
+
+### 验证
+
+- 本地：ruff 0 error，pytest **821 passed**（新增 5 项单一真相源专项用例）。
+- 变异测试：把时段排序或跨午夜匹配改回旧行为，专项测试立即失败。
+- 端到端：配置 API 改价 → 新表 `unit_price` 同步更新 → 日结算与 `/api/report/cost-summary`
+  对同一小时得出同一单价。
+
 ## [2.3.0] - 2026-12-01（预发布 / pre-release，`rc3`）
 
 > ⚠️ **这是预发布版**（`rc3`），不是正式发版。

@@ -497,7 +497,12 @@ def test_settle_day_keeps_reprice_warning_after_batching(ready_db):
     device_id = create_device()
     point_id = create_point(device_id)
     link_point(meter_id, point_id, "reading")
-    db.execute("INSERT INTO tariff (name, price_cent, is_default) VALUES ('平', 60.0, 1)")
+    # 单一真相源后先清掉 v17 默认分时规则，确保这里只按单一平价结算。
+    db.execute("DELETE FROM tariff_policy WHERE energy_type='electricity'")
+    db.execute(
+        "INSERT INTO tariff_policy (energy_type, period_name, start_hhmm, end_hhmm, unit_price) "
+        "VALUES ('electricity', '平', '00:00', '00:00', 0.60)"
+    )
 
     add_reading(point_id, day - 600, 0.0)
     add_reading(point_id, day + 1800, 2.0)
@@ -506,7 +511,7 @@ def test_settle_day_keeps_reprice_warning_after_batching(ready_db):
     first = db.query_one("SELECT cost_cent FROM daily WHERE meter_id=?", (meter_id,))
     assert first["cost_cent"] == int(round(2.0 * 60.0))
 
-    db.execute("UPDATE tariff SET price_cent=100.0 WHERE name='平'")
+    db.execute("UPDATE tariff_policy SET unit_price=1.0 WHERE period_name='平'")
     Aggregator().settle_day(day, is_final=1, enforce_coverage=False)
     second = db.query_one("SELECT cost_cent FROM daily WHERE meter_id=?", (meter_id,))
     assert second["cost_cent"] == int(round(2.0 * 100.0))

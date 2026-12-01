@@ -108,6 +108,8 @@ def test_split_by_purpose_and_node(isolated_db):
 
 
 def test_calc_cost_without_tariff_returns_zero(isolated_db):
+    # 单一真相源下 v17 会预置默认分时电价；要测「无电价配置」必须先清空。
+    db.execute("DELETE FROM tariff_policy WHERE energy_type='electricity'")
     assert Aggregator().calc_cost(1_234_000, DAY_START) == 0
 
 

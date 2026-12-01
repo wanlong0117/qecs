@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, ValidationError
 
 import auth
 import db
+import tariff
 from aggregation import aggregator
 from api_data import data_service
 from auth import require_auth
@@ -578,26 +579,22 @@ class TariffBatchIn(BaseModel):
 
 
 def _match_tariff(hhmm: str, rules: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """保留旧名，实际复用 tariff 模块的匹配逻辑（跨午夜规则也一致）。"""
     for r in rules:
-        s, e = str(r["start_hhmm"]), str(r["end_hhmm"])
-        if s <= e:
-            if s <= hhmm < e:
-                return r
-        else:
-            if hhmm >= s or hhmm < e:
-                return r
+        if tariff.matches_hhmm(hhmm, str(r["start_hhmm"]), str(r["end_hhmm"])):
+            return r
     return None
 
 
 @router.get("/report/tariffs")
 def list_tariffs(energy_type: str = "electricity") -> Any:
     """GET /api/report/tariffs：查询分时电价/能源单价策略。"""
-    rows = db.query(
-        "SELECT id, energy_type, period_name, start_hhmm, end_hhmm, unit_price, currency, is_active "
-        "FROM tariff_policy WHERE energy_type=? AND is_active=1 ORDER BY start_hhmm, id",
-        (energy_type,),
-    )
-    return ok({"energy_type": energy_type, "rules": [dict(r) for r in rows]})
+    # 与日结算共用 tariff.load_tariffs()，确保接口展示与结算口径同源。
+    rows = tariff.load_tariffs(energy_type)
+    fields = ("id", "energy_type", "period_name", "start_hhmm", "end_hhmm",
+              "unit_price", "currency", "is_active")
+    return ok({"energy_type": energy_type,
+               "rules": [{k: r[k] for k in fields} for r in rows]})
 
 
 @router.put("/report/tariffs")
@@ -619,13 +616,8 @@ def replace_tariffs(body: TariffBatchIn) -> Any:
 @router.get("/report/cost-summary")
 def cost_summary(days: int = Query(default=1, ge=1, le=90)) -> Any:
     """GET /api/report/cost-summary：按尖/峰/平/谷分时电价核算近期用电量与电费成本。"""
-    rules = [
-        dict(r)
-        for r in db.query(
-            "SELECT period_name, start_hhmm, end_hhmm, unit_price, currency "
-            "FROM tariff_policy WHERE energy_type='electricity' AND is_active=1"
-        )
-    ]
+    # 统一走 tariff.load_tariffs()：日结算与成本核算共用同一数据源与匹配逻辑。
+    rules = tariff.load_tariffs("electricity")
     cutoff = int(time.time()) - days * SECONDS_PER_DAY
     # hourly 的真实列是 hour_start(UTC 整点) / energy_wh(毫度)，不是 bucket_ts/consumption_wh。
     # 同一整点可能有多块表，按小时汇总后再逐小时匹配时段，避免「日总量乘单一单价」。
@@ -644,8 +636,9 @@ def cost_summary(days: int = Query(default=1, ge=1, le=90)) -> Any:
         # 否则东八区会把「尖峰 10:00-12:00」错当成 UTC 10:00 去比（差 8 小时）。
         hhmm = f"{local_hour(int(row['hour_start'])):02d}:00"
         matched = _match_tariff(hhmm, rules)
-        period = str(matched["period_name"]) if matched else "平段"
-        price = float(matched["unit_price"]) if matched else 0.65
+        # 未覆盖时段不猜价（与日结算一致），单列一桶，避免用臆造单价算出错账。
+        period = str(matched["period_name"]) if matched else "未覆盖"
+        price = float(matched["unit_price"]) if matched else 0.0
         cost = kwh * price
         total_kwh += kwh
         total_cost += cost

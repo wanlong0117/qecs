@@ -45,13 +45,13 @@ def _prepare_admin(isolated_db: Any) -> str:
 def test_v15_migration_columns_and_tables(isolated_db: Any) -> None:
     """v15/v16 迁移幂等，node/device/point/alert_state 新列与 user_account/scada_view/floor_schedule 表齐全。"""
     conn = db.get_conn()
-    assert migrations.SCHEMA_VERSION == 17
-    assert migrations.current_version(conn) == 17
+    assert migrations.SCHEMA_VERSION == 18
+    assert migrations.current_version(conn) == 18
 
     # 幂等重跑 v15/v16
     db.execute("DELETE FROM schema_version WHERE version>=15")
-    assert migrations.apply_migrations(conn) == 3
-    assert migrations.current_version(conn) == 17
+    assert migrations.apply_migrations(conn) == 4
+    assert migrations.current_version(conn) == 18
 
     node_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(node)").fetchall()}
     assert {"building_code", "floor_no", "sort_order", "map_image_path", "map_width", "map_height"} <= node_cols

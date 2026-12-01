@@ -18,7 +18,7 @@
 | C-3 | 用 **UTC 小时**匹配分时电价，东八区电费差近 4 倍 | **P0 静默** | ✅ 已修 |
 | C-4 | 表数断言漏改一处，v17 后必挂 | P2 | ✅ 已修 |
 | D-1 | 自带测试断言 `in (200, 401)`，401 绕过 handler 等于没测 | P1 | ✅ 已修 |
-| **E-1** | **`tariff_policy` 与既有 `tariff` 双数据源并行** | **P1 静默** | ⚠️ **未修，待决策** |
+| **E-1** | **`tariff_policy` 与既有 `tariff` 双数据源并行** | **P1 静默** | ✅ **已修（v2.3.1，方案 A）** |
 
 ---
 
@@ -157,9 +157,11 @@ assert r.status_code in (200, 401)
 
 ---
 
-## E. ⚠️ 未修：双电价数据源（需要强哥决策）
+## E. ✅ 已修：双电价数据源 → 单一真相源（方案 A）
 
-这是本次审查唯一**没有动**的问题，因为它涉及定价口径，不该替业务做决定。
+**决策**：强哥拍板方案 A——以 `tariff_policy` 为唯一真相源，接入 `aggregation` 结算链路，退役旧 `tariff` 表。已在 v2.3.1 落地。
+
+### 修复前
 
 ```
                     ┌─ 旧：tariff 表（分 / start_hour-end_hour 整点 / 仅电）
@@ -173,14 +175,32 @@ daily.cost_cent ────┤
 
 **风险**：两张表价格填不一致时，日报成本与成本核算页会对不上。这是**静默不一致**——两边都返回 200，数字都"合理"，只有交叉对账才暴露。
 
-两条路选一条：
+### 修复后
 
-| 方案 | 做法 | 评价 |
-|---|---|---|
-| **A（推荐）** | 把 `tariff_policy` 接入 `aggregation` 结算链路，旧 `tariff` 表退役 | 多能源是合理演进，改动集中在结算入口，长期只有一个真相源 |
-| B | 合并掉 `tariff_policy`，继续用旧 `tariff` 表 | 改动小，但放弃本次补丁的多能源/精细时段能力 |
+```
+                         ┌─ aggregation → tariff.cost_for_hourly()
+tariff_policy（唯一源） ──┤       ↓ daily.cost_cent（分）
+                         └─ api_report.cost_summary() → 成本核算页
+                             共用 tariff.matches_hhmm() 匹配逻辑
 
-现状：两条链路都不改，功能可用，但**上线前必须决定并统一口径**。
+旧 tariff 表：DDL 保留（升级兜底 / 回滚核对），代码层不再读写
+```
+
+### 实施要点
+
+| 处 | 改动 |
+|---|---|
+| `tariff.py` | 改读 `tariff_policy`；计价模型升到 HH:MM，支持 `22:00→08:00` 跨午夜；全天兜底规则排最后；未覆盖时段不猜价 |
+| `api_report.py` | `/api/report/tariffs` 与 `cost-summary` 统一走 `tariff.load_tariffs()` + `tariff.matches_hhmm()`，不再各自实现匹配 |
+| `api_config.py` | `/api/config/tariff` 保持旧字段契约，内部双向映射到新表——**否则 UI 改价仍写旧表，双源问题只是搬到更深的地方** |
+| `migrations.py` v18 | 旧表退役；只在新表为空时自动迁入旧规则，避免覆盖现场已配好的分时电价 |
+| `scripts/migrate_tariff_legacy.py` | 需保留旧配置时显式迁移，支持 `--dry-run` / `--apply` / `--replace` |
+
+**两个必须注意的语义差异**：
+1. 旧表 `is_default=0` 只表示"非兜底价"，规则仍生效；映射到新表时不能写成 `is_active=0`（那是停用）。
+2. 全天规则按 `00:00` 排序会抢先匹配所有小时，必须显式排在分时规则之后，否则分时电价形同虚设。
+
+**验证**：专项 5 项测试 + 变异测试（改回旧排序或砍掉跨午夜匹配，测试立即失败）+ 端到端（配置 API 改价 → 新表 `unit_price` 更新 → 结算与成本核算同价）。
 
 ---
 
@@ -189,13 +209,14 @@ daily.cost_cent ────┤
 | 项 | 结果 |
 |---|---|
 | 本地 ruff | 0 error |
-| 本地 pytest | 816 passed, 0 failed |
+| 本地 pytest（v2.3.0） | 816 passed, 0 failed |
+| 本地 pytest（v2.3.1 统一电价后） | **821 passed, 0 failed** |
 | 分支 CI（feat/v2.3.0-tou-tariff） | 10/10 job 全绿 |
 | main CI | 10/10 job 全绿（含 windows py3.11/3.12/3.13） |
 | rc2 Release 资产 | zip 47,424,339B + `.sha256`，`shasum -c` OK |
 | rc2 包内 `licenses/` | 三个文件 SHA256 与源文件逐一吻合，`.sha256` 纯 LF 无 CR |
 
-**未做**：v2.3.0 尚未打 tag / 发 Release，等强哥确认。
+**未做**：v2.3.0 / v2.3.1 尚未打 tag / 发 Release，等强哥确认。
 
 ## 环境注意事项
 

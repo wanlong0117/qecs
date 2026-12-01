@@ -64,7 +64,7 @@ def test_v17_tariff_policy_migration_and_cost_api(isolated_db: Path) -> None:
     数据都返回不了。直接调函数才能把「能不能跑通」这件事真正测到。
     """
     conn = db.get_conn()
-    assert migrations.current_version(conn) == 17
+    assert migrations.current_version(conn) == 18
     cnt = conn.execute("SELECT COUNT(*) FROM tariff_policy").fetchone()[0]
     assert cnt == 8
 

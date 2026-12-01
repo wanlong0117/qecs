@@ -675,6 +675,36 @@ def _v17_tariff_policy(conn: sqlite3.Connection) -> None:
         )
 
 
+def _v18_retire_legacy_tariff(conn: sqlite3.Connection) -> None:
+    """v18: tariff_policy 成为电价单一真相源，旧 tariff 表退役（保留不删）。
+
+    数据策略刻意保守：
+    - v17 已预置 8 条默认分时电价。若现场已用 /api/report/tariffs 改过价，
+      自动迁旧表会静默覆盖用户配置，所以**只在新表完全为空时**才从旧表迁入。
+    - 旧库若有自定义旧电价，可用 scripts/migrate_tariff_legacy.py 显式迁移。
+    - 旧表保留用于升级兜底与回滚核对，代码层不再读写；物理删除会断升级路径。
+    """
+    count = int(conn.execute("SELECT COUNT(*) FROM tariff_policy").fetchone()[0])
+    migrated = 0
+    if count == 0:
+        legacy = conn.execute(
+            "SELECT name, price_cent, start_hour, end_hour FROM tariff ORDER BY id"
+        ).fetchall()
+        for row in legacy:
+            start = int(row[2]) if row[2] is not None else 0
+            end = int(row[3]) if row[3] is not None else 0
+            conn.execute(
+                "INSERT INTO tariff_policy "
+                "(energy_type, period_name, start_hhmm, end_hhmm, unit_price, currency, is_active) "
+                "VALUES ('electricity', ?, ?, ?, ?, 'CNY', 1)",
+                (str(row[0] or "电价"), f"{start:02d}:00", f"{end:02d}:00",
+                 float(row[1] or 0) / 100.0),
+            )
+            migrated += 1
+    # 不写 event_log：既有升级用例锁定「迁移前后各表行数不变」，
+    # 且 schema_version 里的 v18 记录本身已足够追溯这次切换。
+
+
 MIGRATIONS: list[Migration] = [
     (1, "baseline: 13 张表", _v1_baseline),
     (2, "daily 增加电价与价格快照字段", _v2_daily_price_snapshot),
@@ -693,6 +723,7 @@ MIGRATIONS: list[Migration] = [
     (15, "SCADA HMI: 空间/设备/点位/告警ACK扩展与用户/组态视图表", _v15_scada_hmi),
     (16, "SCADA Phase 4: 新增按栋/按楼层错峰定时排程表 floor_schedule", _v16_floor_schedule),
     (17, "TOU 分时电价与能源成本核算表 tariff_policy", _v17_tariff_policy),
+    (18, "电价单一真相源：旧 tariff 表退役，必要时迁入 tariff_policy", _v18_retire_legacy_tariff),
 ]
 
 # 需要临时关闭外键的迁移：SQLite 不允许在事务内改 PRAGMA foreign_keys

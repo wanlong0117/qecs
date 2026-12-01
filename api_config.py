@@ -138,6 +138,77 @@ ReferenceBlocked = fk_graph.ReferenceBlocked
 class ConfigService:
     """配置资源服务层：通用 CRUD + 点位校验 + 设备连接测试。"""
 
+    # 电价资源的物理表：统一到 tariff_policy，旧 tariff 表退役不再读写。
+    # 对外仍沿用 /api/config/tariff 的旧字段契约（name/price_cent/...），
+    # 前端与既有调用方无需改动，由 _to_storage/_to_api 做双向映射。
+    PHYSICAL_TABLE: dict[str, str] = {"tariff": "tariff_policy"}
+
+    @classmethod
+    def _table(cls, resource: str) -> str:
+        return cls.PHYSICAL_TABLE.get(resource, resource)
+
+    @staticmethod
+    def _hhmm(hour: Any) -> str:
+        """旧整数小时 -> HH:MM；None 归一为 00:00（配合 start=end 表示全天）。"""
+        if hour is None:
+            return "00:00"
+        value = int(hour)
+        if not 0 <= value <= 24:
+            raise ValueError(f"小时必须在 0~24 之间，实际 {value}")
+        return f"{value:02d}:00"
+
+    @classmethod
+    def _to_storage(
+        cls, resource: str, data: dict[str, Any], *, defaults: bool = True
+    ) -> dict[str, Any]:
+        """旧 API 字段 -> 物理表字段（仅 tariff 需要映射）。
+
+        defaults=False 用于局部更新：不要把固定的 energy_type/currency 混进
+        UPDATE 的 SET 列表，否则每次改价都顺手重写这两列。
+        """
+        if resource != "tariff":
+            return data
+        out: dict[str, Any] = {}
+        if "name" in data:
+            out["period_name"] = data["name"]
+        if "price_cent" in data:
+            out["unit_price"] = float(data["price_cent"]) / 100.0
+        if "start_hour" in data:
+            out["start_hhmm"] = cls._hhmm(data["start_hour"])
+        if "end_hour" in data:
+            out["end_hhmm"] = cls._hhmm(data["end_hour"])
+        if "is_default" in data:
+            out["is_active"] = 1
+        if defaults:
+            out.setdefault("energy_type", "electricity")
+            out.setdefault("currency", "CNY")
+        return out
+
+    @classmethod
+    def _to_api(cls, resource: str, row: dict[str, Any]) -> dict[str, Any]:
+        """物理表行 -> 旧 API 字段（仅 tariff 需要映射）。"""
+        if resource != "tariff":
+            return row
+        result: dict[str, Any] = dict(row)
+        result["name"] = str(row.get("period_name") or "时段")
+        result["price_cent"] = int(round(float(row.get("unit_price") or 0) * 100))
+        start_text = str(row.get("start_hhmm") or "00:00")
+        end_text = str(row.get("end_hhmm") or "00:00")
+        # 旧契约用 start_hour=end_hour=None 表示「无区间 / 全天兜底」，
+        # 不能回成 0/0——TariffIn 的校验器要求 start<end，会让更新操作 400。
+        if start_text == end_text:
+            result["start_hour"] = None
+            result["end_hour"] = None
+            result["is_default"] = 1
+        else:
+            for key, text in (("start_hour", start_text), ("end_hour", end_text)):
+                try:
+                    result[key] = int(text.split(":", 1)[0])
+                except (TypeError, ValueError):
+                    result[key] = 0
+            result["is_default"] = 0
+        return result
+
     # 外键前置校验表：字段 -> 被引用表。写入前显式查一次，错误码从 500 降到 400。
     FK_RULES: dict[str, dict[str, str]] = {
         "node": {"parent_id": "node"},
@@ -279,19 +350,21 @@ class ConfigService:
     def list(self, resource: str) -> list[dict[str, Any]]:
         """列出某资源的全部记录。"""
         self._check_resource(resource)
-        rows = db.query(f"SELECT {self._cols(resource)} FROM {resource}{self._order(resource)}")
-        return [dict(row) for row in rows]
+        table = self._table(resource)
+        rows = db.query(f"SELECT {self._cols(resource)} FROM {table}{self._order(resource)}")
+        return [self._to_api(resource, dict(row)) for row in rows]
 
     def get(self, resource: str, item_id: int) -> dict[str, Any]:
         """按 id 读取单条记录。"""
         self._check_resource(resource)
+        table = self._table(resource)
         row = db.query_one(
-            f"SELECT {self._cols(resource)} FROM {resource} WHERE {self._id_col(resource)}=?",
+            f"SELECT {self._cols(resource)} FROM {table} WHERE {self._id_col(resource)}=?",
             (int(item_id),),
         )
         if row is None:
             raise LookupError(f"{resource} id={item_id} 不存在")
-        return dict(row)
+        return self._to_api(resource, dict(row))
 
     def create(self, resource: str, body: dict[str, Any]) -> dict[str, Any]:
         """新增记录；point 保存时执行硬性校验，写入前校验外键存在性。"""
@@ -302,10 +375,12 @@ class ConfigService:
         if resource == "meter":
             self._check_meter_category(data.get("category_id"))
         self._check_refs(resource, data)
+        data = self._to_storage(resource, data)
         columns: list[str] = list(data.keys())
         placeholders: str = ", ".join("?" for _ in columns)
+        table = self._table(resource)
         sql: str = (
-            f"INSERT INTO {resource} ({', '.join(columns)}) VALUES ({placeholders})"
+            f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({placeholders})"
         )
         new_id: int = db.execute(sql, tuple(data[column] for column in columns))
         if resource in ("device", "point"):
@@ -348,10 +423,12 @@ class ConfigService:
             key: value for key, value in data.items() if key in body and key != "id"
         }
         self._check_refs(resource, fields)
+        fields = self._to_storage(resource, fields, defaults=False)
         if fields:
             assignments: str = ", ".join(f"{key}=?" for key in fields)
+            table = self._table(resource)
             db.execute(
-                f"UPDATE {resource} SET {assignments} WHERE {self._id_col(resource)}=?",
+                f"UPDATE {table} SET {assignments} WHERE {self._id_col(resource)}=?",
                 (*fields.values(), int(item_id)),
             )
         if resource in ("device", "point"):
@@ -478,7 +555,8 @@ class ConfigService:
                 )
                 cleaned[table] = int(cursor.rowcount or 0)
             conn.execute(
-                f"DELETE FROM {resource} WHERE {self._id_col(resource)}=?", (int(item_id),)
+                f"DELETE FROM {self._table(resource)} WHERE {self._id_col(resource)}=?",
+                (int(item_id),),
             )
         if resource in ("device", "point"):
             collector.reload()

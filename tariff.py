@@ -1,12 +1,15 @@
-"""分时电价（峰平谷）：把 tariff 表的 start_hour/end_hour 真正接进日结算。
+"""分时电价（峰平谷）：以 tariff_policy 为唯一真相源，接进日结算与成本核算。
 
-计价口径：
-- tariff 行若 start_hour 与 end_hour 都不为空，视为一个「本地小时区间」[start, end) 的时段电价；
-- is_default=1 且无区间的行，作为全时段单一电价（峰平谷时段未覆盖时的小时兜底）；
-- 两者都没有 -> 电费为 0，并在快照里标记 none，避免把缺失配置算成免费电。
+计价口径（统一后）：
+- 唯一数据源是 tariff_policy 表：energy_type='electricity' 且 is_active=1 的规则；
+- 时段用 HH:MM 表示，支持 22:00→08:00 这类跨午夜区间；
+- unit_price 单位是**元/kWh**，落 daily.cost_cent 时换算成**分**；
+- 未覆盖时段不猜价：计 uncovered_hours，电费记 0，快照里留痕；
+- 无小时明细时的 flat_cost 回退到「平段」规则，没有平段则取首条规则。
 
-日结算按「该表当天各小时的毫度电量 × 对应时段单价」逐小时累加，
-而不是把日总量乘单一电价——否则峰平谷形同虚设。
+历史：此前本模块读 tariff 表（分/kWh + 整数小时区间），而 api_report 读
+tariff_policy（元/kWh + HH:MM）。两张表价格填不一致时，日报成本与成本
+核算页会对不上，且两边都返回 200。现统一到 tariff_policy，旧表退役不再读写。
 """
 from __future__ import annotations
 
@@ -16,6 +19,8 @@ from typing import Any, Iterable
 
 import db
 from settings import MILLI_PER_KWH, local_hour
+
+_CENTS_PER_YUAN: float = 100.0
 
 
 @dataclass
@@ -36,66 +41,145 @@ class CostResult:
             "segments": self.segments,
             "hours": int(hours),
             "uncovered_hours": int(self.uncovered_hours),
+            "source": "tariff_policy",
         }
 
 
-def load_tariffs() -> list[dict[str, Any]]:
-    """读取全部电价行（按 id 排序，先定义者优先匹配）。"""
-    return [
-        dict(row)
-        for row in db.query(
-            "SELECT id, name, price_cent, start_hour, end_hour, is_default "
-            "FROM tariff ORDER BY id"
-        )
-    ]
+def _minutes(hhmm: str) -> int | None:
+    """'HH:MM' -> 距零点的分钟数；非法值返回 None。"""
+    try:
+        text = str(hhmm).strip()
+        hour_s, minute_s = text.split(":", 1)
+        hour, minute = int(hour_s), int(minute_s)
+    except (AttributeError, TypeError, ValueError):
+        return None
+    if not (0 <= hour <= 24 and 0 <= minute < 60):
+        return None
+    if hour == 24 and minute != 0:
+        return None
+    return hour * 60 + minute
+
+
+def matches_hhmm(hhmm: str, start_hhmm: str, end_hhmm: str) -> bool:
+    """时段是否覆盖某时刻；start==end 视为全天，start>end 为跨午夜。
+
+    抽成公开函数供 api_report 复用——结算与成本核算必须共用同一套匹配逻辑，
+    否则「单一真相源」只统一了数据表，算法仍是两套。
+    """
+    cur = _minutes(hhmm)
+    start = _minutes(start_hhmm)
+    end = _minutes(end_hhmm)
+    if cur is None or start is None or end is None:
+        return False
+    if start == end:
+        return True
+    if start < end:
+        return start <= cur < end
+    return cur >= start or cur < end
+
+
+def load_tariffs(energy_type: str = "electricity") -> list[dict[str, Any]]:
+    """读取生效的电价规则，并补出兼容旧调用方的字段。
+
+    对外仍提供 name / price_cent / start_hour / end_hour / is_default，
+    其中 price_cent 由 unit_price(元) × 100 得到；start_hour/end_hour 仅供
+    快照阅读，跨午夜规则以 start_hhmm/end_hhmm 为准。
+    """
+    rows = db.query(
+        "SELECT id, energy_type, period_name, start_hhmm, end_hhmm, unit_price, "
+        "currency, is_active FROM tariff_policy "
+        # 全天规则（start==end）是兜底，必须排在分时规则之后；
+        # 否则它按 00:00 排序会抢先匹配所有小时，分时电价形同虚设。
+        "WHERE energy_type=? AND is_active=1 "
+        "ORDER BY (start_hhmm = end_hhmm), start_hhmm, id",
+        (energy_type,),
+    )
+    result: list[dict[str, Any]] = []
+    for row in rows:
+        item: dict[str, Any] = dict(row)
+        start = _minutes(str(item["start_hhmm"]))
+        end = _minutes(str(item["end_hhmm"]))
+        item["name"] = str(item.get("period_name") or "时段")
+        item["price_cent"] = float(item["unit_price"]) * _CENTS_PER_YUAN
+        item["start_hour"] = None if start is None else start // 60
+        item["end_hour"] = None if end is None else end // 60
+        item["is_default"] = 0
+        result.append(item)
+    return result
 
 
 def _segments(tariffs: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """挑出真正的分时时段（start/end 均非空且合法）。"""
+    """挑出合法时段，转成 HH:MM 区间；无 start_hhmm 的旧格式行直接跳过。"""
     result: list[dict[str, Any]] = []
     for row in tariffs:
-        start: Any = row.get("start_hour")
-        end: Any = row.get("end_hour")
+        start_hhmm = row.get("start_hhmm")
+        end_hhmm = row.get("end_hhmm")
+        if start_hhmm is None or end_hhmm is None:
+            continue
+        start = _minutes(str(start_hhmm))
+        end = _minutes(str(end_hhmm))
         if start is None or end is None:
             continue
-        try:
-            start_hour: int = int(start)
-            end_hour: int = int(end)
-        except (TypeError, ValueError):
+        # start==end 表示全天兜底价，不是「时段」；放 _default_price 处理。
+        if start == end:
             continue
-        if not (0 <= start_hour < end_hour <= 24):
+        raw_price = row.get("unit_price")
+        price_cent = row.get("price_cent")
+        if raw_price is None and price_cent is None:
+            continue
+        yuan = float(raw_price) if raw_price is not None else float(price_cent) / _CENTS_PER_YUAN
+        if yuan < 0:
             continue
         result.append(
             {
-                "name": str(row.get("name") or "时段"),
-                "price_cent": float(row.get("price_cent") or 0),
-                "start_hour": start_hour,
-                "end_hour": end_hour,
+                "name": str(row.get("period_name") or row.get("name") or "时段"),
+                "price_cent": yuan * _CENTS_PER_YUAN,
+                "start_hhmm": str(start_hhmm),
+                "end_hhmm": str(end_hhmm),
+                # 兼容旧快照读者：整点边界仍可读，跨午夜时 start>end 由 flags 标明。
+                "start_hour": start // 60,
+                "end_hour": end // 60,
+                "crosses_midnight": start > end,
             }
         )
     return result
 
 
 def _default_price(tariffs: Iterable[dict[str, Any]]) -> float | None:
-    """兜底单价：优先 is_default=1 的行，其次第一条无区间的行。"""
-    fallback: float | None = None
+    """兜底价：取 start==end 的全天规则（对应旧表 is_default 行）。
+
+    没有全天规则就返回 None——未覆盖时段不猜价，计 uncovered_hours。
+    """
     for row in tariffs:
-        if row.get("start_hour") is not None and row.get("end_hour") is not None:
+        start = row.get("start_hhmm")
+        end = row.get("end_hhmm")
+        if start is None or end is None or str(start) != str(end):
             continue
-        price: Any = row.get("price_cent")
-        if price is None:
-            continue
-        if int(row.get("is_default") or 0) == 1:
+        price = row.get("price_cent")
+        if price is not None:
             return float(price)
-        if fallback is None:
-            fallback = float(price)
-    return fallback
+    return None
+
+
+def _flat_price(tariffs: Iterable[dict[str, Any]]) -> float | None:
+    """无小时明细时的近似单价：优先「平段」，其次首条规则（分/kWh）。"""
+    rows = list(tariffs)
+    if not rows:
+        return None
+    for row in rows:
+        if "平" in str(row.get("period_name") or row.get("name") or ""):
+            return float(row.get("price_cent") or 0)
+    return float(rows[0].get("price_cent") or 0)
 
 
 def price_at(hour: int, segments: list[dict[str, Any]], fallback: float | None) -> float | None:
-    """某本地小时适用的单价（分/kWh）；无覆盖且无兜底时返回 None。"""
+    """某本地小时适用的单价（分/kWh）；无覆盖且无兜底时返回 None。
+
+    保留旧签名；内部经 HH:MM 匹配，因此支持跨午夜时段。
+    """
+    hhmm = f"{int(hour) % 24:02d}:00"
     for segment in segments:
-        if segment["start_hour"] <= hour < segment["end_hour"]:
+        if matches_hhmm(hhmm, str(segment["start_hhmm"]), str(segment["end_hhmm"])):
             return float(segment["price_cent"])
     return fallback
 
@@ -126,6 +210,7 @@ def cost_for_hourly(
         total_energy_wh += energy
         if energy == 0:
             continue
+        # hour_start 是 UTC 整点，先转本地小时再匹配时段。
         price: float | None = price_at(local_hour(int(hour_start)), segments, fallback)
         if price is None:
             result.uncovered_hours += 1
@@ -142,9 +227,13 @@ def cost_for_hourly(
 
 
 def flat_cost(energy_wh: int) -> CostResult:
-    """单一电价计费（无小时明细时的回退路径，保持 v2 行为）。"""
+    """单一电价计费（无小时明细时的回退路径）。
+
+    tariff_policy 只有分时规则，这里取「平段」单价作为近似；
+    没有平段规则时取首条规则，并在 mode 上仍标 flat 以保持既有契约。
+    """
     tariffs: list[dict[str, Any]] = load_tariffs()
-    fallback: float | None = _default_price(tariffs)
+    fallback: float | None = _flat_price(tariffs)
     if fallback is None:
         return CostResult(mode="none")
     energy: int = int(energy_wh or 0)
@@ -166,5 +255,6 @@ __all__ = [
     "dumps",
     "flat_cost",
     "load_tariffs",
+    "matches_hhmm",
     "price_at",
 ]
