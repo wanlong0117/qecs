@@ -267,10 +267,23 @@ def test_modbus_tcp_execute_control_end_to_end(ready_db, monkeypatch):
             with pytest.raises(PermissionError, match="权限不足"):
                 await control.execute_control(dev_id, p_f32, 0.70, operator="operator", user_level=2)
 
-            # F. 断开服务器后写入记为 FAILED
+            # F. 断开服务器后写入必须记为失败态（不接受 SUCCESS）
+            #
+            # 具体落 TIMEOUT 还是 FAILED 取决于操作系统的 TCP 行为，两者都是合法失败态：
+            #   - Linux/macOS：监听 socket 关闭后新连接立刻收到 RST → ConnectionRefusedError
+            #     → ModbusError → FAILED（明确未成功）
+            #   - Windows：loopback 上 SYN 被静默丢弃、不回 RST，connect 阶段等满
+            #     device.timeout_ms(1500ms) 才超时 → ModbusTimeoutError → TIMEOUT
+            #     （可能写成功但未确认）
+            # 依据 README「状态四态」（TIMEOUT 与 FAILED 分开，现场处置不同）与
+            # 验收清单 M-TCP-2「确认审计表落 TIMEOUT 或 FAILED」，此处只断言
+            # 「绝不能误报 SUCCESS」，不锁死平台相关的具体状态。
+            # 原先写死 == "FAILED" 导致 Windows CI 上 py3.11/3.12/3.13 全部失败。
             await srv.stop()
             r_fail = await control.execute_control(dev_id, p_u16, 30.0, operator="admin", user_level=4)
-            assert r_fail["status"] == "FAILED"
+            assert r_fail["status"] in ("FAILED", "TIMEOUT"), (
+                f"断连后必须记为失败态，实际 {r_fail['status']}"
+            )
             assert r_fail["error_msg"]
         finally:
             await srv.stop()
