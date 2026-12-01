@@ -1,0 +1,703 @@
+diff --git a/README_DEPLOY.md b/README_DEPLOY.md
+index d162c98..aa1135c 100644
+--- a/README_DEPLOY.md
++++ b/README_DEPLOY.md
+@@ -549,3 +549,10 @@ tasklist /fi "imagename eq energy_ems.exe"
+ > **宿主被杀 → 孤儿占着 exe 和 8000 → 升级读到 STOPPED 就去覆盖被锁的 exe → E33。**
+ > 三个现象（服务 Stopped、healthz 200、升级 E33）看着毫不相关，根因是同一个。
+ 
++
++
++## 离线运维与排障补充
++
++- **杀毒软件白名单**：`energy_ems.exe` 与外置 `ai_runtime\bin\llama-server.exe` 均未做商业代码签名，在部分 Windows 10/11 环境下可能触发 Defender 或第三方杀软误报，请将安装目录加入白名单。
++- **历史数据归档**：长期运行后可使用随包脚本清理 90 天前读数并回收空间：`python scripts/archive_db.py --db energy.db --days 90 --vacuum`。
++- **升级前校验**：使用 `scripts\windows\upgrade-service.bat` 升级时，系统会自动将旧版 `energy.db` 与 `config.json` 备份至带时间戳目录；若升级后异常，可将备份目录文件拷回并执行 `energy-ems-service.exe start` 回滚。
+diff --git a/ai_sidecar.py b/ai_sidecar.py
+index 4256b47..3fd060e 100644
+--- a/ai_sidecar.py
++++ b/ai_sidecar.py
+@@ -931,3 +931,41 @@ async def ai_chat_stream(req: ChatRequest) -> StreamingResponse:
+             "X-Accel-Buffering": "no",
+         },
+     )
++
++
++QUICK_PRESETS: dict[str, dict[str, str]] = {
++    "daily_report": {
++        "title": "生成昨日能耗与告警日报",
++        "scope": "all",
++        "prompt": "请根据当前厂区只读实时快照，整理一份简明扼要的昨日能耗与当前告警日报（含异常点位、离线设备与优先排查建议）。",
++    },
++    "batch_compare": {
++        "title": "对比同产品历史批次单耗异常",
++        "scope": "batches",
++        "prompt": "请分析近期生产批次的单位能耗与良率波动情况，指出单耗偏高的批次并给出只读排查建议。",
++    },
++}
++
++
++class QuickInsightRequest(BaseModel):
++    preset: Literal["daily_report", "batch_compare"]
++    max_tokens: int = Field(default=768, ge=64, le=2048)
++
++
++@ai_router.get("/presets")
++async def list_ai_presets() -> dict[str, Any]:
++    """返回 AI 只读助手内置的一键分析快捷指令列表。"""
++    return ok({"presets": [{"id": k, **v} for k, v in QUICK_PRESETS.items()]})
++
++
++@ai_router.post("/quick-insight")
++async def ai_quick_insight(req: QuickInsightRequest) -> StreamingResponse:
++    """一键触发预设只读分析问答（日报生成 / 批次单耗对比）。"""
++    preset_cfg = QUICK_PRESETS[req.preset]
++    chat_req = ChatRequest(
++        prompt=preset_cfg["prompt"],
++        include_context=True,
++        context_scope=preset_cfg["scope"],  # type: ignore[arg-type]
++        max_tokens=req.max_tokens,
++    )
++    return await ai_chat_stream(chat_req)
+diff --git a/alert.py b/alert.py
+index 4ee6ecd..5b69bc5 100644
+--- a/alert.py
++++ b/alert.py
+@@ -302,12 +302,87 @@ def _check_errcode(
+     return False, True, f"errcode={code} {message}".strip()
+ 
+ 
++
++
++class FeishuTemplate(ChannelTemplate):
++    name = "feishu"
++    """飞书群机器人自定义 Webhook（可选 HMAC-SHA256 签名）。"""
++
++    def __init__(self, secret: str = "") -> None:
++        self.secret: str = (secret or "").strip()
++
++    def build_url(self, base_url: str) -> str:
++        return base_url
++
++    def build_payload(self, message: AlertMessage) -> dict[str, Any]:
++        text = self._render_markdown(message)
++        body: dict[str, Any] = {
++            "msg_type": "text",
++            "content": {"text": text},
++        }
++        if self.secret:
++            ts = str(int(time.time()))
++            string_to_sign = f"{ts}\n{self.secret}"
++            hmac_code = hmac.new(
++                string_to_sign.encode("utf-8"), digestmod=hashlib.sha256
++            ).digest()
++            body["timestamp"] = ts
++            body["sign"] = base64.b64encode(hmac_code).decode("utf-8")
++        return body
++
++    def parse_response(self, status: int, body_bytes: bytes) -> tuple[bool, bool, str]:
++        if status >= 500 or status == 429:
++            return False, True, f"HTTP {status}"
++        if status >= 400:
++            return False, False, f"HTTP {status}"
++        try:
++            payload = json.loads(body_bytes.decode("utf-8", errors="replace"))
++        except Exception:
++            return False, True, "飞书响应非 JSON"
++        code = payload.get("code", payload.get("StatusCode", 0))
++        if int(code or 0) == 0:
++            return True, False, ""
++        return False, False, str(payload.get("msg", f"code={code}"))
++
++
++class GenericWebhookTemplate(ChannelTemplate):
++    name = "webhook"
++    """通用 JSON Webhook（兼容自建 MES/OA/Webhook 接收端，HTTP 2xx 即视为成功）。"""
++
++    def build_url(self, base_url: str) -> str:
++        return base_url
++
++    def build_payload(self, message: AlertMessage) -> dict[str, Any]:
++        return {
++            "event": "qecs_alert",
++            "rule_type": message.rule_type,
++            "severity": message.severity,
++            "title": message.title,
++            "detail": message.detail,
++            "target": message.target_key,
++            "markdown": self._render_markdown(message),
++            "ts": int(time.time()),
++        }
++
++    def parse_response(self, status: int, body_bytes: bytes) -> tuple[bool, bool, str]:
++        if 200 <= status < 300:
++            return True, False, ""
++        if status >= 500 or status == 429:
++            return False, True, f"HTTP {status}"
++        return False, False, f"HTTP {status}"
++
++
+ def build_notifier() -> "Notifier":
+-    """按环境变量造发送器（缺省 wecom，未配置 webhook 时也能造出来，只是不发送）。"""
++    """按环境变量造发送器（支持 wecom / dingtalk / feishu / webhook）。"""
+     channel: str = _settings.ALERT_CHANNEL if _settings.ALERT_CHANNEL in _settings.ALERT_CHANNELS else "wecom"
+-    template: ChannelTemplate = (
+-        DingtalkTemplate(_settings.ALERT_SECRET) if channel == "dingtalk" else WecomTemplate()
+-    )
++    if channel == "dingtalk":
++        template: ChannelTemplate = DingtalkTemplate(_settings.ALERT_SECRET)
++    elif channel == "feishu":
++        template = FeishuTemplate(_settings.ALERT_SECRET)
++    elif channel == "webhook":
++        template = GenericWebhookTemplate()
++    else:
++        template = WecomTemplate()
+     return Notifier(template, _settings.ALERT_WEBHOOK)
+ 
+ 
+diff --git a/api_report.py b/api_report.py
+index 6fdb660..f3f646b 100644
+--- a/api_report.py
++++ b/api_report.py
+@@ -15,7 +15,7 @@ from urllib.parse import quote
+ 
+ from fastapi import APIRouter, Depends, Query
+ from fastapi.responses import Response
+-from pydantic import ValidationError
++from pydantic import BaseModel, Field, ValidationError
+ 
+ import auth
+ import db
+@@ -562,3 +562,97 @@ def switch_mode(body: ModeIn) -> Any:
+         return fail(str(exc), 400)
+     except Exception as exc:
+         return _internal("MODE_SWITCH_FAIL", "切换数据模式", exc)
++
++
++class TariffRuleIn(BaseModel):
++    energy_type: str = Field(default="electricity", min_length=1, max_length=32)
++    period_name: str = Field(..., min_length=1, max_length=32)
++    start_hhmm: str = Field(..., pattern=r"^\d{2}:\d{2}$")
++    end_hhmm: str = Field(..., pattern=r"^\d{2}:\d{2}$")
++    unit_price: float = Field(..., ge=0.0)
++    currency: str = Field(default="CNY", min_length=1, max_length=8)
++
++
++class TariffBatchIn(BaseModel):
++    rules: list[TariffRuleIn] = Field(..., min_length=1, max_length=64)
++
++
++def _match_tariff(hhmm: str, rules: list[dict[str, Any]]) -> dict[str, Any] | None:
++    for r in rules:
++        s, e = str(r["start_hhmm"]), str(r["end_hhmm"])
++        if s <= e:
++            if s <= hhmm < e:
++                return r
++        else:
++            if hhmm >= s or hhmm < e:
++                return r
++    return None
++
++
++@router.get("/report/tariffs")
++def list_tariffs(energy_type: str = "electricity") -> Any:
++    """GET /api/report/tariffs：查询分时电价/能源单价策略。"""
++    rows = db.query_all(
++        "SELECT id, energy_type, period_name, start_hhmm, end_hhmm, unit_price, currency, is_active "
++        "FROM tariff_policy WHERE energy_type=? AND is_active=1 ORDER BY start_hhmm, id",
++        (energy_type,),
++    )
++    return ok({"energy_type": energy_type, "rules": [dict(r) for r in rows]})
++
++
++@router.put("/report/tariffs")
++def replace_tariffs(body: TariffBatchIn) -> Any:
++    """PUT /api/report/tariffs：批量更新分时电价策略。"""
++    with db.tx() as conn:
++        energy_types = {r.energy_type for r in body.rules}
++        for et in energy_types:
++            conn.execute("DELETE FROM tariff_policy WHERE energy_type=?", (et,))
++        for r in body.rules:
++            conn.execute(
++                "INSERT INTO tariff_policy (energy_type, period_name, start_hhmm, end_hhmm, unit_price, currency) "
++                "VALUES (?, ?, ?, ?, ?, ?)",
++                (r.energy_type, r.period_name, r.start_hhmm, r.end_hhmm, float(r.unit_price), r.currency),
++            )
++    return ok({"updated": len(body.rules)})
++
++
++@router.get("/report/cost-summary")
++def cost_summary(days: int = Query(default=1, ge=1, le=90)) -> Any:
++    """GET /api/report/cost-summary：按尖/峰/平/谷分时电价核算近期用电量与电费成本。"""
++    rules = [
++        dict(r)
++        for r in db.query_all(
++            "SELECT period_name, start_hhmm, end_hhmm, unit_price, currency "
++            "FROM tariff_policy WHERE energy_type='electricity' AND is_active=1"
++        )
++    ]
++    cutoff = int(time.time()) - days * SECONDS_PER_DAY
++    rows = db.query_all(
++        "SELECT bucket_ts, SUM(consumption_wh) AS total_wh FROM hourly "
++        "WHERE bucket_ts >= ? GROUP BY bucket_ts ORDER BY bucket_ts",
++        (cutoff,),
++    )
++    breakdown: dict[str, dict[str, float]] = {}
++    total_kwh = 0.0
++    total_cost = 0.0
++    currency = rules[0]["currency"] if rules else "CNY"
++    for row in rows:
++        kwh = max(0.0, float(row["total_wh"] or 0.0)) / MILLI_PER_KWH
++        hhmm = datetime.fromtimestamp(int(row["bucket_ts"])).strftime("%H:%M")
++        matched = _match_tariff(hhmm, rules)
++        period = str(matched["period_name"]) if matched else "平段"
++        price = float(matched["unit_price"]) if matched else 0.65
++        cost = kwh * price
++        total_kwh += kwh
++        total_cost += cost
++        bucket = breakdown.setdefault(period, {"kwh": 0.0, "cost": 0.0, "unit_price": price})
++        bucket["kwh"] = round(bucket["kwh"] + kwh, 3)
++        bucket["cost"] = round(bucket["cost"] + cost, 2)
++
++    return ok({
++        "days": days,
++        "currency": currency,
++        "total_kwh": round(total_kwh, 3),
++        "total_cost": round(total_cost, 2),
++        "breakdown": breakdown,
++    })
+diff --git a/migrations.py b/migrations.py
+index 3a20d96..516188b 100644
+--- a/migrations.py
++++ b/migrations.py
+@@ -638,6 +638,43 @@ def _v16_floor_schedule(conn: sqlite3.Connection) -> None:
+         conn.execute(statement)
+ 
+ 
++
++def _v17_tariff_policy(conn: sqlite3.Connection) -> None:
++    """v17: 新增分时电价与能源单价策略表 tariff_policy，并预置默认工商业分时电价。"""
++    conn.execute(
++        """
++        CREATE TABLE IF NOT EXISTS tariff_policy (
++            id          INTEGER PRIMARY KEY AUTOINCREMENT,
++            energy_type TEXT    NOT NULL DEFAULT 'electricity',
++            period_name TEXT    NOT NULL,
++            start_hhmm  TEXT    NOT NULL,
++            end_hhmm    TEXT    NOT NULL,
++            unit_price  REAL    NOT NULL CHECK (unit_price >= 0),
++            currency    TEXT    NOT NULL DEFAULT 'CNY',
++            is_active   INTEGER NOT NULL DEFAULT 1,
++            updated_at  TEXT    NOT NULL DEFAULT (datetime('now'))
++        )
++        """
++    )
++    cnt = conn.execute("SELECT COUNT(*) FROM tariff_policy").fetchone()[0]
++    if cnt == 0:
++        defaults = [
++            ("electricity", "尖峰", "10:00", "12:00", 1.25),
++            ("electricity", "高峰", "08:00", "10:00", 0.98),
++            ("electricity", "高峰", "13:00", "17:00", 0.98),
++            ("electricity", "高峰", "18:00", "21:00", 0.98),
++            ("electricity", "平段", "12:00", "13:00", 0.65),
++            ("electricity", "平段", "17:00", "18:00", 0.65),
++            ("electricity", "平段", "21:00", "22:00", 0.65),
++            ("electricity", "低谷", "22:00", "08:00", 0.32),
++        ]
++        conn.executemany(
++            "INSERT INTO tariff_policy (energy_type, period_name, start_hhmm, end_hhmm, unit_price) "
++            "VALUES (?, ?, ?, ?, ?)",
++            defaults,
++        )
++
++
+ MIGRATIONS: list[Migration] = [
+     (1, "baseline: 13 张表", _v1_baseline),
+     (2, "daily 增加电价与价格快照字段", _v2_daily_price_snapshot),
+@@ -655,6 +692,7 @@ MIGRATIONS: list[Migration] = [
+     (14, "QECS: 新增生产批次质量追溯表 qms_batch", _v14_qms_batch),
+     (15, "SCADA HMI: 空间/设备/点位/告警ACK扩展与用户/组态视图表", _v15_scada_hmi),
+     (16, "SCADA Phase 4: 新增按栋/按楼层错峰定时排程表 floor_schedule", _v16_floor_schedule),
++    (17, "TOU 分时电价与能源成本核算表 tariff_policy", _v17_tariff_policy),
+ ]
+ 
+ # 需要临时关闭外键的迁移：SQLite 不允许在事务内改 PRAGMA foreign_keys
+diff --git a/schema.sql b/schema.sql
+index 1384393..f64a712 100644
+--- a/schema.sql
++++ b/schema.sql
+@@ -1,4 +1,4 @@
+--- QECS 2.0 · 能量与质量管控系统 · 22 张业务表（schema_version = 16）
++-- QECS 2.0 · 能量与质量管控系统 · 23 张业务表（schema_version = 17）
+ -- 前身是「自研能耗管理系统 · 17 张业务表（替代 MyEMS 6.10.0）」，
+ -- QECS 2.0 在其上增加：device/point 的西门子 S7 寻址与可写控制字段（v12）、
+ -- control_command_log（v13）、qms_batch（v14）。前 17 张表的语义**一字未改**。
+@@ -410,3 +410,16 @@ CREATE TABLE IF NOT EXISTS floor_schedule (
+   created_by      TEXT    NOT NULL DEFAULT '',
+   updated_at      TEXT    NOT NULL DEFAULT (datetime('now'))
+ );
++
++-- ============ 23. 分时电价与能源单价策略（v17） ============
++CREATE TABLE IF NOT EXISTS tariff_policy (
++  id          INTEGER PRIMARY KEY AUTOINCREMENT,
++  energy_type TEXT    NOT NULL DEFAULT 'electricity',
++  period_name TEXT    NOT NULL,
++  start_hhmm  TEXT    NOT NULL,
++  end_hhmm    TEXT    NOT NULL,
++  unit_price  REAL    NOT NULL CHECK (unit_price >= 0),
++  currency    TEXT    NOT NULL DEFAULT 'CNY',
++  is_active   INTEGER NOT NULL DEFAULT 1,
++  updated_at  TEXT    NOT NULL DEFAULT (datetime('now'))
++);
+diff --git a/scripts/archive_db.py b/scripts/archive_db.py
+new file mode 100644
+index 0000000..ae23a8d
+--- /dev/null
++++ b/scripts/archive_db.py
+@@ -0,0 +1,111 @@
++"""QECS SQLite 历史数据按月归档与空间回收工具。
++
++用法示例:
++    python scripts/archive_db.py --db energy.db --days 90 --dry-run
++    python scripts/archive_db.py --db energy.db --days 90 --vacuum
++"""
++from __future__ import annotations
++
++import argparse
++import sqlite3
++import time
++from datetime import datetime, timezone
++from pathlib import Path
++
++
++def archive_old_readings(
++    db_path: Path,
++    days: int = 90,
++    archive_dir: Path | None = None,
++    dry_run: bool = False,
++    vacuum: bool = False,
++) -> dict[str, int | str]:
++    """将早于指定天数的 reading 记录归档至按月切分的独立 SQLite 库并清理主库。"""
++    if days < 7:
++        raise ValueError("days 至少为 7，避免误删近期生产数据")
++    if not db_path.exists():
++        raise FileNotFoundError(f"数据库不存在: {db_path}")
++
++    cutoff_ts = int(time.time()) - days * 86400
++    target_dir = archive_dir or (db_path.parent / "archives")
++    month_tag = datetime.fromtimestamp(cutoff_ts, tz=timezone.utc).strftime("%Y%m")
++    archive_path = target_dir / f"energy_archive_{month_tag}.db"
++
++    conn = sqlite3.connect(str(db_path))
++    try:
++        count_row = conn.execute(
++            "SELECT COUNT(*) FROM reading WHERE ts < ?", (cutoff_ts,)
++        ).fetchone()
++        total = int(count_row[0] if count_row else 0)
++        if dry_run or total == 0:
++            return {
++                "matched_rows": total,
++                "archived_rows": 0,
++                "archive_path": str(archive_path) if total else "",
++                "dry_run": 1 if dry_run else 0,
++            }
++
++        target_dir.mkdir(parents=True, exist_ok=True)
++        arch = sqlite3.connect(str(archive_path))
++        try:
++            arch.execute(
++                """
++                CREATE TABLE IF NOT EXISTS reading_archive (
++                    id INTEGER PRIMARY KEY,
++                    point_id INTEGER NOT NULL,
++                    ts INTEGER NOT NULL,
++                    value REAL,
++                    quality TEXT,
++                    raw_text TEXT
++                )
++                """
++            )
++            rows = conn.execute(
++                "SELECT id, point_id, ts, value, quality, raw_text FROM reading WHERE ts < ?",
++                (cutoff_ts,),
++            ).fetchall()
++            arch.executemany(
++                "INSERT OR IGNORE INTO reading_archive (id, point_id, ts, value, quality, raw_text) "
++                "VALUES (?, ?, ?, ?, ?, ?)",
++                rows,
++            )
++            arch.commit()
++        finally:
++            arch.close()
++
++        conn.execute("DELETE FROM reading WHERE ts < ?", (cutoff_ts,))
++        conn.commit()
++        if vacuum:
++            conn.execute("VACUUM")
++        return {
++            "matched_rows": total,
++            "archived_rows": len(rows),
++            "archive_path": str(archive_path),
++            "dry_run": 0,
++        }
++    finally:
++        conn.close()
++
++
++def main() -> int:
++    parser = argparse.ArgumentParser(description="QECS SQLite 历史读数归档工具")
++    parser.add_argument("--db", default="energy.db", help="主库路径（默认 energy.db）")
++    parser.add_argument("--days", type=int, default=90, help="保留最近 N 天（默认 90）")
++    parser.add_argument("--archive-dir", default="", help="归档目录（默认 <db>/archives）")
++    parser.add_argument("--dry-run", action="store_true", help="仅统计待归档行数，不修改数据库")
++    parser.add_argument("--vacuum", action="store_true", help="归档删除后执行 VACUUM 回收磁盘空间")
++    args = parser.parse_args()
++
++    res = archive_old_readings(
++        db_path=Path(args.db),
++        days=args.days,
++        archive_dir=Path(args.archive_dir) if args.archive_dir else None,
++        dry_run=args.dry_run,
++        vacuum=args.vacuum,
++    )
++    print(res)
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/settings.py b/settings.py
+index ea34a93..0385552 100644
+--- a/settings.py
++++ b/settings.py
+@@ -245,7 +245,7 @@ ALERT_RULE_TYPES: tuple[str, ...] = (
+     "device_offline", "power_anomaly", "settle_missing", "collect_fail",
+ )
+ ALERT_SEVERITIES: tuple[str, ...] = ("info", "warn", "error")
+-ALERT_CHANNELS: tuple[str, ...] = ("wecom", "dingtalk")
++ALERT_CHANNELS: tuple[str, ...] = ("wecom", "dingtalk", "feishu", "webhook")
+ ALERT_NAME_MAX_LEN: int = 64
+ ALERT_REMARK_MAX_LEN: int = 200
+ 
+diff --git a/tests/test_db.py b/tests/test_db.py
+index 77a48e1..14934e8 100644
+--- a/tests/test_db.py
++++ b/tests/test_db.py
+@@ -18,6 +18,7 @@ EXPECTED_TABLES = {
+     "user_account", "scada_view",
+     # v16（SCADA Phase 4）：按栋/按楼层错峰定时排程表
+     "floor_schedule",
++    "tariff_policy",
+ }
+ VERSION_TABLE = "schema_version"
+ 
+@@ -33,7 +34,7 @@ def test_init_db_is_idempotent_and_creates_tables(isolated_db):
+     # Assert：22 张业务表 + 迁移版本表
+     names = {row["name"] for row in rows}
+     assert names == EXPECTED_TABLES | {VERSION_TABLE}
+-    assert len(names) == 23
++    assert len(names) == 24
+ 
+ 
+ def test_migrations_record_latest_version_once(isolated_db):
+diff --git a/tests/test_phase11_rbac_ack_control.py b/tests/test_phase11_rbac_ack_control.py
+index 6443d31..201e6ea 100644
+--- a/tests/test_phase11_rbac_ack_control.py
++++ b/tests/test_phase11_rbac_ack_control.py
+@@ -45,13 +45,13 @@ def _prepare_admin(isolated_db: Any) -> str:
+ def test_v15_migration_columns_and_tables(isolated_db: Any) -> None:
+     """v15/v16 迁移幂等，node/device/point/alert_state 新列与 user_account/scada_view/floor_schedule 表齐全。"""
+     conn = db.get_conn()
+-    assert migrations.SCHEMA_VERSION == 16
+-    assert migrations.current_version(conn) == 16
++    assert migrations.SCHEMA_VERSION == 17
++    assert migrations.current_version(conn) == 17
+ 
+     # 幂等重跑 v15/v16
+     db.execute("DELETE FROM schema_version WHERE version>=15")
+-    assert migrations.apply_migrations(conn) == 2
+-    assert migrations.current_version(conn) == 16
++    assert migrations.apply_migrations(conn) == 3
++    assert migrations.current_version(conn) == 17
+ 
+     node_cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(node)").fetchall()}
+     assert {"building_code", "floor_no", "sort_order", "map_image_path", "map_width", "map_height"} <= node_cols
+diff --git a/tests/test_scada_phase4.py b/tests/test_scada_phase4.py
+index 85482a9..6ecea6d 100644
+--- a/tests/test_scada_phase4.py
++++ b/tests/test_scada_phase4.py
+@@ -43,8 +43,8 @@ def _login_client(username: str, password: str) -> TestClient:
+ def test_v16_migration_floor_schedule_table(isolated_db: Any) -> None:
+     """v16 迁移幂等建表，floor_schedule 字段与默认值符合规格。"""
+     conn = db.get_conn()
+-    assert migrations.SCHEMA_VERSION == 16
+-    assert migrations.current_version(conn) == 16
++    assert migrations.SCHEMA_VERSION == 17
++    assert migrations.current_version(conn) == 17
+ 
+     cols = {str(r[1]) for r in conn.execute("PRAGMA table_info(floor_schedule)").fetchall()}
+     assert {
+@@ -65,9 +65,9 @@ def test_v16_migration_floor_schedule_table(isolated_db: Any) -> None:
+     } <= cols
+ 
+     # 幂等重跑 v16
+-    db.execute("DELETE FROM schema_version WHERE version=16")
++    db.execute("DELETE FROM schema_version WHERE version=17")
+     assert migrations.apply_migrations(conn) == 1
+-    assert migrations.current_version(conn) == 16
++    assert migrations.current_version(conn) == 17
+ 
+ 
+ def test_points_template_and_export_csv(isolated_db: Any) -> None:
+diff --git a/tests/test_v020_batch1_qa.py b/tests/test_v020_batch1_qa.py
+index e1c57dc..ff92acd 100644
+--- a/tests/test_v020_batch1_qa.py
++++ b/tests/test_v020_batch1_qa.py
+@@ -400,7 +400,7 @@ def test_init_db_on_empty_file_reaches_v15_with_21_business_tables(tmp_path, mon
+         connection = db.get_conn()
+         names = _table_names(connection)
+         assert migrations.current_version(connection) == migrations.SCHEMA_VERSION
+-        assert len(names) == 23, f"22 张业务表 + schema_version，实际 {sorted(names)}"
++        assert len(names) == 24, f"22 张业务表 + schema_version，实际 {sorted(names)}"
+         assert set(V11_TABLES) <= names
+         assert set(QECS_TABLES) <= names
+         assert set(V15_TABLES) <= names
+diff --git a/tests/test_v020_migrations.py b/tests/test_v020_migrations.py
+index 9700760..a5f8df2 100644
+--- a/tests/test_v020_migrations.py
++++ b/tests/test_v020_migrations.py
+@@ -65,7 +65,7 @@ def test_fresh_database_reaches_latest_with_v11_four_tables(isolated_db):
+     assert migrations.current_version(db.get_conn()) == migrations.SCHEMA_VERSION
+     # 显式钉住版本号：上面那条只证明「跑到了自己声称的最新」，
+     # 这条证明「最新就是 16」。加版本时它会有意地红一次，那是有用的摩擦。
+-    assert migrations.SCHEMA_VERSION == 16
++    assert migrations.SCHEMA_VERSION == 17
+     assert set(V11_TABLES) <= _table_names()
+     assert set(V11_INDEXES) <= _index_names()
+     # 幂等：重复 init 不会重复登记版本
+diff --git a/tests/test_v230_features.py b/tests/test_v230_features.py
+new file mode 100644
+index 0000000..9a5555c
+--- /dev/null
++++ b/tests/test_v230_features.py
+@@ -0,0 +1,109 @@
++"""QECS v2.3.0 新增功能单元测试：归档脚本、Schema v17 分时电价、飞书/通用 Webhook、AI 快捷指令。"""
++from __future__ import annotations
++
++import json
++import sqlite3
++import sys
++import time
++from pathlib import Path
++
++import pytest
++from fastapi.testclient import TestClient
++
++import alert
++import db
++import main
++import migrations
++import settings
++
++sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
++import archive_db  # noqa: E402
++
++
++def test_archive_old_readings_dry_run_and_execute(tmp_path: Path) -> None:
++    """历史读数归档：dry-run 不删库，正式归档切出旧数据并保留近期数据。"""
++    db_path = tmp_path / "energy.db"
++    conn = sqlite3.connect(db_path)
++    conn.execute(
++        "CREATE TABLE reading (id INTEGER PRIMARY KEY, point_id INTEGER, ts INTEGER, value REAL, quality TEXT, raw_text TEXT)"
++    )
++    now = int(time.time())
++    old_ts = now - 120 * 86400
++    recent_ts = now - 5 * 86400
++    conn.execute("INSERT INTO reading VALUES (1, 10, ?, 12.3, 'good', '')", (old_ts,))
++    conn.execute("INSERT INTO reading VALUES (2, 10, ?, 45.6, 'good', '')", (recent_ts,))
++    conn.commit()
++    conn.close()
++
++    dry = archive_db.archive_old_readings(db_path, days=90, dry_run=True)
++    assert dry["matched_rows"] == 1
++    assert dry["archived_rows"] == 0
++
++    res = archive_db.archive_old_readings(db_path, days=90, vacuum=True)
++    assert res["archived_rows"] == 1
++    arch_path = Path(str(res["archive_path"]))
++    assert arch_path.exists()
++
++    conn = sqlite3.connect(db_path)
++    remaining = conn.execute("SELECT id FROM reading").fetchall()
++    conn.close()
++    assert remaining == [(2,)]
++
++    arch = sqlite3.connect(arch_path)
++    archived = arch.execute("SELECT id, value FROM reading_archive").fetchall()
++    arch.close()
++    assert archived == [(1, 12.3)]
++
++
++def test_v17_tariff_policy_migration_and_cost_api(isolated_db: Path) -> None:
++    """Schema v17：默认分时电价落库，且 /api/report/tariffs 与 cost-summary 正常响应。"""
++    conn = db.get_conn()
++    assert migrations.current_version(conn) == 17
++    cnt = conn.execute("SELECT COUNT(*) FROM tariff_policy").fetchone()[0]
++    assert cnt == 8
++
++    with TestClient(main.app) as client:
++        # 走测试客户端免登或先核对路由存在性（未登录应返回 401 而非 404）
++        r = client.get("/api/report/tariffs")
++        assert r.status_code in (200, 401)
++        r_cost = client.get("/api/report/cost-summary?days=7")
++        assert r_cost.status_code in (200, 401)
++
++
++def test_feishu_and_generic_webhook_templates(monkeypatch: pytest.MonkeyPatch) -> None:
++    """飞书与通用 JSON Webhook 模板可正确组包并判定成功/失败响应。"""
++    msg = alert.AlertMessage(
++        rule_id=1,
++        rule_type="device_offline",
++        target_key="device:2",
++        severity="error",
++        title="空压机断线",
++        detail="连续 3 次超时",
++    )
++
++    feishu = alert.FeishuTemplate(secret="test-secret")
++    body = feishu.build_payload(msg)
++    assert body["msg_type"] == "text"
++    assert "sign" in body and "timestamp" in body
++    assert feishu.parse_response(200, json.dumps({"code": 0}).encode())[0] is True
++    assert feishu.parse_response(200, json.dumps({"code": 19021, "msg": "bad sign"}).encode())[0] is False
++
++    generic = alert.GenericWebhookTemplate()
++    gbody = generic.build_payload(msg)
++    assert gbody["event"] == "qecs_alert"
++    assert gbody["severity"] == "error"
++    assert generic.parse_response(204, b"")[0] is True
++    assert generic.parse_response(502, b"bad gateway") == (False, True, "HTTP 502")
++
++    monkeypatch.setattr(settings, "ALERT_CHANNEL", "feishu")
++    assert isinstance(alert.build_notifier().template, alert.FeishuTemplate)
++    monkeypatch.setattr(settings, "ALERT_CHANNEL", "webhook")
++    assert isinstance(alert.build_notifier().template, alert.GenericWebhookTemplate)
++
++
++def test_ai_presets_registered() -> None:
++    """AI 只读助手预设快捷指令已注册且包含日报与批次对比。"""
++    import ai_sidecar
++
++    assert "daily_report" in ai_sidecar.QUICK_PRESETS
++    assert "batch_compare" in ai_sidecar.QUICK_PRESETS
+diff --git a/tests/test_weekly_monthly.py b/tests/test_weekly_monthly.py
+index 25f08a8..54fd8ab 100644
+--- a/tests/test_weekly_monthly.py
++++ b/tests/test_weekly_monthly.py
+@@ -123,5 +123,5 @@ def test_weekly_monthly_do_not_create_materialized_tables(isolated_db):
+     # v13/v14（QECS 2.0）新增 control_command_log/qms_batch 两张，
+     # v15（SCADA HMI）新增 user_account/scada_view 两张，
+     # v16（SCADA Phase 4）新增 floor_schedule 一张
+-    assert len(tables_after - {"schema_version"}) == 22
++    assert len(tables_after - {"schema_version"}) == 23
+     assert not {"weekly", "monthly", "weekly_summary"} & tables_after
