@@ -9,32 +9,32 @@
 }
 
 .scada-shell {
-  --sc-bg: #0B1220;
-  --sc-panel: #162235;
-  --sc-panel-2: #1E293B;
-  --sc-panel-hover: #26354C;
-  --sc-border: #334155;
-  --sc-border-strong: #475569;
-  --sc-text: #F8FAFC;
-  --scada-text: #F8FAFC;
-  --sc-text-sub: #CBD5E1;
-  --sc-text-dim: #94A3B8;
-  --sc-cyan: #38BDF8;
-  --sc-cyan-soft: rgba(56, 189, 248, 0.18);
-  --sc-green: #4ADE80;
-  --sc-green-soft: rgba(74, 222, 128, 0.18);
-  --sc-slate: #94A3B8;
+  --sc-bg: #0F141B;
+  --sc-panel: #171C23;
+  --sc-panel-2: #0D1218;
+  --sc-panel-hover: #222933;
+  --sc-border: #232C37;
+  --sc-border-strong: #354252;
+  --sc-text: #DEE2ED;
+  --scada-text: #DEE2ED;
+  --sc-text-sub: #B0BDC8;
+  --sc-text-dim: #7C8B98;
+  --sc-cyan: #06B6D4;
+  --sc-cyan-soft: rgba(6, 182, 212, 0.14);
+  --sc-green: #34D399;
+  --sc-green-soft: rgba(52, 211, 153, 0.14);
+  --sc-slate: #7C8B98;
   --sc-amber: #FBBF24;
-  --sc-amber-soft: rgba(251, 191, 36, 0.20);
+  --sc-amber-soft: rgba(251, 191, 36, 0.16);
   --sc-red: #F87171;
   --sc-red-solid: #EF4444;
-  --sc-red-soft: rgba(239, 68, 68, 0.20);
-  --sc-duct-top: #1E293B;
-  --sc-duct-front: #0F172A;
-  --sc-duct-side: #162235;
-  --sc-duct-stroke: #64748B;
-  --sc-card-svg: #162235;
-  --sc-shadow: 0 12px 32px rgba(2, 6, 23, 0.65);
+  --sc-red-soft: rgba(248, 113, 113, 0.16);
+  --sc-duct-top: #1E2631;
+  --sc-duct-front: #121820;
+  --sc-duct-side: #171C23;
+  --sc-duct-stroke: #566575;
+  --sc-card-svg: #171C23;
+  --sc-shadow: 0 12px 32px rgba(0, 0, 0, 0.56);
 
   display: flex;
   flex-direction: column;
@@ -43,41 +43,41 @@
   background: var(--sc-bg);
   color: var(--scada-text);
   border: 1px solid var(--sc-border);
-  border-radius: 10px;
+  border-radius: 6px;
   overflow: hidden;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   font-size: 13px;
   line-height: 1.4;
   position: relative;
 }
 
 .scada-shell[data-scada-theme="light"] {
-  --sc-bg: #E2E8F0;
-  --sc-panel: #F8FAFC;
-  --sc-panel-2: #F1F5F9;
-  --sc-panel-hover: #E2E8F0;
-  --sc-border: #CBD5E1;
-  --sc-border-strong: #94A3B8;
-  --sc-text: #0F172A;
-  --scada-text: #0F172A;
-  --sc-text-sub: #334155;
-  --sc-text-dim: #475569;
-  --sc-cyan: #0284C7;
-  --sc-cyan-soft: rgba(2, 132, 199, 0.12);
-  --sc-green: #16A34A;
-  --sc-green-soft: rgba(22, 163, 74, 0.14);
-  --sc-slate: #64748B;
-  --sc-amber: #D97706;
-  --sc-amber-soft: rgba(217, 119, 6, 0.14);
-  --sc-red: #DC2626;
-  --sc-red-solid: #DC2626;
-  --sc-red-soft: rgba(220, 38, 38, 0.13);
-  --sc-duct-top: #E2E8F0;
-  --sc-duct-front: #F1F5F9;
-  --sc-duct-side: #CBD5E1;
-  --sc-duct-stroke: #64748B;
+  --sc-bg: #EBF0F3;
+  --sc-panel: #FFFFFF;
+  --sc-panel-2: #F2F5F7;
+  --sc-panel-hover: #E2E9EE;
+  --sc-border: #DCE3E8;
+  --sc-border-strong: #C2CDD6;
+  --sc-text: #131920;
+  --scada-text: #131920;
+  --sc-text-sub: #44515E;
+  --sc-text-dim: #667584;
+  --sc-cyan: #0E7490;
+  --sc-cyan-soft: rgba(14, 116, 144, 0.12);
+  --sc-green: #0F766E;
+  --sc-green-soft: rgba(15, 118, 110, 0.12);
+  --sc-slate: #667584;
+  --sc-amber: #B45309;
+  --sc-amber-soft: rgba(180, 83, 9, 0.12);
+  --sc-red: #B91C1C;
+  --sc-red-solid: #B91C1C;
+  --sc-red-soft: rgba(185, 28, 28, 0.12);
+  --sc-duct-top: #E2E9EE;
+  --sc-duct-front: #F2F5F7;
+  --sc-duct-side: #DCE3E8;
+  --sc-duct-stroke: #667584;
   --sc-card-svg: #FFFFFF;
-  --sc-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+  --sc-shadow: 0 12px 28px rgba(19, 25, 32, 0.12);
 }
 
 .scada-shell.scada-fullscreen {
@@ -97,6 +97,7 @@
 }
 
 .scada-num {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
 }
